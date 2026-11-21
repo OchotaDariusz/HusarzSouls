@@ -1,0 +1,754 @@
+import * as THREE from 'three';
+
+export const COMBO_STRIKES = [
+  {
+    step: 1,
+    name: 'DIAGONAL SLASH',
+    damage: 18,
+    duration: 0.36,
+    hitStart: 0.25,
+    hitEnd: 0.65,
+    range: 2.65,
+    arcDot: 0.15,
+    lungeSpeed: 3.4,
+    stagger: 0.25,
+    slashRot: { x: 0.25, y: 0.0, z: -0.42 },
+    slashColor: 0xffd27a,
+  },
+  {
+    step: 2,
+    name: 'BACKHAND CLEAVE',
+    damage: 24,
+    duration: 0.38,
+    hitStart: 0.25,
+    hitEnd: 0.68,
+    range: 2.75,
+    arcDot: 0.1,
+    lungeSpeed: 3.8,
+    stagger: 0.3,
+    slashRot: { x: -0.22, y: 0.0, z: 0.36 },
+    slashColor: 0xffb84d,
+  },
+  {
+    step: 3,
+    name: 'RISING CRESCENT',
+    damage: 32,
+    duration: 0.42,
+    hitStart: 0.28,
+    hitEnd: 0.7,
+    range: 2.85,
+    arcDot: 0.25,
+    lungeSpeed: 4.5,
+    stagger: 0.45,
+    slashRot: { x: 0.0, y: 0.0, z: 1.48 },
+    slashColor: 0xff9333,
+  },
+  {
+    step: 4,
+    name: 'WHIRLWIND SPIN',
+    damage: 41,
+    duration: 0.48,
+    hitStart: 0.22,
+    hitEnd: 0.78,
+    range: 3.25,
+    arcDot: -1.0, // Full 360 degree sweep!
+    lungeSpeed: 4.0,
+    stagger: 0.55,
+    slashRot: { x: 0.04, y: 0.0, z: 0.0 },
+    slashColor: 0xff6b2b,
+  },
+  {
+    step: 5,
+    name: 'HUSAR EXECUTION SLAM',
+    damage: 56,
+    duration: 0.62,
+    hitStart: 0.42,
+    hitEnd: 0.78,
+    range: 3.45,
+    arcDot: -0.35,
+    lungeSpeed: 6.0,
+    stagger: 1.0,
+    slashRot: { x: 0.0, y: 0.0, z: 1.57 },
+    slashColor: 0xff4229,
+  },
+];
+
+export function buildHusarKnight(scene) {
+  const root = new THREE.Group();
+  root.name = 'HusarKnight';
+
+  // Ground contact shadow
+  const shadowMesh = new THREE.Mesh(
+    new THREE.CircleGeometry(0.55, 20),
+    new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    })
+  );
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.y = 0.015;
+  root.add(shadowMesh);
+
+  // Body pivot (rolls & spins around center of mass ~0.95m up)
+  const bodyPivot = new THREE.Group();
+  bodyPivot.position.y = 0.92;
+  root.add(bodyPivot);
+
+  // Shared shader uniforms for dodge-roll i-frame ghosting / shimmer effect
+  const ghostUniforms = {
+    uIFrameActive: { value: 0.0 },
+    uTime: { value: 0.0 },
+  };
+
+  function applyIFrameGhostShader(mat) {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uIFrameActive = ghostUniforms.uIFrameActive;
+      shader.uniforms.uTime = ghostUniforms.uTime;
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying float vGhostWorldY;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vGhostWorldY = (modelMatrix * vec4(transformed, 1.0)).y;`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform float uIFrameActive;
+uniform float uTime;
+varying float vGhostWorldY;`
+        )
+        .replace(
+          '#include <dithering_fragment>',
+          `if (uIFrameActive > 0.005) {
+  vec3 viewDirG = normalize(vViewPosition);
+  float ndotv = clamp(abs(dot(normalize(vNormal), viewDirG)), 0.0, 1.0);
+  float fresnelG = pow(1.0 - ndotv, 2.1);
+  float shimmerWave = 0.5 + 0.5 * sin(vGhostWorldY * 20.0 - uTime * 28.0);
+  vec3 spectralCol = mix(vec3(0.32, 0.78, 1.0), vec3(0.86, 0.96, 1.0), fresnelG);
+  float glowWeight = uIFrameActive * (0.22 + 0.72 * fresnelG + 0.16 * shimmerWave);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, spectralCol * 1.25, clamp(glowWeight, 0.0, 0.88));
+  gl_FragColor.a *= mix(1.0, 0.42 + 0.46 * fresnelG + 0.10 * shimmerWave, uIFrameActive);
+}
+#include <dithering_fragment>`
+        );
+    };
+    mat.customProgramCacheKey = () => 'husar_iframe_ghost_v1';
+    return mat;
+  }
+
+  // Materials
+  const steelMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({
+      color: 0x525866,
+      metalness: 0.82,
+      roughness: 0.34,
+    })
+  );
+  const darkIronMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({
+      color: 0x252730,
+      metalness: 0.75,
+      roughness: 0.48,
+    })
+  );
+  const brassMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({
+      color: 0xc99a45,
+      metalness: 0.85,
+      roughness: 0.28,
+    })
+  );
+  const crimsonClothMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({
+      color: 0x7b1822,
+      metalness: 0.08,
+      roughness: 0.82,
+      side: THREE.DoubleSide,
+    })
+  );
+  const featherMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6dfd3,
+      roughness: 0.72,
+      metalness: 0.05,
+    })
+  );
+  const bladeMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({
+      color: 0xd8e0ec,
+      metalness: 0.94,
+      roughness: 0.16,
+      emissive: 0x1a2230,
+      emissiveIntensity: 0.25,
+    })
+  );
+  const knightMaterials = [steelMat, darkIronMat, brassMat, crimsonClothMat, featherMat, bladeMat];
+  let lastGhostTransparent = false;
+
+  // Pelvis & Torso
+  const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.26), darkIronMat);
+  pelvis.position.y = -0.05;
+  pelvis.castShadow = true;
+  bodyPivot.add(pelvis);
+
+  const torsoGroup = new THREE.Group();
+  torsoGroup.position.y = 0.05;
+  bodyPivot.add(torsoGroup);
+
+  const cuirass = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.54, 10), steelMat);
+  cuirass.position.y = 0.28;
+  cuirass.scale.set(1.12, 1.0, 0.78);
+  cuirass.castShadow = true;
+  torsoGroup.add(cuirass);
+
+  const brassBelt = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 0.3), brassMat);
+  brassBelt.position.y = 0.02;
+  torsoGroup.add(brassBelt);
+
+  // Tassets / armored skirt plates
+  for (const side of [-1, 1]) {
+    const tasset = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.24), steelMat);
+    tasset.position.set(side * 0.16, -0.1, 0);
+    tasset.rotation.z = side * -0.14;
+    torsoGroup.add(tasset);
+  }
+
+  // Crimson Cloak (draped from shoulders)
+  const capePivot = new THREE.Group();
+  capePivot.position.set(0, 0.52, -0.16);
+  torsoGroup.add(capePivot);
+
+  const capeGeo = new THREE.PlaneGeometry(0.56, 1.08, 4, 6);
+  capeGeo.translate(0, -0.54, 0);
+  const capeMesh = new THREE.Mesh(capeGeo, crimsonClothMat);
+  capeMesh.rotation.x = 0.12;
+  capeMesh.castShadow = true;
+  capePivot.add(capeMesh);
+
+  // Iconic Winged Hussar Back Wings (curving above shoulders)
+  const wingsGroup = new THREE.Group();
+  wingsGroup.position.set(0, 0.42, -0.18);
+  torsoGroup.add(wingsGroup);
+
+  for (const side of [-1, 1]) {
+    const wingArc = new THREE.Group();
+    wingArc.position.set(side * 0.15, 0, 0);
+    wingArc.rotation.y = side * -0.18;
+    wingArc.rotation.z = side * -0.12;
+
+    const spineCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.12, 0),
+      new THREE.Vector3(side * 0.05, 0.35, -0.06),
+      new THREE.Vector3(side * 0.09, 0.78, 0.08),
+      new THREE.Vector3(side * 0.06, 1.06, 0.28),
+    ]);
+    const spineGeo = new THREE.TubeGeometry(spineCurve, 12, 0.024, 6, false);
+    const spineMesh = new THREE.Mesh(spineGeo, darkIronMat);
+    spineMesh.castShadow = true;
+    wingArc.add(spineMesh);
+
+    // Feathers fanning backwards along spine
+    const featherCount = 11;
+    for (let f = 0; f < featherCount; f++) {
+      const t = 0.14 + (f / (featherCount - 1)) * 0.84;
+      const pt = spineCurve.getPoint(t);
+      const tan = spineCurve.getTangent(t);
+      const featherLen = 0.26 + Math.sin(t * Math.PI) * 0.16;
+      const feather = new THREE.Mesh(
+        new THREE.BoxGeometry(0.018, 0.045, featherLen),
+        featherMat
+      );
+      feather.position.copy(pt).add(new THREE.Vector3(0, 0, -featherLen * 0.48));
+      feather.rotation.x = -0.22 + tan.z * 0.4;
+      feather.castShadow = true;
+      wingArc.add(feather);
+    }
+
+    wingsGroup.add(wingArc);
+  }
+
+  // Head & Crested Szyszak Helmet
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.62, 0.02);
+  torsoGroup.add(headGroup);
+
+  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), steelMat);
+  helm.scale.set(0.95, 1.08, 1.05);
+  helm.castShadow = true;
+  headGroup.add(helm);
+
+  const helmBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.05, 12), brassMat);
+  helmBrim.position.y = -0.04;
+  headGroup.add(helmBrim);
+
+  const nasalGuard = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.04), brassMat);
+  nasalGuard.position.set(0, -0.02, 0.17);
+  headGroup.add(nasalGuard);
+
+  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.15, 0.26), crimsonClothMat);
+  crest.position.set(0, 0.16, -0.04);
+  crest.rotation.x = -0.2;
+  headGroup.add(crest);
+
+  // Right Arm + Sword (Main Attack Hand)
+  const rightShoulder = new THREE.Group();
+  rightShoulder.position.set(0.31, 0.48, 0.02);
+  torsoGroup.add(rightShoulder);
+
+  const rPauldron = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 10), steelMat);
+  rPauldron.scale.set(1.1, 0.9, 1.0);
+  rightShoulder.add(rPauldron);
+
+  const rightUpperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.32, 8), darkIronMat);
+  rightUpperArm.position.y = -0.16;
+  rightUpperArm.castShadow = true;
+  rightShoulder.add(rightUpperArm);
+
+  const rightForearm = new THREE.Group();
+  rightForearm.position.set(0, -0.32, 0);
+  rightShoulder.add(rightForearm);
+
+  const rVambrace = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.05, 0.28, 8), steelMat);
+  rVambrace.position.y = -0.13;
+  rVambrace.castShadow = true;
+  rightForearm.add(rVambrace);
+
+  const swordPivot = new THREE.Group();
+  swordPivot.position.set(0, -0.27, 0.04);
+  rightForearm.add(swordPivot);
+
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 8), darkIronMat);
+  grip.rotation.x = Math.PI / 2;
+  swordPivot.add(grip);
+
+  const crossGuard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, 0.04), brassMat);
+  crossGuard.position.set(0, 0, 0.12);
+  swordPivot.add(crossGuard);
+
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.068, 1.15), bladeMat);
+  blade.position.set(0, 0.01, 0.72);
+  blade.castShadow = true;
+  swordPivot.add(blade);
+
+  // Left Arm + Kite Shield (Off-hand Block)
+  const leftShoulder = new THREE.Group();
+  leftShoulder.position.set(-0.31, 0.48, 0.02);
+  torsoGroup.add(leftShoulder);
+
+  const lPauldron = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 10), steelMat);
+  lPauldron.scale.set(1.1, 0.9, 1.0);
+  leftShoulder.add(lPauldron);
+
+  const leftUpperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.32, 8), darkIronMat);
+  leftUpperArm.position.y = -0.16;
+  leftUpperArm.castShadow = true;
+  leftShoulder.add(leftUpperArm);
+
+  const leftForearm = new THREE.Group();
+  leftForearm.position.set(0, -0.32, 0);
+  leftShoulder.add(leftForearm);
+
+  const lVambrace = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.05, 0.28, 8), steelMat);
+  lVambrace.position.y = -0.13;
+  lVambrace.castShadow = true;
+  leftForearm.add(lVambrace);
+
+  // Off-hand Kite Shield
+  const shieldPivot = new THREE.Group();
+  shieldPivot.position.set(-0.08, -0.16, 0.08);
+  leftForearm.add(shieldPivot);
+
+  const shieldBody = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.72, 0.48), darkIronMat);
+  shieldBody.castShadow = true;
+  shieldPivot.add(shieldBody);
+
+  const shieldRim = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.76, 0.52), brassMat);
+  shieldRim.scale.set(0.7, 1.0, 1.0);
+  shieldRim.position.x = 0.005;
+  shieldPivot.add(shieldRim);
+
+  const shieldBoss = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), brassMat);
+  shieldBoss.position.set(-0.04, 0.05, 0);
+  shieldBoss.scale.set(0.6, 1.0, 1.0);
+  shieldPivot.add(shieldBoss);
+
+  // Subtle glowing guard ward ring when holding block
+  const blockWardMesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.36, 0.42, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0x6cd4ff,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  blockWardMesh.position.set(-0.06, 0, 0);
+  blockWardMesh.rotation.y = Math.PI / 2;
+  shieldPivot.add(blockWardMesh);
+
+  // Legs
+  const leftLeg = new THREE.Group();
+  leftLeg.position.set(-0.14, -0.12, 0);
+  bodyPivot.add(leftLeg);
+  const lThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.068, 0.42, 8), darkIronMat);
+  lThigh.position.y = -0.21;
+  lThigh.castShadow = true;
+  leftLeg.add(lThigh);
+  const lGreave = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.42, 8), steelMat);
+  lGreave.position.y = -0.58;
+  lGreave.castShadow = true;
+  leftLeg.add(lGreave);
+
+  const rightLeg = new THREE.Group();
+  rightLeg.position.set(0.14, -0.12, 0);
+  bodyPivot.add(rightLeg);
+  const rThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.068, 0.42, 8), darkIronMat);
+  rThigh.position.y = -0.21;
+  rThigh.castShadow = true;
+  rightLeg.add(rThigh);
+  const rGreave = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.42, 8), steelMat);
+  rGreave.position.y = -0.58;
+  rGreave.castShadow = true;
+  rightLeg.add(rGreave);
+
+  // Dynamic 3D Sword Slash Arc Mesh (attached to root so it stays crisp around the player)
+  const slashArcGeo = new THREE.RingGeometry(0.85, 2.25, 28, 1, -Math.PI * 0.45, Math.PI * 1.1);
+  slashArcGeo.rotateX(-Math.PI / 2);
+  const slashArcMat = new THREE.MeshBasicMaterial({
+    color: 0xffc864,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const slashArcMesh = new THREE.Mesh(slashArcGeo, slashArcMat);
+  slashArcMesh.position.y = 1.15;
+  root.add(slashArcMesh);
+
+  // Expanding Ground Shockwave Ring (for Combo Strike 5 Slam & Soul Cleave)
+  const shockwaveGeo = new THREE.RingGeometry(0.4, 0.78, 36);
+  shockwaveGeo.rotateX(-Math.PI / 2);
+  const shockwaveMat = new THREE.MeshBasicMaterial({
+    color: 0x5ce0ff,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const shockwaveMesh = new THREE.Mesh(shockwaveGeo, shockwaveMat);
+  shockwaveMesh.position.y = 0.06;
+  root.add(shockwaveMesh);
+
+  // Elevated Astral Blade-Wave Ring + Glowing Soul Aura Dome for 'Soul Cleave' [E]
+  const soulWaveGeo = new THREE.RingGeometry(0.55, 1.15, 40);
+  soulWaveGeo.rotateX(-Math.PI / 2);
+  const soulWaveMat = new THREE.MeshBasicMaterial({
+    color: 0x8ef2ff,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const soulWaveMesh = new THREE.Mesh(soulWaveGeo, soulWaveMat);
+  soulWaveMesh.position.y = 1.05;
+  root.add(soulWaveMesh);
+
+  const soulAuraGeo = new THREE.SphereGeometry(0.95, 20, 16);
+  const soulAuraMat = new THREE.MeshBasicMaterial({
+    color: 0x4ad4ff,
+    transparent: true,
+    opacity: 0,
+    wireframe: false,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const soulAuraMesh = new THREE.Mesh(soulAuraGeo, soulAuraMat);
+  soulAuraMesh.position.y = 1.12;
+  root.add(soulAuraMesh);
+
+  let shockwaveTimer = 0;
+  let shockwaveDuration = 0.45;
+  let soulWaveTimer = 0;
+  let soulWaveDuration = 0.55;
+
+  function triggerShockwave(colorHex = 0x5ce0ff, duration = 0.45, withSoulWave = false) {
+    shockwaveMat.color.setHex(colorHex);
+    shockwaveTimer = duration;
+    shockwaveDuration = duration;
+    if (withSoulWave) {
+      soulWaveTimer = duration + 0.08;
+      soulWaveDuration = duration + 0.08;
+    }
+  }
+
+  scene.add(root);
+
+  let walkPhase = 0;
+
+  function updateAnimation(dt, animState) {
+    const {
+      moveSpeed = 0,
+      isBlocking = false,
+      isParryWindow = false,
+      isRolling = false,
+      rollProgress = 0,
+      iFrameIntensity = 0,
+      isAttacking = false,
+      comboStep = 1,
+      attackProgress = 0,
+      isSpecial = false,
+      specialProgress = 0,
+      isResting = false,
+      hurtTimer = 0,
+      elapsed = 0,
+    } = animState;
+
+    // Update i-frame ghosting / shimmer shader uniforms
+    ghostUniforms.uIFrameActive.value = iFrameIntensity;
+    ghostUniforms.uTime.value = elapsed;
+    const shouldBeGhostTransparent = iFrameIntensity > 0.01;
+    if (shouldBeGhostTransparent !== lastGhostTransparent) {
+      lastGhostTransparent = shouldBeGhostTransparent;
+      for (const m of knightMaterials) {
+        m.transparent = shouldBeGhostTransparent;
+        m.needsUpdate = true;
+      }
+      shadowMesh.material.opacity = shouldBeGhostTransparent ? 0.22 : 0.48;
+    }
+
+    // Reset base transforms smoothly
+    bodyPivot.position.y = 0.92;
+    bodyPivot.rotation.set(0, 0, 0);
+    torsoGroup.rotation.set(0, 0, 0);
+    headGroup.rotation.set(0, 0, 0);
+    swordPivot.rotation.set(0, 0, 0);
+    slashArcMat.opacity = 0;
+
+    // Shockwave ring expansion
+    if (shockwaveTimer > 0) {
+      shockwaveTimer = Math.max(0, shockwaveTimer - dt);
+      const p = 1 - shockwaveTimer / shockwaveDuration;
+      const s = 1 + p * 7.2;
+      shockwaveMesh.scale.set(s, 1, s);
+      shockwaveMat.opacity = (1 - p) * 0.92;
+    } else {
+      shockwaveMat.opacity = 0;
+    }
+
+    // Secondary elevated Astral Soul Wave expansion
+    if (soulWaveTimer > 0) {
+      soulWaveTimer = Math.max(0, soulWaveTimer - dt);
+      const p = 1 - soulWaveTimer / soulWaveDuration;
+      const s = 0.9 + p * 5.2;
+      soulWaveMesh.scale.set(s, 1, s);
+      soulWaveMesh.rotation.y += dt * 5.5;
+      soulWaveMat.opacity = (1 - p) * 0.85;
+    } else {
+      soulWaveMat.opacity = 0;
+    }
+
+    // Soul Aura Dome pulse during Soul Cleave [E]
+    if (isSpecial) {
+      const p = specialProgress;
+      const auraScale = p < 0.35
+        ? THREE.MathUtils.lerp(0.65, 1.35, p / 0.35)
+        : THREE.MathUtils.lerp(1.35, 3.4, (p - 0.35) / 0.65);
+      soulAuraMesh.scale.setScalar(auraScale);
+      soulAuraMat.opacity = p < 0.35
+        ? 0.28 + 0.16 * Math.sin(elapsed * 26)
+        : Math.max(0, (1 - (p - 0.35) / 0.65) * 0.45);
+    } else {
+      soulAuraMat.opacity = 0;
+    }
+
+    // Locomotion stride
+    if (moveSpeed > 0.25 && !isRolling) {
+      walkPhase += dt * (4.5 + moveSpeed * 1.15);
+      const stride = Math.min(0.68, moveSpeed * 0.11);
+      leftLeg.rotation.x = Math.sin(walkPhase) * stride;
+      rightLeg.rotation.x = -Math.sin(walkPhase) * stride;
+      bodyPivot.position.y = 0.92 + Math.abs(Math.cos(walkPhase)) * 0.04;
+      capePivot.rotation.x = 0.26 + Math.min(0.45, moveSpeed * 0.06) + Math.sin(elapsed * 8) * 0.05;
+    } else {
+      leftLeg.rotation.x *= 0.82;
+      rightLeg.rotation.x *= 0.82;
+      const breathe = Math.sin(elapsed * 2.4) * 0.015;
+      bodyPivot.position.y = 0.92 + breathe;
+      capePivot.rotation.x = 0.12 + Math.sin(elapsed * 2.0) * 0.03;
+    }
+
+    // Default Ready Stance for Arms
+    let rShX = -0.35;
+    let rShY = 0.1;
+    let rShZ = 0.2;
+    let rFaX = -0.65;
+
+    let lShX = -0.32;
+    let lShY = -0.15;
+    let lShZ = -0.22;
+    let lFaX = -0.55;
+    let shRotY = -0.25;
+
+    // Shield Block Pose (Left Shift / Right Mouse Hold)
+    if (isBlocking && !isRolling && !isAttacking) {
+      lShX = -1.25;
+      lShY = 0.72;
+      lShZ = 0.15;
+      lFaX = -0.45;
+      shRotY = -Math.PI * 0.44;
+      torsoGroup.rotation.y = 0.22;
+      if (isParryWindow) {
+        blockWardMesh.material.color.setHex(0xffe066);
+        blockWardMesh.material.opacity = 0.72;
+        blockWardMesh.scale.setScalar(1.18);
+      } else {
+        blockWardMesh.material.color.setHex(0x88c8ff);
+        blockWardMesh.material.opacity = 0.24 + Math.sin(elapsed * 7) * 0.08;
+        blockWardMesh.scale.setScalar(1.0);
+      }
+    } else {
+      blockWardMesh.material.opacity = 0;
+      blockWardMesh.scale.setScalar(1.0);
+    }
+
+    // Dodge Roll (Spacebar)
+    if (isResting) {
+      bodyPivot.position.y = 0.62 + Math.sin(elapsed * 2.2) * 0.012;
+      torsoGroup.rotation.x = 0.24;
+      headGroup.rotation.x = 0.22;
+      leftLeg.rotation.x = -0.85;
+      rightLeg.rotation.x = 0.55;
+      rShX = -0.45;
+      rFaX = -0.75;
+      lShX = -0.18;
+      lFaX = -0.28;
+      capePivot.rotation.x = 0.35;
+    } else if (isRolling) {
+      bodyPivot.position.y = 0.68 + Math.sin(rollProgress * Math.PI) * 0.22;
+      bodyPivot.rotation.x = rollProgress * Math.PI * 2;
+      leftLeg.rotation.x = -0.9;
+      rightLeg.rotation.x = -0.9;
+      rShX = -1.1;
+      lShX = -1.1;
+      capePivot.rotation.x = 0.75;
+    } else if (isSpecial) {
+      // Soul Cleave Special Attack
+      const p = specialProgress;
+      const swing = Math.sin(Math.min(1, p * 1.35) * Math.PI);
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(-1.1, 1.35, Math.min(1, p * 1.4));
+      rShX = -1.35;
+      rShY = THREE.MathUtils.lerp(-1.1, 1.3, p);
+      rFaX = -0.15;
+      slashArcMesh.rotation.set(0, torsoGroup.rotation.y + 0.4, 0);
+      slashArcMesh.scale.setScalar(1.45);
+      slashArcMat.color.setHex(0x52e0ff);
+      slashArcMat.opacity = swing * 0.92;
+    } else if (isAttacking) {
+      // 5 Distinct Combo Animations!
+      const p = attackProgress;
+      const strike = COMBO_STRIKES[comboStep - 1] || COMBO_STRIKES[0];
+      const swingActive = p >= strike.hitStart * 0.75 && p <= strike.hitEnd + 0.12;
+      const slashAlpha = swingActive
+        ? Math.sin(((p - strike.hitStart * 0.75) / (strike.hitEnd + 0.12 - strike.hitStart * 0.75)) * Math.PI)
+        : 0;
+
+      slashArcMat.color.setHex(strike.slashColor);
+      slashArcMesh.scale.setScalar(1.0 + (comboStep - 1) * 0.12);
+
+      if (comboStep === 1) {
+        // Strike 1: Diagonal Right-to-Left Slash
+        const sweep = THREE.MathUtils.smoothstep(p, 0.18, 0.72);
+        torsoGroup.rotation.y = THREE.MathUtils.lerp(-0.45, 0.65, sweep);
+        torsoGroup.rotation.x = 0.18 * Math.sin(p * Math.PI);
+        rShX = THREE.MathUtils.lerp(-1.65, -0.45, sweep);
+        rShY = THREE.MathUtils.lerp(-0.75, 1.05, sweep);
+        rShZ = THREE.MathUtils.lerp(0.65, -0.35, sweep);
+        rFaX = -0.25;
+        slashArcMesh.rotation.set(strike.slashRot.x, THREE.MathUtils.lerp(-0.8, 1.1, sweep), strike.slashRot.z);
+        slashArcMat.opacity = slashAlpha * 0.75;
+      } else if (comboStep === 2) {
+        // Strike 2: Reverse Left-to-Right Backhand Cleave
+        const sweep = THREE.MathUtils.smoothstep(p, 0.18, 0.72);
+        torsoGroup.rotation.y = THREE.MathUtils.lerp(0.65, -0.65, sweep);
+        torsoGroup.rotation.x = 0.15 * Math.sin(p * Math.PI);
+        rShX = THREE.MathUtils.lerp(-0.6, -1.45, sweep);
+        rShY = THREE.MathUtils.lerp(1.1, -0.95, sweep);
+        rShZ = THREE.MathUtils.lerp(-0.4, 0.7, sweep);
+        rFaX = -0.2;
+        slashArcMesh.rotation.set(strike.slashRot.x, THREE.MathUtils.lerp(1.1, -0.9, sweep), strike.slashRot.z);
+        slashArcMat.opacity = slashAlpha * 0.8;
+      } else if (comboStep === 3) {
+        // Strike 3: Rising Crescent Uppercut
+        const sweep = THREE.MathUtils.smoothstep(p, 0.2, 0.75);
+        bodyPivot.position.y += Math.sin(p * Math.PI) * 0.18;
+        torsoGroup.rotation.x = THREE.MathUtils.lerp(0.35, -0.28, sweep);
+        rShX = THREE.MathUtils.lerp(0.35, -2.55, sweep);
+        rShY = 0.2;
+        rShZ = 0.15;
+        rFaX = -0.15;
+        slashArcMesh.rotation.set(0, 0.15, strike.slashRot.z);
+        slashArcMesh.position.y = 1.25;
+        slashArcMat.opacity = slashAlpha * 0.85;
+      } else if (comboStep === 4) {
+        // Strike 4: Full 360° Spinning Whirlwind Sweep
+        const spin = THREE.MathUtils.smoothstep(p, 0.1, 0.85);
+        bodyPivot.rotation.y = spin * Math.PI * 2;
+        torsoGroup.rotation.x = 0.22;
+        rShX = -1.42;
+        rShY = -0.9;
+        rShZ = 0.85;
+        rFaX = -0.1;
+        slashArcMesh.rotation.set(0.05, spin * Math.PI * 2, 0);
+        slashArcMat.opacity = slashAlpha * 0.9;
+      } else {
+        // Strike 5: High Leaping Overhead Execution Slam
+        const leap = Math.sin(Math.min(1, p * 1.15) * Math.PI);
+        bodyPivot.position.y = 0.92 + leap * 0.58;
+        const slam = THREE.MathUtils.smoothstep(p, 0.35, 0.7);
+        torsoGroup.rotation.x = THREE.MathUtils.lerp(-0.38, 0.52, slam);
+        rShX = THREE.MathUtils.lerp(-2.85, -0.25, slam);
+        lShX = THREE.MathUtils.lerp(-2.55, -0.35, slam);
+        rShY = 0.05;
+        rFaX = -0.1;
+        slashArcMesh.rotation.set(0, 0, strike.slashRot.z);
+        slashArcMat.opacity = slashAlpha * 0.98;
+      }
+    }
+
+    // Hurt stagger feedback
+    if (hurtTimer > 0) {
+      torsoGroup.rotation.x -= Math.sin(hurtTimer * 24) * 0.22;
+      torsoGroup.rotation.z += Math.cos(hurtTimer * 18) * 0.12;
+    }
+
+    // Apply arm poses
+    rightShoulder.rotation.set(rShX, rShY, rShZ);
+    rightForearm.rotation.x = rFaX;
+    leftShoulder.rotation.set(lShX, lShY, lShZ);
+    leftForearm.rotation.x = lFaX;
+    shieldPivot.rotation.y = shRotY;
+  }
+
+  return {
+    root,
+    bodyPivot,
+    updateAnimation,
+    triggerShockwave,
+  };
+}

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Husar Souls</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <!-- 3D WebGL Canvas Mount -->
+    <div id="canvas-container"></div>
+
+    <!-- Subtle Dark-Fantasy Vignette -->
+    <div id="hud-vignette"></div>
+
+    <!-- Screen-Space Blood Splatter Overlay Canvas -->
+    <canvas id="blood-splatter-canvas" aria-hidden="true"></canvas>
+
+    <!-- Center Lock-On Reticle (projected over locked enemy) -->
+    <div id="lockon-reticle" class="lockon-reticle hidden" aria-hidden="true">
+      <div class="lockon-diamond"></div>
+    </div>
+
+    <!-- Main Souls-like HUD Overlay -->
+    <div id="hud-root">
+      <!-- Top Bar: Top-Left Health & Soul Meter | Top-Right Fading Combat Log + Controls/Mute -->
+      <header class="hud-top-bar">
+        <!-- TOP-LEFT: Player Vitality, Stamina & Prominent SOUL METER (Health-bar style) -->
+        <div class="hud-top-left-cluster">
+          <div class="hud-status-bars">
+            <!-- Vitality (HP) Bar -->
+            <div class="bar-row">
+              <div class="bar-label-row">
+                <span class="bar-tag">VITALITY</span>
+                <span id="hud-hp-text" class="bar-value">120 / 120</span>
+              </div>
+              <div class="souls-bar-track hp-track">
+                <div id="hud-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
+                <div id="hud-hp-fill" class="souls-bar-fill hp-fill" style="width: 100%"></div>
+              </div>
+            </div>
+
+            <!-- SOUL METER (Health-bar style component for Special Attack energy) -->
+            <div class="bar-row soul-meter-row" id="soul-meter-container">
+              <div class="bar-label-row">
+                <span class="bar-tag soul-tag">SOUL METER</span>
+                <span class="soul-meta-right">
+                  <span id="soul-ready-badge" class="soul-ready-badge hidden">SPECIAL [E] READY</span>
+                  <span id="hud-soul-text" class="bar-value soul-value">40 / 100</span>
+                </span>
+              </div>
+              <div class="souls-bar-track soul-track" role="progressbar" aria-label="Soul Meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
+                <div id="hud-soul-trail" class="souls-bar-trail soul-trail" style="width: 40%"></div>
+                <div id="hud-soul-fill" class="souls-bar-fill soul-fill" style="width: 40%"></div>
+                <!-- Threshold tick at 35% (cost of Soul Cleave special attack) -->
+                <div class="soul-threshold-tick" style="left: 35%" title="Special Attack Cost (35)"></div>
+              </div>
+            </div>
+
+            <!-- Stamina Bar (for Rolling & Blocking) -->
+            <div class="bar-row stamina-row">
+              <div class="souls-bar-track stamina-track">
+                <div id="hud-stamina-fill" class="souls-bar-fill stamina-fill" style="width: 100%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Wave / Kills & Brand Chip -->
+          <div class="hud-sub-pills">
+            <button id="btn-open-menu" class="hud-brand-pill" type="button" title="Controls &amp; Pause (Esc)">
+              HUSAR SOULS
+            </button>
+            <div id="hud-wave-pill" class="hud-wave-pill">WAVE 1 · SLAIN 0</div>
+          </div>
+        </div>
+
+        <!-- TOP-RIGHT: Transparent Fading Combat Text Overlay + Utility Buttons -->
+        <div class="hud-top-right-cluster">
+          <div class="hud-utility-row">
+            <div id="hud-deaths-pill" class="hud-deaths-pill" title="Total Deaths (Persisted)">
+              <span class="deaths-skull" aria-hidden="true">☠</span> DEATHS <span id="hud-deaths-count">0</span>
+            </div>
+            <div id="hud-lock-hint" class="hud-mini-hint">CLICK ARENA TO LOCK MOUSE · [Q] TARGET</div>
+            <button
+              id="btn-mute-sound"
+              class="hud-icon-btn is-muted"
+              type="button"
+              aria-label="Toggle Sound (M)"
+              title="Toggle Sound (M)"
+            >
+              <svg id="icon-sound-on" class="mute-svg hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+              <svg id="icon-sound-off" class="mute-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Transparent, Fading Combat Text Overlay (Incoming & Outgoing Damage Log) -->
+          <div
+            id="combat-log-overlay"
+            class="combat-log-overlay"
+            aria-live="polite"
+            aria-label="Combat Damage Log"
+          ></div>
+        </div>
+      </header>
+
+      <!-- Bestiary Hover-Tooltip Card (shown when hovering enemy names in Combat Log) -->
+      <div id="bestiary-tooltip-card" class="bestiary-tooltip-card hidden" role="tooltip">
+        <div id="bestiary-card-rank" class="bestiary-card-rank">BESTIARY ENTRY</div>
+        <div id="bestiary-card-title" class="bestiary-card-title">Hollow Cultist</div>
+        <div class="bestiary-card-section">
+          <span class="bestiary-card-label">WEAKNESSES</span>
+          <span id="bestiary-card-weakness" class="bestiary-card-weakness"></span>
+        </div>
+        <div class="bestiary-card-section">
+          <span class="bestiary-card-label">LORE</span>
+          <p id="bestiary-card-lore" class="bestiary-card-lore"></p>
+        </div>
+      </div>
+
+      <!-- Middle Area: Combo Counter / Guard Status / Boss Banner -->
+      <div class="hud-center-layer">
+        <div id="hud-banner-msg" class="hud-banner-msg hidden"></div>
+
+        <!-- 5-Hit Combo Chain Indicator (appears while chaining attacks) -->
+        <div id="combo-chain-widget" class="combo-chain-widget hidden">
+          <div class="combo-chain-top">
+            <span id="combo-hit-count" class="combo-hit-count">STRIKE 1/5</span>
+            <span id="combo-hit-name" class="combo-hit-name">DIAGONAL SLASH</span>
+          </div>
+          <div class="combo-window-track">
+            <div id="combo-window-fill" class="combo-window-fill"></div>
+          </div>
+        </div>
+        <!-- Bonfire Rest Prompt & 'Resting...' Progress Bar -->
+        <div id="bonfire-interact-widget" class="bonfire-interact-widget hidden">
+          <button id="btn-rest-bonfire" class="bonfire-prompt-btn" type="button">
+            <kbd>F</kbd> REST AT BONFIRE
+          </button>
+          <div id="bonfire-rest-progress-wrap" class="bonfire-rest-progress-wrap hidden">
+            <div class="bonfire-rest-label">RESTING...</div>
+            <div class="souls-bar-track bonfire-rest-track">
+              <div id="bonfire-rest-fill" class="souls-bar-fill bonfire-rest-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Soul Echo Retrieval Prompt (appears near spectral remnant of past death) -->
+        <div id="soul-echo-interact-widget" class="soul-echo-interact-widget hidden">
+          <button id="btn-retrieve-echo" class="soul-echo-prompt-btn" type="button">
+            <kbd>F</kbd> <span id="soul-echo-prompt-text">RETRIEVE SOUL ECHO</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Area: Boss Health Bar + Subtle Action Prompt Strip -->
+      <footer class="hud-bottom-bar">
+        <div id="boss-hp-container" class="boss-hp-container hidden">
+          <div class="boss-hp-header">
+            <span id="boss-name-label" class="boss-name-label">ARCH-HOLLOW PRELATE</span>
+            <span id="boss-hp-value" class="boss-hp-value">240 / 240</span>
+          </div>
+          <div id="boss-stun-wrap" class="boss-stun-wrap">
+            <div class="boss-stun-label-row">
+              <span id="boss-stun-label" class="boss-stun-label">STUN GAUGE</span>
+              <span id="boss-stun-value" class="boss-stun-value">0%</span>
+            </div>
+            <div class="souls-bar-track boss-stun-track" role="progressbar" aria-label="Boss Stun Gauge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div id="boss-stun-fill" class="souls-bar-fill boss-stun-fill" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="souls-bar-track boss-track">
+            <div id="boss-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
+            <div id="boss-hp-fill" class="souls-bar-fill boss-fill" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <div class="hud-controls-strip">
+          <span><kbd>WASD</kbd> Move</span>
+          <span><kbd>SPACE</kbd> Roll</span>
+          <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Shield Block</span>
+          <span><kbd>R-SHIFT</kbd> / <kbd>LMB</kbd> 5-Hit Combo</span>
+          <span><kbd>E</kbd> Soul Cleave</span>
+          <span><kbd>F</kbd> Bonfire Rest</span>
+          <span><kbd>Q</kbd> Lock-On</span>
+        </div>
+      </footer>
+
+      <!-- Start / Controls / Pause Overlay -->
+      <div id="welcome-dialog-overlay" class="welcome-dialog-overlay">
+        <div class="welcome-dialog-card" role="dialog" aria-labelledby="welcome-title">
+          <div class="welcome-eyebrow">DARK FANTASY THIRD-PERSON ACTION</div>
+          <h1 id="welcome-title" class="welcome-title">HUSAR SOULS</h1>
+          <p class="welcome-subtitle">
+            Stand in the Ash Citadel. Chain 5-strike saber combos, raise your shield against the Hollow Cultists, roll through lethal cleaves, and unleash your Soul Meter.
+          </p>
+
+          <div class="welcome-controls-grid">
+            <div class="welcome-control-block">
+              <div class="welcome-control-label">MOVEMENT &amp; DEFENSE</div>
+              <div class="control-keys-list">
+                <div class="control-key-row">
+                  <div class="control-kbd-pair">
+                    <kbd class="welcome-key">W</kbd><kbd class="welcome-key">A</kbd><kbd class="welcome-key">S</kbd><kbd class="welcome-key">D</kbd>
+                  </div>
+                  <span>MOVE</span>
+                </div>
+                <div class="control-key-row">
+                  <div class="control-kbd-pair">
+                    <kbd class="welcome-key">SPACE</kbd>
+                  </div>
+                  <span>DODGE ROLL (I-FRAMES)</span>
+                </div>
+                <div class="control-key-row">
+                  <div class="control-kbd-pair">
+                    <kbd class="welcome-key">L-SHIFT</kbd>
+                    <kbd class="welcome-key welcome-key-cyan">RMB</kbd>
+                  </div>
+                  <span>HOLD SHIELD BLOCK</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="welcome-control-block">
+              <div class="welcome-control-label">OFFENSE &amp; SOUL ARTS</div>
+              <div class="control-keys-list">
+                <div class="control-key-row">
+                  <div class="control-kbd-pair">
+                    <kbd class="welcome-key">R-SHIFT</kbd>
+                    <kbd class="welcome-key welcome-key-gold">LMB</kbd>
+                  </div>
+                  <span>5-HIT CHAIN COMBO</span>
+                </div>
+                <div class="control-key-row">
+                  <div class="control-kbd-pair">
+                    <kbd class="welcome-key welcome-key-cyan">E</kbd>
+                  </div>
+                  <span>SOUL CLEAVE (35 SOUL)</span>
+                </div>
+                <div class="control-key-row">
+                  <div class="control-kbd-pair">
+                    <kbd class="welcome-key">Q</kbd>
+                  </div>
+                  <span>LOCK-ON / CAMERA</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="welcome-footer-row">
+            <button id="btn-welcome-start" class="welcome-start-btn" type="button">
+              <span id="welcome-start-text" class="welcome-start-text">ENTER THE CITADEL</span>
+              <kbd class="welcome-enter-kbd">ENTER ↵</kbd>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- You Died / Respawn Overlay -->
+      <div id="death-overlay" class="death-overlay hidden" role="dialog" aria-labelledby="death-title">
+        <div class="death-banner">
+          <h2 id="death-title" class="death-title">YOU DIED</h2>
+          <p id="death-stats" class="death-stats">WAVE 1 · 0 HOLLOWS SLAIN</p>
+          <button id="btn-respawn" class="welcome-start-btn respawn-btn" type="button">
+            <span class="welcome-start-text">RISE AT BONFIRE</span>
+            <kbd class="welcome-enter-kbd">ENTER ↵</kbd>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
