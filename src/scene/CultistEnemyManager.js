@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const ASSET_BASE = import.meta.env.BASE_URL || './';
 const SPRITE_PATHS = {
@@ -78,19 +79,34 @@ function loadChromaTexture(url) {
 export function createCultistEnemyManager(scene, arena) {
   const enemies = [];
   let nextEnemyId = 1;
+  const defaultTextures = { front: null, back: null, side: null };
   let textures = { front: null, back: null, side: null };
   let texturesReady = false;
+
+  const customEnemyAssets = {
+    cultist: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
+    boss: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
+  };
 
   const texturesPromise = Promise.all([
     loadChromaTexture(SPRITE_PATHS.front),
     loadChromaTexture(SPRITE_PATHS.back),
     loadChromaTexture(SPRITE_PATHS.side),
   ]).then(([front, back, side]) => {
-    textures = { front, back, side };
+    defaultTextures.front = front;
+    defaultTextures.back = back;
+    defaultTextures.side = side;
+    textures = {
+      front: customEnemyAssets.cultist.customSprites.front || front,
+      back: customEnemyAssets.cultist.customSprites.back || back,
+      side: customEnemyAssets.cultist.customSprites.side || side,
+    };
     texturesReady = true;
     for (const enemy of enemies) {
-      enemy.billboardMat.map = textures.front;
-      enemy.billboardMat.needsUpdate = true;
+      if (!enemy.customModelState) {
+        enemy.billboardMat.map = textures.front;
+        enemy.billboardMat.needsUpdate = true;
+      }
     }
   });
 
@@ -101,6 +117,94 @@ export function createCultistEnemyManager(scene, arena) {
 
   const slashArcGeo = new THREE.RingGeometry(0.65, 1.75, 22, 1, -Math.PI * 0.4, Math.PI * 0.8);
   slashArcGeo.rotateX(-Math.PI / 2);
+
+  function findClipByKeywords(clips, keywords) {
+    if (!clips || clips.length === 0) return null;
+    for (const kw of keywords) {
+      const found = clips.find((c) => c.name.toLowerCase().includes(kw));
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function applyTexturesToEnemyModel(modelScene, texMap) {
+    if (!modelScene || !texMap) return;
+    modelScene.traverse((child) => {
+      if (!child.isMesh || !child.material) return;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const mat of mats) {
+        if (texMap.color) mat.map = texMap.color;
+        if (texMap.normal) mat.normalMap = texMap.normal;
+        if (texMap.roughness) mat.roughnessMap = texMap.roughness;
+        if (texMap.metalness) mat.metalnessMap = texMap.metalness;
+        mat.needsUpdate = true;
+      }
+    });
+  }
+
+  function attachCustomModelToEnemy(enemy, asset) {
+    while (enemy.customModelPivot.children.length > 0) {
+      enemy.customModelPivot.remove(enemy.customModelPivot.children[0]);
+    }
+    if (enemy.customModelState?.mixer) {
+      enemy.customModelState.mixer.stopAllAction();
+    }
+    enemy.customModelState = null;
+
+    if (!asset?.modelTemplate) {
+      enemy.customModelPivot.visible = false;
+      enemy.billboardMesh.visible = true;
+      return;
+    }
+
+    const cloned = SkeletonUtils.clone(asset.modelTemplate);
+    cloned.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+        if (child.material) {
+          child.material = Array.isArray(child.material)
+            ? child.material.map((m) => m.clone())
+            : child.material.clone();
+        }
+      }
+    });
+    if (asset.textures && Object.keys(asset.textures).length > 0) {
+      applyTexturesToEnemyModel(cloned, asset.textures);
+    }
+
+    enemy.customModelPivot.add(cloned);
+    enemy.customModelPivot.visible = true;
+    enemy.billboardMesh.visible = false;
+
+    let mixer = null;
+    let actions = null;
+    let activeAction = null;
+    if (asset.animations && asset.animations.length > 0) {
+      mixer = new THREE.AnimationMixer(cloned);
+      const idleClip = findClipByKeywords(asset.animations, ['idle', 'stand']) || asset.animations[0];
+      const runClip = findClipByKeywords(asset.animations, ['walk', 'run', 'chase', 'move']);
+      const attackClip = findClipByKeywords(asset.animations, ['attack', 'slash', 'strike', 'swing']);
+      const staggerClip = findClipByKeywords(asset.animations, ['hit', 'stagger', 'hurt', 'stun']);
+      actions = {
+        idle: idleClip ? mixer.clipAction(idleClip) : null,
+        run: runClip ? mixer.clipAction(runClip) : null,
+        attack: attackClip ? mixer.clipAction(attackClip) : null,
+        stagger: staggerClip ? mixer.clipAction(staggerClip) : null,
+      };
+      if (actions.idle) {
+        actions.idle.play();
+        activeAction = actions.idle;
+      }
+    }
+
+    enemy.customModelState = {
+      model: cloned,
+      mixer,
+      actions,
+      activeAction,
+    };
+  }
 
   function createEnemy({ x, z, isBoss = false, wave = 1 }) {
     const scale = isBoss ? 1.42 : 1.0 + Math.random() * 0.08;
@@ -141,6 +245,10 @@ export function createCultistEnemyManager(scene, arena) {
     billboardMesh.scale.setScalar(scale);
     billboardMesh.castShadow = true;
     root.add(billboardMesh);
+
+    const customModelPivot = new THREE.Group();
+    customModelPivot.visible = false;
+    root.add(customModelPivot);
 
     // Attack Telegraph Ring at Feet (glows bright crimson during enemy windup)
     const telegraphMat = new THREE.MeshBasicMaterial({
@@ -279,12 +387,15 @@ export function createCultistEnemyManager(scene, arena) {
       recoverDuration: isBoss ? 0.85 : 1.05,
       didStrikeDamage: false,
       hitFlashTimer: 0,
+      hazardCooldown: 0,
       deathTimer: 0,
       knockVel: new THREE.Vector3(),
       strafeSign: Math.random() > 0.5 ? 1 : -1,
       root,
       billboardMesh,
       billboardMat,
+      customModelPivot,
+      customModelState: null,
       telegraphMat,
       enemySlashMesh,
       enemySlashMat,
@@ -297,6 +408,14 @@ export function createCultistEnemyManager(scene, arena) {
       hpGroup,
       hpFillMesh,
     };
+
+    const assetKey = isBoss ? 'boss' : 'cultist';
+    if (customEnemyAssets[assetKey]?.modelTemplate) {
+      attachCustomModelToEnemy(enemy, customEnemyAssets[assetKey]);
+    } else if (customEnemyAssets[assetKey]?.textures?.color) {
+      billboardMat.map = customEnemyAssets[assetKey].textures.color;
+      billboardMat.needsUpdate = true;
+    }
 
     enemies.push(enemy);
     return enemy;
@@ -313,19 +432,39 @@ export function createCultistEnemyManager(scene, arena) {
   function spawnWave(waveNum) {
     clearAllEnemies();
     const count = waveNum >= 3 ? 2 + Math.min(3, waveNum - 2) : 2 + waveNum;
-    const spawnRadius = 11.5;
+    const wavePlayableRadius = arena.getWaveRadius ? arena.getWaveRadius(waveNum) : arena.arenaRadius;
+    const spawnRadius = Math.min(wavePlayableRadius - 3.6, 11.5 + (waveNum - 1) * 5.8);
+
+    // Temporarily align arenaRadius during initial spawn resolution if expansion animation is in progress
+    const prevRadius = arena.arenaRadius;
+    if (wavePlayableRadius > arena.arenaRadius) {
+      arena.arenaRadius = wavePlayableRadius;
+    }
 
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + waveNum * 0.7;
       const sx = Math.cos(angle) * spawnRadius;
       const sz = Math.sin(angle) * spawnRadius;
-      createEnemy({ x: sx, z: sz, isBoss: false, wave: waveNum });
+      const enemy = createEnemy({ x: sx, z: sz, isBoss: false, wave: waveNum });
+      resolveArenaBounds(enemy.root.position, enemy.radius, arena);
+      avoidHazardSpawn(enemy.root.position, enemy.radius, arena);
     }
 
-    // Spawn Arch-Hollow Prelate Boss on Wave 2+ (or Wave 3+, let's spawn Boss on Wave 2 & every wave from 2 onward!)
+    // Spawn Arch-Hollow Prelate Boss on Wave 2+ along an expanded outer route
     if (waveNum >= 2) {
-      createEnemy({ x: 0, z: 12.5, isBoss: true, wave: waveNum });
+      const bossAngle = ((waveNum % 8) / 8) * Math.PI * 2 + Math.PI * 0.5;
+      const bossR = Math.min(wavePlayableRadius - 4.2, 13.5 + (waveNum - 2) * 5.6);
+      const boss = createEnemy({
+        x: Math.cos(bossAngle) * bossR,
+        z: Math.sin(bossAngle) * bossR,
+        isBoss: true,
+        wave: waveNum,
+      });
+      resolveArenaBounds(boss.root.position, boss.radius, arena);
+      avoidHazardSpawn(boss.root.position, boss.radius, arena);
     }
+
+    arena.arenaRadius = prevRadius;
   }
 
   function applyDamage(enemy, amount, knockDir, staggerTime = 0.25, stunAmount = 0) {
@@ -465,6 +604,10 @@ export function createCultistEnemyManager(scene, arena) {
             e.stun = Math.max(0, e.stun - 11 * dt);
           }
         }
+      }
+
+      if (e.hazardCooldown > 0) {
+        e.hazardCooldown = Math.max(0, e.hazardCooldown - dt);
       }
 
       // Hit Flash / Golden Riposte Vulnerable / Staggered / Boss Phase 2 Emissive Visual Feedback
@@ -638,31 +781,59 @@ export function createCultistEnemyManager(scene, arena) {
       ).normalize();
 
       const billboardYaw = Math.atan2(tmpToCam.x, tmpToCam.z);
-      e.billboardMesh.rotation.y = billboardYaw;
 
-      if (texturesReady) {
-        tmpForward.set(Math.sin(e.facingYaw), 0, Math.cos(e.facingYaw));
-        const forwardDot = tmpForward.dot(tmpToCam);
-        const crossY = tmpForward.x * tmpToCam.z - tmpForward.z * tmpToCam.x;
+      if (e.customModelState) {
+        e.customModelPivot.rotation.y = e.facingYaw;
+        e.customModelPivot.position.y = e.state === 'chase' ? Math.abs(Math.sin(elapsed * 7 + e.id)) * 0.04 : 0;
+        e.customModelPivot.rotation.x =
+          e.state === 'strike' ? 0.22 : e.state === 'windup' ? -0.14 : e.state === 'staggered' ? -0.22 : 0;
 
-        let nextTex = textures.front;
-        let flipX = 1;
-        if (forwardDot > 0.55) {
-          nextTex = textures.front;
-          flipX = 1;
-        } else if (forwardDot < -0.55) {
-          nextTex = textures.back;
-          flipX = 1;
-        } else {
-          nextTex = textures.side;
-          flipX = crossY > 0 ? -1 : 1;
+        if (e.customModelState.mixer && e.customModelState.actions) {
+          const { mixer, actions } = e.customModelState;
+          let nextAction = actions.idle;
+          if ((e.state === 'staggered' || e.riposteVulnerable) && actions.stagger) nextAction = actions.stagger;
+          else if ((e.state === 'windup' || e.state === 'strike') && actions.attack) nextAction = actions.attack;
+          else if (e.state === 'chase' && actions.run) nextAction = actions.run;
+
+          if (nextAction && nextAction !== e.customModelState.activeAction) {
+            if (e.customModelState.activeAction) e.customModelState.activeAction.fadeOut(0.14);
+            nextAction.reset().fadeIn(0.14).play();
+            e.customModelState.activeAction = nextAction;
+          }
+          mixer.update(dt);
         }
+      } else {
+        e.billboardMesh.rotation.y = billboardYaw;
+        const assetKey = e.isBoss ? 'boss' : 'cultist';
+        const customSprites = customEnemyAssets[assetKey]?.customSprites || {};
+        const frontTex = customSprites.front || customEnemyAssets[assetKey]?.textures?.color || textures.front;
+        const backTex = customSprites.back || frontTex || textures.back;
+        const sideTex = customSprites.side || frontTex || textures.side;
 
-        if (e.billboardMat.map !== nextTex) {
-          e.billboardMat.map = nextTex;
-          e.billboardMat.needsUpdate = true;
+        if (texturesReady || frontTex) {
+          tmpForward.set(Math.sin(e.facingYaw), 0, Math.cos(e.facingYaw));
+          const forwardDot = tmpForward.dot(tmpToCam);
+          const crossY = tmpForward.x * tmpToCam.z - tmpForward.z * tmpToCam.x;
+
+          let nextTex = frontTex;
+          let flipX = 1;
+          if (forwardDot > 0.55) {
+            nextTex = frontTex;
+            flipX = 1;
+          } else if (forwardDot < -0.55) {
+            nextTex = backTex;
+            flipX = 1;
+          } else {
+            nextTex = sideTex;
+            flipX = crossY > 0 ? -1 : 1;
+          }
+
+          if (e.billboardMat.map !== nextTex && nextTex) {
+            e.billboardMat.map = nextTex;
+            e.billboardMat.needsUpdate = true;
+          }
+          e.billboardMesh.scale.set(flipX * e.scale, e.scale, e.scale);
         }
-        e.billboardMesh.scale.set(flipX * e.scale, e.scale, e.scale);
       }
 
       // Update floating HP bar
@@ -674,6 +845,61 @@ export function createCultistEnemyManager(scene, arena) {
           const ratio = Math.max(0.001, e.hp / e.maxHp);
           e.hpFillMesh.scale.x = ratio;
           e.hpFillMesh.position.x = -(1 - ratio) * 0.44;
+        }
+      }
+    }
+  }
+
+  function setCustomEnemyModel(target = 'cultist', { scene: modelScene, animations = [], textures: texMap = {} }) {
+    const key = target === 'boss' ? 'boss' : 'cultist';
+    customEnemyAssets[key].modelTemplate = modelScene || null;
+    customEnemyAssets[key].animations = animations || [];
+    if (texMap && Object.keys(texMap).length > 0) {
+      Object.assign(customEnemyAssets[key].textures, texMap);
+    }
+
+    for (const enemy of enemies) {
+      if ((key === 'boss' && enemy.isBoss) || (key === 'cultist' && !enemy.isBoss)) {
+        attachCustomModelToEnemy(enemy, customEnemyAssets[key]);
+      }
+    }
+  }
+
+  function setCustomEnemyTextures(target = 'cultist', texMap = {}) {
+    const key = target === 'boss' ? 'boss' : 'cultist';
+    const asset = customEnemyAssets[key];
+    for (const [slot, tex] of Object.entries(texMap || {})) {
+      if (!tex) continue;
+      if (slot === 'sprite:front') asset.customSprites.front = tex;
+      else if (slot === 'sprite:back') asset.customSprites.back = tex;
+      else if (slot === 'sprite:side') asset.customSprites.side = tex;
+      else asset.textures[slot] = tex;
+    }
+
+    for (const enemy of enemies) {
+      if ((key === 'boss' && enemy.isBoss) || (key === 'cultist' && !enemy.isBoss)) {
+        if (enemy.customModelState?.model) {
+          applyTexturesToEnemyModel(enemy.customModelState.model, asset.textures);
+        } else {
+          const fallbackTex = asset.customSprites.front || asset.textures.color;
+          if (fallbackTex) {
+            enemy.billboardMat.map = fallbackTex;
+            enemy.billboardMat.needsUpdate = true;
+          }
+        }
+      }
+    }
+  }
+
+  function clearCustomEnemyAsset(target = 'cultist') {
+    const key = target === 'boss' ? 'boss' : 'cultist';
+    customEnemyAssets[key] = { modelTemplate: null, animations: [], textures: {}, customSprites: {} };
+    for (const enemy of enemies) {
+      if ((key === 'boss' && enemy.isBoss) || (key === 'cultist' && !enemy.isBoss)) {
+        attachCustomModelToEnemy(enemy, null);
+        if (defaultTextures.front) {
+          enemy.billboardMat.map = defaultTextures.front;
+          enemy.billboardMat.needsUpdate = true;
         }
       }
     }
@@ -696,6 +922,9 @@ export function createCultistEnemyManager(scene, arena) {
     update,
     getAliveEnemies,
     getActiveBoss,
+    setCustomEnemyModel,
+    setCustomEnemyTextures,
+    clearCustomEnemyAsset,
   };
 }
 
@@ -723,6 +952,23 @@ export function resolveArenaBounds(pos, radius, arena) {
       const d = Math.sqrt(oSq);
       pos.x = obs.x + (dx / d) * minD;
       pos.z = obs.z + (dz / d) * minD;
+    }
+  }
+}
+
+function avoidHazardSpawn(pos, radius, arena) {
+  if (!arena.hazards) return;
+  for (const h of arena.hazards) {
+    const dx = pos.x - h.x;
+    const dz = pos.z - h.z;
+    const minD = h.radius + radius + 0.6;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < minD * minD) {
+      const d = Math.sqrt(dSq);
+      const nx = d > 0.001 ? dx / d : 1;
+      const nz = d > 0.001 ? dz / d : 0;
+      pos.x = h.x + nx * minD;
+      pos.z = h.z + nz * minD;
     }
   }
 }

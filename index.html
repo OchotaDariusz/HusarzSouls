@@ -22,6 +22,19 @@
     <!-- Screen-Space Blood Splatter Overlay Canvas -->
     <canvas id="blood-splatter-canvas" aria-hidden="true"></canvas>
 
+    <!-- Screen-Space Soul Collection Particle Canvas -->
+    <canvas id="soul-fx-canvas" aria-hidden="true"></canvas>
+
+    <!-- Subtle White Shatter Screen Flash Overlay -->
+    <div id="screen-flash-overlay" class="screen-flash-overlay" aria-hidden="true"></div>
+
+    <!-- Tight Parry-Window Glowing Border & Crosshair Timing Cue -->
+    <div id="parry-window-border" class="parry-window-border" aria-hidden="true"></div>
+    <div id="parry-crosshair-cue" class="parry-crosshair-cue" aria-hidden="true">
+      <div class="parry-crosshair-ring"></div>
+      <div class="parry-crosshair-diamond"></div>
+    </div>
+
     <!-- Center Lock-On Reticle (projected over locked enemy) -->
     <div id="lockon-reticle" class="lockon-reticle hidden" aria-hidden="true">
       <div class="lockon-diamond"></div>
@@ -31,52 +44,65 @@
     <div id="hud-root">
       <!-- Top Bar: Top-Left Health & Soul Meter | Top-Right Fading Combat Log + Controls/Mute -->
       <header class="hud-top-bar">
-        <!-- TOP-LEFT: Player Vitality, Stamina & Prominent SOUL METER (Health-bar style) -->
+        <!-- TOP-LEFT: Circular Minimap + Player Vitality, Stamina & Prominent SOUL METER -->
         <div class="hud-top-left-cluster">
-          <div class="hud-status-bars">
-            <!-- Vitality (HP) Bar -->
-            <div class="bar-row">
-              <div class="bar-label-row">
-                <span class="bar-tag">VITALITY</span>
-                <span id="hud-hp-text" class="bar-value">120 / 120</span>
-              </div>
-              <div class="souls-bar-track hp-track">
-                <div id="hud-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
-                <div id="hud-hp-fill" class="souls-bar-fill hp-fill" style="width: 100%"></div>
-              </div>
+          <div class="hud-top-left-row">
+            <div id="hud-minimap-wrap" class="hud-minimap-wrap" aria-label="Arena Minimap">
+              <canvas id="hud-minimap-canvas" class="hud-minimap-canvas" width="264" height="264"></canvas>
+              <span class="minimap-cardinal minimap-n" aria-hidden="true">N</span>
+              <span class="minimap-cardinal minimap-e" aria-hidden="true">E</span>
+              <span class="minimap-cardinal minimap-s" aria-hidden="true">S</span>
+              <span class="minimap-cardinal minimap-w" aria-hidden="true">W</span>
+              <div id="hud-minimap-radius" class="minimap-radius-tag">R 22M</div>
             </div>
 
-            <!-- SOUL METER (Health-bar style component for Special Attack energy) -->
-            <div class="bar-row soul-meter-row" id="soul-meter-container">
-              <div class="bar-label-row">
-                <span class="bar-tag soul-tag">SOUL METER</span>
-                <span class="soul-meta-right">
-                  <span id="soul-ready-badge" class="soul-ready-badge hidden">SPECIAL [E] READY</span>
-                  <span id="hud-soul-text" class="bar-value soul-value">40 / 100</span>
-                </span>
+            <div class="hud-bars-column">
+              <div class="hud-status-bars">
+                <!-- Vitality (HP) Bar -->
+                <div class="bar-row">
+                  <div class="bar-label-row">
+                    <span class="bar-tag">VITALITY</span>
+                    <span id="hud-hp-text" class="bar-value">120 / 120</span>
+                  </div>
+                  <div class="souls-bar-track hp-track">
+                    <div id="hud-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
+                    <div id="hud-hp-fill" class="souls-bar-fill hp-fill" style="width: 100%"></div>
+                  </div>
+                </div>
+
+                <!-- SOUL METER (Health-bar style component for Special Attack energy) -->
+                <div class="bar-row soul-meter-row" id="soul-meter-container">
+                  <div class="bar-label-row">
+                    <span class="bar-tag soul-tag">SOUL METER</span>
+                    <span class="soul-meta-right">
+                      <span id="soul-ready-badge" class="soul-ready-badge hidden">SPECIAL [E] READY</span>
+                      <span id="hud-soul-text" class="bar-value soul-value">40 / 100</span>
+                    </span>
+                  </div>
+                  <div class="souls-bar-track soul-track" role="progressbar" aria-label="Soul Meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
+                    <div id="hud-soul-trail" class="souls-bar-trail soul-trail" style="width: 40%"></div>
+                    <div id="hud-soul-fill" class="souls-bar-fill soul-fill" style="width: 40%"></div>
+                    <!-- Threshold tick at 35% (cost of Soul Cleave special attack) -->
+                    <div class="soul-threshold-tick" style="left: 35%" title="Special Attack Cost (35)"></div>
+                  </div>
+                </div>
+
+                <!-- Stamina Bar (for Rolling & Blocking) -->
+                <div class="bar-row stamina-row">
+                  <div class="souls-bar-track stamina-track">
+                    <div id="hud-stamina-fill" class="souls-bar-fill stamina-fill" style="width: 100%"></div>
+                  </div>
+                </div>
               </div>
-              <div class="souls-bar-track soul-track" role="progressbar" aria-label="Soul Meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
-                <div id="hud-soul-trail" class="souls-bar-trail soul-trail" style="width: 40%"></div>
-                <div id="hud-soul-fill" class="souls-bar-fill soul-fill" style="width: 40%"></div>
-                <!-- Threshold tick at 35% (cost of Soul Cleave special attack) -->
-                <div class="soul-threshold-tick" style="left: 35%" title="Special Attack Cost (35)"></div>
+
+              <!-- Wave / Kills & Brand Chip -->
+              <div class="hud-sub-pills">
+                <button id="btn-open-menu" class="hud-brand-pill" type="button" title="Controls &amp; Pause (Esc)">
+                  HUSAR SOULS
+                </button>
+                <div id="hud-wave-pill" class="hud-wave-pill">WAVE 1 · SLAIN 0</div>
               </div>
             </div>
-
-            <!-- Stamina Bar (for Rolling & Blocking) -->
-            <div class="bar-row stamina-row">
-              <div class="souls-bar-track stamina-track">
-                <div id="hud-stamina-fill" class="souls-bar-fill stamina-fill" style="width: 100%"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Wave / Kills & Brand Chip -->
-          <div class="hud-sub-pills">
-            <button id="btn-open-menu" class="hud-brand-pill" type="button" title="Controls &amp; Pause (Esc)">
-              HUSAR SOULS
-            </button>
-            <div id="hud-wave-pill" class="hud-wave-pill">WAVE 1 · SLAIN 0</div>
           </div>
         </div>
 
@@ -87,6 +113,14 @@
               <span class="deaths-skull" aria-hidden="true">☠</span> DEATHS <span id="hud-deaths-count">0</span>
             </div>
             <div id="hud-lock-hint" class="hud-mini-hint">CLICK ARENA TO LOCK MOUSE · [Q] TARGET</div>
+            <button
+              id="btn-open-assets"
+              class="hud-asset-btn"
+              type="button"
+              title="Attach External 3D Models &amp; Textures"
+            >
+              ASSETS
+            </button>
             <button
               id="btn-mute-sound"
               class="hud-icon-btn is-muted"
@@ -265,6 +299,67 @@
               <span id="welcome-start-text" class="welcome-start-text">ENTER THE CITADEL</span>
               <kbd class="welcome-enter-kbd">ENTER ↵</kbd>
             </button>
+            <button id="btn-welcome-assets" class="asset-secondary-btn" type="button">
+              ATTACH MODELS &amp; TEXTURES
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- External Asset Loader & Smart Model/Texture Matcher Modal -->
+      <div id="asset-loader-modal" class="asset-modal-overlay hidden" role="dialog" aria-labelledby="asset-modal-title">
+        <div class="asset-modal-card">
+          <div class="asset-modal-header">
+            <div>
+              <div class="welcome-eyebrow">EXTERNAL ASSET LOADER</div>
+              <h2 id="asset-modal-title" class="asset-modal-title">MODELS &amp; WORLD TEXTURES</h2>
+            </div>
+            <button id="btn-close-assets" class="asset-close-btn" type="button" aria-label="Close Asset Loader">✕</button>
+          </div>
+
+          <div class="asset-target-row">
+            <label for="asset-target-select" class="asset-target-label">MATCH TARGET</label>
+            <select id="asset-target-select" class="asset-target-select">
+              <option value="auto">Auto-Match by Filename (Recommended)</option>
+              <option value="world:shape">World Map Shape / Surface (.glb, .obj, .fbx)</option>
+              <option value="world:grass">World Texture: Grass</option>
+              <option value="world:rock">World Texture: Rock</option>
+              <option value="world:wood">World Texture: Wood</option>
+              <option value="world:tree">World Texture: Tree Foliage</option>
+              <option value="player">Main Character (Model + Textures)</option>
+              <option value="enemy:cultist">Enemy: Hollow Cultist (Model + Textures)</option>
+              <option value="enemy:boss">Boss: Arch-Hollow Prelate (Model + Textures)</option>
+            </select>
+          </div>
+
+          <div id="asset-dropzone" class="asset-dropzone">
+            <input
+              id="asset-file-input"
+              type="file"
+              multiple
+              accept=".glb,.gltf,.bin,.obj,.mtl,.fbx,.png,.jpg,.jpeg,.webp"
+              hidden
+            />
+            <div class="asset-dropzone-title">DRAG &amp; DROP MODEL OR TEXTURE FILES HERE</div>
+            <div class="asset-dropzone-sub">
+              Supports <code>.glb</code>, <code>.gltf + .bin</code>, <code>.obj + .mtl</code>, <code>.fbx</code>, and PBR maps (<code>_color</code>, <code>_normal</code>, <code>_roughness</code>, <code>_metalness</code>).
+            </div>
+            <button id="btn-browse-assets" class="asset-browse-btn" type="button">
+              BROWSE FILES
+            </button>
+          </div>
+
+          <div class="asset-columns">
+            <div class="asset-panel">
+              <div class="asset-panel-title">ACTIVE ASSET SLOTS</div>
+              <div id="asset-slots-list" class="asset-slots-list"></div>
+            </div>
+            <div class="asset-panel">
+              <div class="asset-panel-title">MATCH &amp; BIND LOG</div>
+              <div id="asset-match-log" class="asset-match-log">
+                <div class="asset-log-empty">Attach model or texture files to auto-match to targets.</div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -282,6 +377,7 @@
       </div>
     </div>
 
+    <script src="./assets/external-asset-loader.js"></script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

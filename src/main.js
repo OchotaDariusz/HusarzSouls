@@ -11,6 +11,7 @@ import { createCultistEnemyManager, resolveArenaBounds } from './scene/CultistEn
 import { buildSoulEcho } from './scene/SoulEchoBuilder.js';
 import { createCombatAudio } from './audio/CombatAudio.js';
 import { createCombatHud } from './ui/CombatHud.js';
+import { createGameAssetManager } from './assets/GameAssetManager.js';
 
 const SOUL_SPECIAL_COST = 35;
 const COMBO_WINDOW_SEC = 1.15;
@@ -73,7 +74,7 @@ function initHusarSouls() {
     56,
     window.innerWidth / window.innerHeight,
     0.1,
-    140
+    260
   );
 
   const renderer = new THREE.WebGLRenderer({
@@ -109,6 +110,7 @@ function initHusarSouls() {
   const enemyManager = createCultistEnemyManager(scene, arena);
   const soulEchoMesh = buildSoulEcho(scene);
   const audio = createCombatAudio();
+  let assetManager = null;
 
   // Floating 3D Spark Particles on Hit / Parry
   const sparkCount = 48;
@@ -309,6 +311,7 @@ function initHusarSouls() {
 
     // Hurt stagger
     hurtTimer: 0,
+    hazardCooldown: 0,
 
     // Bonfire Rest
     isResting: false,
@@ -361,7 +364,11 @@ function initHusarSouls() {
         soulEchoState.wave = Math.max(1, Number(parsed.wave) || 1);
         soulEchoState.kills = Math.max(0, Number(parsed.kills) || 0);
         soulEchoState.soul = Math.max(0, Number(parsed.soul) || 0);
-        soulEchoMesh.showAt(new THREE.Vector3(soulEchoState.x, 0, soulEchoState.z), soulEchoState.yaw);
+        const clamped = new THREE.Vector3(soulEchoState.x, 0, soulEchoState.z);
+        resolveArenaBounds(clamped, 1.0, arena);
+        soulEchoState.x = clamped.x;
+        soulEchoState.z = clamped.z;
+        soulEchoMesh.showAt(clamped, soulEchoState.yaw);
       }
     } catch (_err) {
       // Ignore malformed storage
@@ -416,14 +423,50 @@ function initHusarSouls() {
       audio.unlock();
       triggerRetrieveSoulEcho();
     },
+    onOpenAssets: () => {
+      if (!gameState.dead) {
+        gameState.paused = true;
+      }
+      if (document.pointerLockElement) {
+        document.exitPointerLock();
+      }
+    },
+    onCloseAssets: () => {
+      if (gameState.started && !gameState.dead) {
+        const welcomeOpen = !document
+          .getElementById('welcome-dialog-overlay')
+          ?.classList.contains('hidden');
+        if (!welcomeOpen) {
+          gameState.paused = false;
+        }
+      }
+    },
+    onAttachAssetFiles: (files, target) => assetManager?.attachFiles(files, target) || [],
+    onResetAssetSlot: (target) => {
+      assetManager?.resetSlot(target);
+      hud.logCombatEvent(`↺ Reset asset slot: ${target}`, 'system');
+    },
+    getAssetSlotsState: () => assetManager?.getSlotsState() || [],
   });
   hud.updateDeaths(gameState.deaths);
+
+  assetManager = createGameAssetManager({
+    renderer,
+    arena,
+    knight,
+    enemyManager,
+    onLog: (msg, type) => hud.logCombatEvent(msg, type),
+  });
+  assetManager.loadManifest('./assets/asset-manifest.json').then(() => {
+    hud.renderAssetSlots();
+  });
 
   function startOrResumeGame() {
     gameState.paused = false;
     hud.setWelcomeVisible(false);
     if (!gameState.started) {
       gameState.started = true;
+      arena.setWaveExpansion(1);
       enemyManager.spawnWave(1);
       hud.showBanner('WAVE 1 — THE HOLLOW CULT');
       hud.logCombatEvent('Entered Ash Citadel · Wave 1 Begins', 'system');
@@ -459,6 +502,7 @@ function initHusarSouls() {
     player.comboWindowTimer = 0;
     player.bufferedAttack = false;
     player.hurtTimer = 0;
+    player.hazardCooldown = 0;
     player.isResting = false;
     player.restTimer = 0;
 
@@ -468,9 +512,14 @@ function initHusarSouls() {
     chromaticPass.uniforms.uIntensity.value = 0;
 
     hud.setDeathVisible(false);
+    arena.setWaveExpansion(1);
     enemyManager.spawnWave(1);
     if (soulEchoState.active) {
-      soulEchoMesh.showAt(new THREE.Vector3(soulEchoState.x, 0, soulEchoState.z), soulEchoState.yaw);
+      const clamped = new THREE.Vector3(soulEchoState.x, 0, soulEchoState.z);
+      resolveArenaBounds(clamped, 1.0, arena);
+      soulEchoState.x = clamped.x;
+      soulEchoState.z = clamped.z;
+      soulEchoMesh.showAt(clamped, soulEchoState.yaw);
       hud.showBanner('RISEN AT BONFIRE — RETRIEVE YOUR SOUL ECHO');
       hud.logCombatEvent('Risen at Bonfire · Seek your Soul Echo!', 'special');
     } else {
@@ -653,6 +702,11 @@ function initHusarSouls() {
       gameState.wave = restoredWave;
       gameState.waveClearTimer = 0;
       camState.lockedEnemy = null;
+      const expanded = arena.setWaveExpansion(gameState.wave);
+      if (expanded) {
+        audio.playArenaExpand();
+        camState.shake = Math.max(camState.shake, 0.24);
+      }
       enemyManager.spawnWave(gameState.wave);
       hud.showBanner(`SOUL ECHO RETRIEVED · WAVE ${gameState.wave} RESTORED`, 2800);
     } else {
@@ -712,13 +766,25 @@ function initHusarSouls() {
       }
     }
 
-    if (e.code === 'Escape' && !gameState.dead && gameState.started) {
-      gameState.paused = !gameState.paused;
-      hud.setWelcomeVisible(gameState.paused, 'RESUME BATTLE');
-      if (gameState.paused && document.pointerLockElement) {
-        document.exitPointerLock();
+    if (e.code === 'Escape') {
+      if (hud.isAssetModalOpen()) {
+        hud.setAssetModalVisible(false);
+        if (gameState.started && !gameState.dead) {
+          const welcomeOpen = !document
+            .getElementById('welcome-dialog-overlay')
+            ?.classList.contains('hidden');
+          if (!welcomeOpen) gameState.paused = false;
+        }
+        return;
       }
-      return;
+      if (!gameState.dead && gameState.started) {
+        gameState.paused = !gameState.paused;
+        hud.setWelcomeVisible(gameState.paused, 'RESUME BATTLE');
+        if (gameState.paused && document.pointerLockElement) {
+          document.exitPointerLock();
+        }
+        return;
+      }
     }
 
     if (e.code === 'KeyM') {
@@ -925,29 +991,141 @@ function initHusarSouls() {
     }
 
     if (player.hp <= 0 && !gameState.dead) {
-      gameState.dead = true;
-      gameState.deaths += 1;
-      saveDeathsCount(gameState.deaths);
-      hud.updateDeaths(gameState.deaths, true);
-      // Leave Soul Echo spectral remnant with lost progression at exact demise location
-      soulEchoState.active = true;
-      soulEchoState.x = player.pos.x;
-      soulEchoState.z = player.pos.z;
-      soulEchoState.yaw = player.facingYaw;
-      soulEchoState.wave = gameState.wave;
-      soulEchoState.kills = gameState.kills;
-      soulEchoState.soul = Math.max(25, Math.floor(player.soul));
-      saveSoulEcho();
-      soulEchoMesh.showAt(player.pos, player.facingYaw);
-      spawnSpectralParticles(player.pos, 1.4, 38, 'soul');
-      hud.logCombatEvent(
-        `✧ Soul Echo left behind (Wave ${soulEchoState.wave} · ${soulEchoState.kills} Slain · ${soulEchoState.soul} Soul)`,
-        'special'
-      );
-      hud.updateSoulEchoPrompt({ visible: false });
-      hud.setDeathVisible(true, gameState.wave, gameState.kills);
-      if (document.pointerLockElement) {
-        document.exitPointerLock();
+      triggerPlayerDeath();
+    }
+  }
+
+  function triggerPlayerDeath() {
+    if (gameState.dead) return;
+    gameState.dead = true;
+    gameState.deaths += 1;
+    saveDeathsCount(gameState.deaths);
+    hud.updateDeaths(gameState.deaths, true);
+    // Leave Soul Echo spectral remnant with lost progression at exact demise location
+    soulEchoState.active = true;
+    soulEchoState.x = player.pos.x;
+    soulEchoState.z = player.pos.z;
+    soulEchoState.yaw = player.facingYaw;
+    soulEchoState.wave = gameState.wave;
+    soulEchoState.kills = gameState.kills;
+    soulEchoState.soul = Math.max(25, Math.floor(player.soul));
+    saveSoulEcho();
+    soulEchoMesh.showAt(player.pos, player.facingYaw);
+    spawnSpectralParticles(player.pos, 1.4, 38, 'soul');
+    hud.logCombatEvent(
+      `✧ Soul Echo left behind (Wave ${soulEchoState.wave} · ${soulEchoState.kills} Slain · ${soulEchoState.soul} Soul)`,
+      'special'
+    );
+    hud.updateSoulEchoPrompt({ visible: false });
+    hud.setDeathVisible(true, gameState.wave, gameState.kills);
+    if (document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+  }
+
+  function resolveHazardDamage(dt) {
+    if (!arena.hazards || arena.hazards.length === 0) return;
+
+    if (player.hazardCooldown > 0) {
+      player.hazardCooldown = Math.max(0, player.hazardCooldown - dt);
+    }
+
+    const rollProgress = player.isRolling ? player.rollTimer / player.rollDuration : 0;
+    const playerHasIFrames = player.isRolling && rollProgress <= 0.72;
+
+    // 1. Check Player walking over hazard zones
+    if (!gameState.dead && !player.isResting && !playerHasIFrames && player.hazardCooldown <= 0) {
+      for (const h of arena.hazards) {
+        if (h.ringRef && h.ringRef.riseProgress < 0.8) continue;
+        const dx = player.pos.x - h.x;
+        const dz = player.pos.z - h.z;
+        const hitR = h.radius + 0.25;
+        if (dx * dx + dz * dz <= hitR * hitR) {
+          const isSpikes = h.type === 'spikes';
+          const dmg = isSpikes ? 14 : 12;
+          player.hazardCooldown = isSpikes ? 0.85 : 0.65;
+          player.hp = Math.max(0, player.hp - dmg);
+          player.hurtTimer = 0.22;
+          camState.shake = Math.max(camState.shake, isSpikes ? 0.2 : 0.14);
+          arena.triggerHazardVisual(h);
+          audio.playHazardHit(h.type);
+          hud.triggerBloodSplatter(0.65);
+          spawnSparks(
+            new THREE.Vector3(player.pos.x, 0.75, player.pos.z),
+            isSpikes ? 0xff4b4b : 0xff7b24,
+            14
+          );
+          hud.logCombatEvent(
+            isSpikes ? `▲ Spike Trap → You -${dmg} HP` : `🔥 Burning Embers → You -${dmg} HP`,
+            'incoming'
+          );
+          if (player.hp <= 0) {
+            triggerPlayerDeath();
+          }
+          break;
+        }
+      }
+    }
+
+    // 2. Check Enemies walking over hazard zones
+    for (const enemy of enemyManager.getAliveEnemies()) {
+      if (enemy.hazardCooldown > 0) continue;
+      for (const h of arena.hazards) {
+        if (h.ringRef && h.ringRef.riseProgress < 0.8) continue;
+        const dx = enemy.root.position.x - h.x;
+        const dz = enemy.root.position.z - h.z;
+        const hitR = h.radius + enemy.radius * 0.45;
+        if (dx * dx + dz * dz <= hitR * hitR) {
+          const isSpikes = h.type === 'spikes';
+          const dmg = isSpikes ? 20 : 16;
+          enemy.hazardCooldown = isSpikes ? 0.85 : 0.7;
+          const dist = Math.hypot(dx, dz);
+          const knockDir = new THREE.Vector3(
+            dist > 0.001 ? dx / dist : 0,
+            0,
+            dist > 0.001 ? dz / dist : 1
+          );
+          const dealt = enemyManager.applyDamage(
+            enemy,
+            dmg,
+            knockDir,
+            isSpikes ? 0.22 : 0.12,
+            isSpikes ? 6 : 3
+          );
+          arena.triggerHazardVisual(h);
+          audio.playHazardHit(h.type);
+          spawnSparks(
+            new THREE.Vector3(enemy.root.position.x, 0.85 * enemy.scale, enemy.root.position.z),
+            isSpikes ? 0xe0e8ff : 0xff7b24,
+            14
+          );
+          hud.logCombatEvent(
+            isSpikes
+              ? `▲ Spike Trap → ${enemy.name} -${dealt} HP`
+              : `🔥 Burning Embers → ${enemy.name} -${dealt} HP`,
+            'outgoing'
+          );
+
+          if (enemy.justEnteredPhase2) {
+            enemy.justEnteredPhase2 = false;
+            audio.playBossPhase2();
+            camState.shake = Math.max(camState.shake, 0.32);
+            hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
+            hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
+            spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss');
+          }
+
+          if (enemy.state === 'dead') {
+            gameState.kills++;
+            const killSoul = enemy.isBoss ? 25 : 10;
+            player.soul = Math.min(player.maxSoul, player.soul + killSoul);
+            audio.playEnemyDeath();
+            hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
+            if (camState.lockedEnemy === enemy) camState.lockedEnemy = null;
+            hud.logCombatEvent(`☠ Slain ${enemy.name} (+${killSoul} Soul)`, 'system');
+          }
+          break;
+        }
       }
     }
   }
@@ -981,6 +1159,7 @@ function initHusarSouls() {
 
       if (dot >= strike.arcDot || dist < 1.2) {
         player.hitEnemiesThisSwing.add(enemy.id);
+        const wasStaggered = enemy.state === 'staggered';
         const isRiposte = enemy.riposteVulnerable;
         const isCritical = !isRiposte && isPlayerBehindEnemy(enemy);
         const hitDamage = isRiposte
@@ -1000,6 +1179,21 @@ function initHusarSouls() {
 
         if (isRiposte) {
           enemyManager.consumeRiposte(enemy);
+        }
+
+        if (wasStaggered) {
+          audio.playShatter();
+          hud.triggerWhiteFlash(0.28);
+          camState.shake = Math.max(camState.shake, 0.2);
+          spawnSparks(
+            new THREE.Vector3(
+              enemy.root.position.x,
+              1.2 * enemy.scale,
+              enemy.root.position.z
+            ),
+            0xf2fbff,
+            22
+          );
         }
 
         const soulGain =
@@ -1091,9 +1285,12 @@ function initHusarSouls() {
 
         if (enemy.state === 'dead') {
           gameState.kills++;
+          const killSoul = enemy.isBoss ? 25 : 10;
+          player.soul = Math.min(player.maxSoul, player.soul + killSoul);
           audio.playEnemyDeath();
+          hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
           if (camState.lockedEnemy === enemy) camState.lockedEnemy = null;
-          hud.logCombatEvent(`☠ Slain ${enemy.name}`, 'system');
+          hud.logCombatEvent(`☠ Slain ${enemy.name} (+${killSoul} Soul)`, 'system');
         }
       }
     }
@@ -1127,6 +1324,7 @@ function initHusarSouls() {
       const dist = Math.hypot(dx, dz);
       if (dist <= specialRange + enemy.radius) {
         hitCount++;
+        const wasStaggered = enemy.state === 'staggered';
         const isRiposte = enemy.riposteVulnerable;
         const isCritical = !isRiposte && isPlayerBehindEnemy(enemy);
         const finalDmg = isRiposte
@@ -1142,6 +1340,15 @@ function initHusarSouls() {
           new THREE.Vector3(nx, 0, nz),
           0.95
         );
+        if (wasStaggered) {
+          audio.playShatter();
+          hud.triggerWhiteFlash(0.28);
+          spawnSparks(
+            new THREE.Vector3(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z),
+            0xf2fbff,
+            22
+          );
+        }
         if (isRiposte) {
           enemyManager.consumeRiposte(enemy);
           audio.playCriticalHit();
@@ -1202,9 +1409,12 @@ function initHusarSouls() {
         }
         if (enemy.state === 'dead') {
           gameState.kills++;
+          const killSoul = enemy.isBoss ? 25 : 10;
+          player.soul = Math.min(player.maxSoul, player.soul + killSoul);
           audio.playEnemyDeath();
+          hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
           if (camState.lockedEnemy === enemy) camState.lockedEnemy = null;
-          hud.logCombatEvent(`☠ Slain ${enemy.name}`, 'system');
+          hud.logCombatEvent(`☠ Slain ${enemy.name} (+${killSoul} Soul)`, 'system');
         }
       }
     }
@@ -1439,6 +1649,9 @@ function initHusarSouls() {
       // Update Enemies
       enemyManager.update(dt, elapsed, player.pos, camera.position, handleEnemyStrikePlayer);
 
+      // Evaluate Spike Traps & Burning Ember Pits for both Player & Enemies
+      resolveHazardDamage(dt);
+
       // Wave progression check
       if (gameState.started && enemyManager.getAliveEnemies().length === 0) {
         gameState.waveClearTimer += dt;
@@ -1448,11 +1661,21 @@ function initHusarSouls() {
           // Restore a small amount of HP & Soul on wave clear
           player.hp = Math.min(player.maxHp, player.hp + 35);
           player.soul = Math.min(player.maxSoul, player.soul + 20);
+          const expanded = arena.setWaveExpansion(gameState.wave);
+          if (expanded) {
+            audio.playArenaExpand();
+            camState.shake = Math.max(camState.shake, 0.28);
+            const newRadius = Math.round(arena.getWaveRadius(gameState.wave));
+            hud.logCombatEvent(
+              `⛩ Arena Expanded! New routes & ruins revealed (Radius ${newRadius}m)`,
+              'special'
+            );
+          }
           enemyManager.spawnWave(gameState.wave);
           const msg =
             gameState.wave === 2
-              ? 'WAVE 2 — ARCH-HOLLOW PRELATE AWAKENS'
-              : `WAVE ${gameState.wave} — THE ASH LEGION`;
+              ? 'WAVE 2 — CITADEL EXPANDS · ARCH-HOLLOW PRELATE'
+              : `WAVE ${gameState.wave} — CITADEL EXPANDS · THE ASH LEGION`;
           hud.showBanner(msg);
           hud.logCombatEvent(`Wave ${gameState.wave} Started (+35 HP, +20 Soul)`, 'system');
         }
@@ -1474,8 +1697,15 @@ function initHusarSouls() {
     chromaticPass.uniforms.uTime.value = elapsed;
 
     const nowAnimSec = performance.now() * 0.001;
+    const blockHeldSec = nowAnimSec - player.blockStartTime;
     const isParryWindow =
-      player.isBlocking && nowAnimSec - player.blockStartTime <= PARRY_WINDOW_SEC;
+      !gameState.paused &&
+      !gameState.dead &&
+      player.isBlocking &&
+      blockHeldSec <= PARRY_WINDOW_SEC;
+    const parryWindowProgress = isParryWindow
+      ? Math.max(0, Math.min(1, blockHeldSec / PARRY_WINDOW_SEC))
+      : 0;
 
     knight.root.position.copy(player.pos);
     knight.root.rotation.y = player.facingYaw;
@@ -1567,6 +1797,36 @@ function initHusarSouls() {
 
     hud.updateBossBar(enemyManager.getActiveBoss());
     hud.updateLockOnReticle(camState.lockedEnemy, camera);
+    hud.updateParryWindow({
+      active: isParryWindow,
+      progress: parryWindowProgress,
+    });
+
+    const aliveEnemies = enemyManager.getAliveEnemies();
+    hud.updateMinimap({
+      playerPos: player.pos,
+      playerYaw: player.facingYaw,
+      camYaw: camState.yaw,
+      visualRadius: arena.getVisualRadius(),
+      baseRadius: arena.baseRadius,
+      radiusStep: arena.radiusStepPerWave,
+      fullMapRadius: arena.fullMapRadius,
+      wave: gameState.wave,
+      obstacles: arena.obstacles,
+      hazards: arena.hazards,
+      enemies: aliveEnemies,
+      bonfirePos: arena.bonfirePos,
+      soulEcho: soulEchoState,
+      elapsed,
+    });
+
+    audio.updateSpatialAudio(dt, elapsed, {
+      playerPos: player.pos,
+      camYaw: camState.yaw,
+      arena,
+      enemies: aliveEnemies,
+      paused: gameState.paused || gameState.dead,
+    });
 
     composer.render();
   }

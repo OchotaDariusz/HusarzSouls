@@ -96,6 +96,12 @@ export function buildHusarKnight(scene) {
   bodyPivot.position.y = 0.92;
   root.add(bodyPivot);
 
+  // Pivot for externally attached custom character model (sits at ground y=0)
+  const customModelPivot = new THREE.Group();
+  customModelPivot.visible = false;
+  root.add(customModelPivot);
+  let customModelState = null;
+
   // Shared shader uniforms for dodge-roll i-frame ghosting / shimmer effect
   const ghostUniforms = {
     uIFrameActive: { value: 0.0 },
@@ -501,6 +507,126 @@ varying float vGhostWorldY;`
 
   let walkPhase = 0;
 
+  function findClipByKeywords(clips, keywords) {
+    if (!clips || clips.length === 0) return null;
+    for (const kw of keywords) {
+      const found = clips.find((c) => c.name.toLowerCase().includes(kw));
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function setCustomModel({ scene: modelScene, animations = [], textures = {} }) {
+    clearCustomModel();
+    if (!modelScene) return;
+
+    modelScene.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+        if (child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (const mat of mats) {
+            if (textures.color) mat.map = textures.color;
+            if (textures.normal) mat.normalMap = textures.normal;
+            if (textures.roughness) mat.roughnessMap = textures.roughness;
+            if (textures.metalness) mat.metalnessMap = textures.metalness;
+            mat.needsUpdate = true;
+          }
+        }
+      }
+    });
+
+    customModelPivot.add(modelScene);
+    customModelPivot.visible = true;
+    bodyPivot.visible = false;
+
+    let mixer = null;
+    let actions = null;
+    let activeAction = null;
+    if (animations.length > 0) {
+      mixer = new THREE.AnimationMixer(modelScene);
+      const idleClip = findClipByKeywords(animations, ['idle', 'stand', 'breath']) || animations[0];
+      const runClip = findClipByKeywords(animations, ['run', 'walk', 'move', 'loco']);
+      const attackClip = findClipByKeywords(animations, ['attack', 'slash', 'swing', 'hit', 'strike']);
+      const rollClip = findClipByKeywords(animations, ['roll', 'dodge', 'dash', 'evade']);
+      const blockClip = findClipByKeywords(animations, ['block', 'guard', 'shield', 'defend']);
+
+      actions = {
+        idle: idleClip ? mixer.clipAction(idleClip) : null,
+        run: runClip ? mixer.clipAction(runClip) : null,
+        attack: attackClip ? mixer.clipAction(attackClip) : null,
+        roll: rollClip ? mixer.clipAction(rollClip) : null,
+        block: blockClip ? mixer.clipAction(blockClip) : null,
+      };
+      if (actions.idle) {
+        actions.idle.play();
+        activeAction = actions.idle;
+      }
+    }
+
+    customModelState = {
+      modelScene,
+      mixer,
+      actions,
+      activeAction,
+    };
+  }
+
+  function applyCustomTextures(textures) {
+    if (!textures) return;
+    if (customModelState?.modelScene) {
+      customModelState.modelScene.traverse((child) => {
+        if (!child.isMesh || !child.material) return;
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const mat of mats) {
+          if (textures.color) mat.map = textures.color;
+          if (textures.normal) mat.normalMap = textures.normal;
+          if (textures.roughness) mat.roughnessMap = textures.roughness;
+          if (textures.metalness) mat.metalnessMap = textures.metalness;
+          mat.needsUpdate = true;
+        }
+      });
+      return;
+    }
+
+    for (const mat of [steelMat, darkIronMat, crimsonClothMat]) {
+      if (textures.color) {
+        mat.map = textures.color;
+        mat.color.setHex(0xffffff);
+      }
+      if (textures.normal) mat.normalMap = textures.normal;
+      if (textures.roughness) mat.roughnessMap = textures.roughness;
+      if (textures.metalness) mat.metalnessMap = textures.metalness;
+      mat.needsUpdate = true;
+    }
+  }
+
+  function clearCustomModel() {
+    while (customModelPivot.children.length > 0) {
+      customModelPivot.remove(customModelPivot.children[0]);
+    }
+    if (customModelState?.mixer) {
+      customModelState.mixer.stopAllAction();
+    }
+    customModelState = null;
+    customModelPivot.visible = false;
+    bodyPivot.visible = true;
+  }
+
+  function clearCustomTextures() {
+    for (const mat of [steelMat, darkIronMat, crimsonClothMat]) {
+      mat.map = null;
+      mat.normalMap = null;
+      mat.roughnessMap = null;
+      mat.metalnessMap = null;
+      mat.needsUpdate = true;
+    }
+    steelMat.color.setHex(0x525866);
+    darkIronMat.color.setHex(0x252730);
+    crimsonClothMat.color.setHex(0x7b1822);
+  }
+
   function updateAnimation(dt, animState) {
     const {
       moveSpeed = 0,
@@ -743,6 +869,50 @@ varying float vGhostWorldY;`
     leftShoulder.rotation.set(lShX, lShY, lShZ);
     leftForearm.rotation.x = lFaX;
     shieldPivot.rotation.y = shRotY;
+
+    // Sync custom attached character model animations if active
+    if (customModelState) {
+      customModelPivot.position.set(0, 0, 0);
+      customModelPivot.rotation.set(0, 0, 0);
+
+      if (customModelState.mixer && customModelState.actions) {
+        const { actions, mixer } = customModelState;
+        let nextAction = actions.idle;
+        if (isRolling && actions.roll) nextAction = actions.roll;
+        else if ((isAttacking || isSpecial) && actions.attack) nextAction = actions.attack;
+        else if (isBlocking && actions.block) nextAction = actions.block;
+        else if (moveSpeed > 0.25 && actions.run) nextAction = actions.run;
+
+        if (nextAction && nextAction !== customModelState.activeAction) {
+          if (customModelState.activeAction) {
+            customModelState.activeAction.fadeOut(0.14);
+          }
+          nextAction.reset().fadeIn(0.14).play();
+          customModelState.activeAction = nextAction;
+        }
+        mixer.update(dt);
+      }
+
+      // Procedural fallback motion for static or unrigged custom character models
+      if (isRolling) {
+        customModelPivot.position.y = Math.sin(rollProgress * Math.PI) * 0.45;
+        customModelPivot.rotation.x = rollProgress * Math.PI * 2;
+      } else if (isAttacking) {
+        customModelPivot.rotation.x = Math.sin(attackProgress * Math.PI) * 0.22;
+        if (comboStep === 4) {
+          customModelPivot.rotation.y = attackProgress * Math.PI * 2;
+        }
+      } else if (isResting) {
+        customModelPivot.position.y = -0.25;
+        customModelPivot.rotation.x = 0.25;
+      } else if (moveSpeed > 0.25) {
+        customModelPivot.position.y = Math.abs(Math.cos(walkPhase)) * 0.05;
+        customModelPivot.rotation.x = 0.08;
+      }
+      if (hurtTimer > 0) {
+        customModelPivot.rotation.z = Math.sin(hurtTimer * 24) * 0.14;
+      }
+    }
   }
 
   return {
@@ -750,5 +920,9 @@ varying float vGhostWorldY;`
     bodyPivot,
     updateAnimation,
     triggerShockwave,
+    setCustomModel,
+    applyCustomTextures,
+    clearCustomModel,
+    clearCustomTextures,
   };
 }

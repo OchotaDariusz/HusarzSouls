@@ -24,6 +24,11 @@ export function createCombatHud({
   onOpenMenu,
   onBonfireRest,
   onRetrieveEcho,
+  onOpenAssets,
+  onCloseAssets,
+  onAttachAssetFiles,
+  onResetAssetSlot,
+  getAssetSlotsState,
 }) {
   const hpFillEl = document.getElementById('hud-hp-fill');
   const hpTrailEl = document.getElementById('hud-hp-trail');
@@ -41,6 +46,16 @@ export function createCombatHud({
   const wavePillEl = document.getElementById('hud-wave-pill');
   const deathsPillEl = document.getElementById('hud-deaths-pill');
   const deathsCountEl = document.getElementById('hud-deaths-count');
+  const screenFlashEl = document.getElementById('screen-flash-overlay');
+  const parryBorderEl = document.getElementById('parry-window-border');
+  const parryCrosshairEl = document.getElementById('parry-crosshair-cue');
+  const statusBarsEl = document.querySelector('.hud-status-bars');
+  let wasParryVisualActive = false;
+
+  const minimapCanvas = document.getElementById('hud-minimap-canvas');
+  const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+  const minimapRadiusEl = document.getElementById('hud-minimap-radius');
+  let lastMinimapRadiusLabel = '';
 
   const combatLogEl = document.getElementById('combat-log-overlay');
   const bestiaryTooltipEl = document.getElementById('bestiary-tooltip-card');
@@ -89,6 +104,17 @@ export function createCombatHud({
   const iconSoundOn = document.getElementById('icon-sound-on');
   const iconSoundOff = document.getElementById('icon-sound-off');
 
+  const btnOpenAssets = document.getElementById('btn-open-assets');
+  const btnWelcomeAssets = document.getElementById('btn-welcome-assets');
+  const assetModalEl = document.getElementById('asset-loader-modal');
+  const btnCloseAssets = document.getElementById('btn-close-assets');
+  const assetTargetSelectEl = document.getElementById('asset-target-select');
+  const assetDropzoneEl = document.getElementById('asset-dropzone');
+  const assetFileInputEl = document.getElementById('asset-file-input');
+  const btnBrowseAssets = document.getElementById('btn-browse-assets');
+  const assetSlotsListEl = document.getElementById('asset-slots-list');
+  const assetMatchLogEl = document.getElementById('asset-match-log');
+
   let bannerTimeout = null;
   const MAX_LOG_ENTRIES = 8;
 
@@ -98,6 +124,106 @@ export function createCombatHud({
   btnMute?.addEventListener('click', () => onToggleMute?.());
   btnRestBonfireEl?.addEventListener('click', () => onBonfireRest?.());
   btnRetrieveEchoEl?.addEventListener('click', () => onRetrieveEcho?.());
+
+  function renderAssetSlots() {
+    if (!assetSlotsListEl || !getAssetSlotsState) return;
+    const list = getAssetSlotsState();
+    assetSlotsListEl.innerHTML = '';
+    for (const item of list) {
+      const row = document.createElement('div');
+      row.className = 'asset-slot-item';
+
+      const info = document.createElement('div');
+      const title = document.createElement('div');
+      title.className = 'asset-slot-name';
+      title.textContent = item.label;
+      const status = document.createElement('div');
+      status.className = `asset-slot-status${item.activeName ? ' is-custom' : ''}`;
+      status.textContent = item.activeName ? `Custom: ${item.activeName}` : 'Procedural / Default';
+      info.appendChild(title);
+      info.appendChild(status);
+      row.appendChild(info);
+
+      if (item.activeName) {
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'asset-slot-reset';
+        resetBtn.textContent = 'RESET';
+        resetBtn.addEventListener('click', () => {
+          onResetAssetSlot?.(item.key);
+          renderAssetSlots();
+        });
+        row.appendChild(resetBtn);
+      }
+
+      assetSlotsListEl.appendChild(row);
+    }
+  }
+
+  function setAssetModalVisible(visible) {
+    if (!assetModalEl) return;
+    assetModalEl.classList.toggle('hidden', !visible);
+    if (visible) {
+      renderAssetSlots();
+    }
+  }
+
+  function isAssetModalOpen() {
+    return Boolean(assetModalEl && !assetModalEl.classList.contains('hidden'));
+  }
+
+  async function handleIncomingAssetFiles(fileList) {
+    if (!fileList || fileList.length === 0 || !onAttachAssetFiles) return;
+    const target = assetTargetSelectEl?.value || 'auto';
+    const results = await onAttachAssetFiles(fileList, target);
+    renderAssetSlots();
+    if (assetMatchLogEl && Array.isArray(results) && results.length > 0) {
+      if (assetMatchLogEl.querySelector('.asset-log-empty')) {
+        assetMatchLogEl.innerHTML = '';
+      }
+      for (const r of results) {
+        const div = document.createElement('div');
+        div.className = 'asset-log-item';
+        const fileStrong = document.createElement('strong');
+        fileStrong.textContent = r.fileName;
+        div.appendChild(fileStrong);
+        div.appendChild(document.createTextNode(` → ${r.target} [${r.slot}] (${r.status})`));
+        assetMatchLogEl.prepend(div);
+      }
+    }
+  }
+
+  btnOpenAssets?.addEventListener('click', () => {
+    onOpenAssets?.();
+    setAssetModalVisible(true);
+  });
+  btnWelcomeAssets?.addEventListener('click', () => {
+    onOpenAssets?.();
+    setAssetModalVisible(true);
+  });
+  btnCloseAssets?.addEventListener('click', () => {
+    setAssetModalVisible(false);
+    onCloseAssets?.();
+  });
+  btnBrowseAssets?.addEventListener('click', () => assetFileInputEl?.click());
+  assetFileInputEl?.addEventListener('change', (e) => {
+    handleIncomingAssetFiles(e.target.files);
+    e.target.value = '';
+  });
+  assetDropzoneEl?.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    assetDropzoneEl.classList.add('is-dragover');
+  });
+  assetDropzoneEl?.addEventListener('dragleave', () => {
+    assetDropzoneEl.classList.remove('is-dragover');
+  });
+  assetDropzoneEl?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    assetDropzoneEl.classList.remove('is-dragover');
+    if (e.dataTransfer?.files?.length) {
+      handleIncomingAssetFiles(e.dataTransfer.files);
+    }
+  });
 
   function setWelcomeVisible(visible, buttonLabel = 'ENTER THE CITADEL') {
     if (!welcomeOverlayEl) return;
@@ -504,6 +630,500 @@ export function createCombatHud({
     }
   }
 
+  let whiteFlashTimer = null;
+  function triggerWhiteFlash(intensity = 0.28) {
+    if (!screenFlashEl) return;
+    screenFlashEl.style.transition = 'none';
+    screenFlashEl.style.opacity = String(Math.max(0.08, Math.min(0.45, intensity)));
+    void screenFlashEl.offsetWidth;
+    screenFlashEl.style.transition = 'opacity 0.22s ease-out';
+    screenFlashEl.style.opacity = '0';
+    if (whiteFlashTimer) clearTimeout(whiteFlashTimer);
+    whiteFlashTimer = setTimeout(() => {
+      screenFlashEl.style.opacity = '0';
+    }, 240);
+  }
+
+  // Screen-Space Soul Collection Particles (Slain Enemy -> Top-Left SOUL METER)
+  const soulFxCanvas = document.getElementById('soul-fx-canvas');
+  const soulFxCtx = soulFxCanvas ? soulFxCanvas.getContext('2d') : null;
+  const soulParticles = [];
+  let soulFxRunning = false;
+  let soulFxLastTs = 0;
+  let soulAbsorbTimer = null;
+
+  function resizeSoulFxCanvas() {
+    if (!soulFxCanvas) return;
+    soulFxCanvas.width = window.innerWidth;
+    soulFxCanvas.height = window.innerHeight;
+  }
+  resizeSoulFxCanvas();
+  window.addEventListener('resize', resizeSoulFxCanvas);
+
+  function pulseSoulMeterAbsorb() {
+    if (!soulContainerEl) return;
+    soulContainerEl.classList.add('is-absorbing');
+    if (soulAbsorbTimer) clearTimeout(soulAbsorbTimer);
+    soulAbsorbTimer = setTimeout(() => {
+      soulContainerEl.classList.remove('is-absorbing');
+    }, 260);
+  }
+
+  function renderSoulFxFrame(ts) {
+    if (!soulFxCtx || !soulFxCanvas) {
+      soulFxRunning = false;
+      return;
+    }
+    const dt = Math.min(0.05, Math.max(0.001, (ts - soulFxLastTs) * 0.001));
+    soulFxLastTs = ts;
+
+    const w = soulFxCanvas.width;
+    const h = soulFxCanvas.height;
+    soulFxCtx.clearRect(0, 0, w, h);
+
+    // Resolve live target coordinates inside the top-left SOUL METER bar
+    const targetRect = (soulTrackEl || soulContainerEl)?.getBoundingClientRect();
+    const targetX = targetRect ? targetRect.left + targetRect.width * 0.55 : 150;
+    const targetY = targetRect ? targetRect.top + targetRect.height * 0.5 : 88;
+
+    soulFxCtx.save();
+    soulFxCtx.globalCompositeOperation = 'lighter';
+
+    for (let i = soulParticles.length - 1; i >= 0; i--) {
+      const p = soulParticles[i];
+      if (p.delay > 0) {
+        p.delay -= dt;
+        continue;
+      }
+
+      p.age += dt;
+      const t = Math.min(1, p.age / p.dur);
+      // Smooth ease-in-out acceleration into the Soul Meter
+      const u = t < 0.35 ? 2.2 * t * t : 1 - Math.pow(-1.54 * t + 1.54, 2) * 0.65;
+      const eased = Math.max(0, Math.min(1, t * t * (3 - 2 * t)));
+      const oneMinus = 1 - eased;
+
+      const x =
+        oneMinus * oneMinus * p.sx +
+        2 * oneMinus * eased * p.cx +
+        eased * eased * targetX;
+      const y =
+        oneMinus * oneMinus * p.sy +
+        2 * oneMinus * eased * p.cy +
+        eased * eased * targetY;
+
+      p.trail.push({ x, y });
+      if (p.trail.length > 7) p.trail.shift();
+
+      const alpha = (t < 0.14 ? t / 0.14 : t > 0.86 ? (1 - t) / 0.14 : 1) * (0.85 + 0.15 * u);
+
+      // Draw luminous tail trail
+      if (p.trail.length >= 2) {
+        for (let k = 1; k < p.trail.length; k++) {
+          const prev = p.trail[k - 1];
+          const curr = p.trail[k];
+          const frac = k / p.trail.length;
+          soulFxCtx.strokeStyle = p.color;
+          soulFxCtx.globalAlpha = Math.max(0, alpha * frac * 0.52);
+          soulFxCtx.lineWidth = Math.max(1, p.size * frac * 0.85);
+          soulFxCtx.beginPath();
+          soulFxCtx.moveTo(prev.x, prev.y);
+          soulFxCtx.lineTo(curr.x, curr.y);
+          soulFxCtx.stroke();
+        }
+      }
+
+      // Draw glowing soul orb core
+      const radius = p.size * (1.25 - eased * 0.4);
+      const grad = soulFxCtx.createRadialGradient(x, y, 0, x, y, radius * 2.6);
+      grad.addColorStop(0, 'rgba(235, 252, 255, 1)');
+      grad.addColorStop(0.35, p.color);
+      grad.addColorStop(1, 'rgba(56, 200, 255, 0)');
+      soulFxCtx.globalAlpha = Math.max(0, alpha);
+      soulFxCtx.fillStyle = grad;
+      soulFxCtx.beginPath();
+      soulFxCtx.arc(x, y, radius * 2.6, 0, Math.PI * 2);
+      soulFxCtx.fill();
+
+      if (t >= 1) {
+        soulParticles.splice(i, 1);
+        pulseSoulMeterAbsorb();
+      }
+    }
+
+    soulFxCtx.restore();
+
+    if (soulParticles.length > 0) {
+      requestAnimationFrame(renderSoulFxFrame);
+    } else {
+      soulFxCtx.clearRect(0, 0, w, h);
+      soulFxRunning = false;
+    }
+  }
+
+  function triggerSoulCollectionParticles(worldPos, enemyScale = 1, camera = null, isBoss = false) {
+    if (!soulFxCtx || !soulFxCanvas || !worldPos || !camera) return;
+    tmpProj.set(worldPos.x, 1.15 * enemyScale, worldPos.z);
+    tmpProj.project(camera);
+
+    const w = soulFxCanvas.width;
+    const h = soulFxCanvas.height;
+    let startX = (tmpProj.x * 0.5 + 0.5) * w;
+    let startY = (-tmpProj.y * 0.5 + 0.5) * h;
+    if (tmpProj.z > 1) {
+      startX = w * 0.5;
+      startY = h * 0.65;
+    } else {
+      startX = Math.max(40, Math.min(w - 40, startX));
+      startY = Math.max(40, Math.min(h - 40, startY));
+    }
+
+    const targetRect = (soulTrackEl || soulContainerEl)?.getBoundingClientRect();
+    const targetX = targetRect ? targetRect.left + targetRect.width * 0.55 : 150;
+    const targetY = targetRect ? targetRect.top + targetRect.height * 0.5 : 88;
+
+    const count = isBoss ? 24 : 14;
+    const palette = ['#54e8ff', '#8ef4ff', '#38c8ff', '#9c7dff'];
+    for (let i = 0; i < count; i++) {
+      const burstAngle = Math.random() * Math.PI * 2;
+      const burstDist = (32 + Math.random() * 88) * (isBoss ? 1.35 : 1.0);
+      const sx = startX + Math.cos(burstAngle) * 14;
+      const sy = startY + Math.sin(burstAngle) * 14;
+      const midX = (sx + targetX) * 0.5 + Math.cos(burstAngle) * burstDist;
+      const midY = (sy + targetY) * 0.5 + Math.sin(burstAngle) * burstDist + 35;
+
+      soulParticles.push({
+        sx,
+        sy,
+        cx: midX,
+        cy: midY,
+        age: 0,
+        delay: (i / count) * 0.18 + Math.random() * 0.04,
+        dur: 0.55 + Math.random() * 0.32,
+        size: (isBoss ? 5.2 : 4.2) + Math.random() * 2.8,
+        color: palette[i % palette.length],
+        trail: [],
+      });
+    }
+
+    if (!soulFxRunning) {
+      soulFxRunning = true;
+      soulFxLastTs = performance.now();
+      requestAnimationFrame(renderSoulFxFrame);
+    }
+  }
+
+  function updateMinimap({
+    playerPos,
+    playerYaw = 0,
+    camYaw = Math.PI,
+    visualRadius = 21.5,
+    baseRadius = 21.5,
+    radiusStep = 7.5,
+    fullMapRadius = 68,
+    wave = 1,
+    obstacles = [],
+    hazards = [],
+    enemies = [],
+    bonfirePos = { x: 0, z: 0 },
+    soulEcho = null,
+    elapsed = 0,
+  }) {
+    if (!minimapCtx || !minimapCanvas || !playerPos) return;
+
+    const w = minimapCanvas.width;
+    const h = minimapCanvas.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const radiusPx = Math.min(cx, cy) - 6;
+
+    // Auto-scale smoothly so both the expanding discovered boundary and outer shrouded frontier remain clear
+    const viewRadius = Math.min(fullMapRadius + 6, Math.max(baseRadius * 1.44, visualRadius * 1.2));
+    const scale = radiusPx / viewRadius;
+    const discoveredPx = Math.min(radiusPx, visualRadius * scale);
+
+    minimapCtx.clearRect(0, 0, w, h);
+
+    minimapCtx.save();
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+    minimapCtx.clip();
+
+    // 1. Undiscovered shrouded outer territory
+    minimapCtx.fillStyle = 'rgba(6, 7, 12, 0.42)';
+    minimapCtx.fillRect(0, 0, w, h);
+
+    // Subtle full-world horizon ring inside the shroud
+    const fullHorizonPx = fullMapRadius * scale;
+    if (fullHorizonPx <= radiusPx) {
+      minimapCtx.strokeStyle = 'rgba(130, 145, 175, 0.16)';
+      minimapCtx.lineWidth = 1;
+      minimapCtx.setLineDash([4, 6]);
+      minimapCtx.beginPath();
+      minimapCtx.arc(cx, cy, fullHorizonPx, 0, Math.PI * 2);
+      minimapCtx.stroke();
+      minimapCtx.setLineDash([]);
+    }
+
+    // 2. Discovered playable citadel floor disc
+    const floorGrad = minimapCtx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(8, discoveredPx));
+    floorGrad.addColorStop(0, 'rgba(34, 30, 36, 0.52)');
+    floorGrad.addColorStop(0.58, 'rgba(22, 26, 28, 0.46)');
+    floorGrad.addColorStop(1, 'rgba(20, 34, 24, 0.42)');
+    minimapCtx.fillStyle = floorGrad;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, discoveredPx, 0, Math.PI * 2);
+    minimapCtx.fill();
+
+    // 3. Subtle crosshairs & unlocked wave threshold rings
+    minimapCtx.strokeStyle = 'rgba(210, 184, 134, 0.14)';
+    minimapCtx.lineWidth = 1;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, 11.5 * scale, 0, Math.PI * 2);
+    minimapCtx.stroke();
+
+    const maxRings = Math.max(1, wave);
+    for (let rIdx = 1; rIdx < maxRings; rIdx++) {
+      const wr = (baseRadius + (rIdx - 1) * radiusStep) * scale;
+      if (wr < discoveredPx - 1) {
+        minimapCtx.strokeStyle = 'rgba(196, 152, 82, 0.22)';
+        minimapCtx.setLineDash([3, 4]);
+        minimapCtx.beginPath();
+        minimapCtx.arc(cx, cy, wr, 0, Math.PI * 2);
+        minimapCtx.stroke();
+        minimapCtx.setLineDash([]);
+      }
+    }
+
+    // 8 radial causeway lines in expanded rings
+    if (visualRadius > baseRadius + 0.5) {
+      minimapCtx.strokeStyle = 'rgba(205, 190, 165, 0.18)';
+      minimapCtx.lineWidth = 2.2;
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const dx = -Math.cos(a);
+        const dy = -Math.sin(a);
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(cx + dx * (baseRadius * scale), cy + dy * (baseRadius * scale));
+        minimapCtx.lineTo(cx + dx * discoveredPx, cy + dy * discoveredPx);
+        minimapCtx.stroke();
+      }
+    }
+
+    // 4. Discovered Arena Obstacles (pillars, trees, rocks, shrines)
+    for (const obs of obstacles) {
+      if (obs.kind === 'bonfire') continue;
+      if (Math.hypot(obs.x, obs.z) > visualRadius + 1.0) continue;
+      const ox = cx - obs.x * scale;
+      const oy = cy - obs.z * scale;
+      const r = Math.max(2.1, Math.min(4.6, obs.radius * scale));
+
+      if (obs.kind === 'tree') {
+        minimapCtx.fillStyle = 'rgba(72, 162, 88, 0.78)';
+        minimapCtx.beginPath();
+        minimapCtx.arc(ox, oy, r * 1.15, 0, Math.PI * 2);
+        minimapCtx.fill();
+      } else if (obs.kind === 'monolith' || obs.kind === 'brazier') {
+        minimapCtx.fillStyle =
+          obs.kind === 'brazier' ? 'rgba(255, 160, 64, 0.85)' : 'rgba(98, 210, 238, 0.82)';
+        minimapCtx.beginPath();
+        minimapCtx.arc(ox, oy, r, 0, Math.PI * 2);
+        minimapCtx.fill();
+      } else {
+        minimapCtx.fillStyle = 'rgba(176, 166, 152, 0.65)';
+        minimapCtx.fillRect(ox - r * 0.85, oy - r * 0.85, r * 1.7, r * 1.7);
+      }
+    }
+
+    // 5. Hazard Zones (Burning Embers & Spike Traps)
+    for (const hz of hazards) {
+      if (hz.ringRef && hz.ringRef.riseProgress < 0.45) continue;
+      const hx = cx - hz.x * scale;
+      const hy = cy - hz.z * scale;
+      const hr = Math.max(3.2, hz.radius * scale);
+
+      if (hz.type === 'embers') {
+        minimapCtx.fillStyle = 'rgba(255, 110, 32, 0.36)';
+        minimapCtx.strokeStyle = 'rgba(255, 156, 68, 0.88)';
+        minimapCtx.lineWidth = 1.4;
+        minimapCtx.beginPath();
+        minimapCtx.arc(hx, hy, hr, 0, Math.PI * 2);
+        minimapCtx.fill();
+        minimapCtx.stroke();
+      } else {
+        minimapCtx.fillStyle = 'rgba(220, 48, 60, 0.42)';
+        minimapCtx.strokeStyle = 'rgba(240, 92, 102, 0.88)';
+        minimapCtx.lineWidth = 1.3;
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(hx, hy - hr);
+        minimapCtx.lineTo(hx + hr, hy);
+        minimapCtx.lineTo(hx, hy + hr);
+        minimapCtx.lineTo(hx - hr, hy);
+        minimapCtx.closePath();
+        minimapCtx.fill();
+        minimapCtx.stroke();
+      }
+    }
+
+    // 6. Active Discovered Boundary Frontier Ring
+    const frontierGlow = minimapCtx.createRadialGradient(
+      cx,
+      cy,
+      Math.max(2, discoveredPx - 6),
+      cx,
+      cy,
+      discoveredPx + 5
+    );
+    frontierGlow.addColorStop(0, 'rgba(232, 174, 86, 0)');
+    frontierGlow.addColorStop(0.55, 'rgba(232, 174, 86, 0.35)');
+    frontierGlow.addColorStop(1, 'rgba(232, 174, 86, 0)');
+    minimapCtx.fillStyle = frontierGlow;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, discoveredPx + 5, 0, Math.PI * 2);
+    minimapCtx.fill();
+
+    minimapCtx.strokeStyle = 'rgba(236, 188, 104, 0.9)';
+    minimapCtx.lineWidth = 2.2;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, discoveredPx, 0, Math.PI * 2);
+    minimapCtx.stroke();
+
+    // 7. Central Bonfire Hearth
+    if (bonfirePos) {
+      const bx = cx - bonfirePos.x * scale;
+      const by = cy - bonfirePos.z * scale;
+      minimapCtx.fillStyle = '#ffb347';
+      minimapCtx.beginPath();
+      minimapCtx.moveTo(bx, by - 5.5);
+      minimapCtx.lineTo(bx + 4.5, by);
+      minimapCtx.lineTo(bx, by + 5.5);
+      minimapCtx.lineTo(bx - 4.5, by);
+      minimapCtx.closePath();
+      minimapCtx.fill();
+    }
+
+    // 8. Soul Echo Beacon (if active)
+    if (soulEcho && soulEcho.active) {
+      const ex = cx - soulEcho.x * scale;
+      const ey = cy - soulEcho.z * scale;
+      const pulse = 5 + Math.sin(elapsed * 5) * 1.5;
+      minimapCtx.strokeStyle = 'rgba(98, 232, 255, 0.85)';
+      minimapCtx.lineWidth = 1.6;
+      minimapCtx.beginPath();
+      minimapCtx.arc(ex, ey, pulse, 0, Math.PI * 2);
+      minimapCtx.stroke();
+
+      minimapCtx.fillStyle = '#8ef4ff';
+      minimapCtx.beginPath();
+      minimapCtx.arc(ex, ey, 3.2, 0, Math.PI * 2);
+      minimapCtx.fill();
+    }
+
+    // 9. Alive Enemies
+    for (const enemy of enemies) {
+      if (!enemy || enemy.state === 'dead') continue;
+      const ex = cx - enemy.root.position.x * scale;
+      const ey = cy - enemy.root.position.z * scale;
+      if (enemy.isBoss) {
+        minimapCtx.fillStyle = '#ff384c';
+        minimapCtx.strokeStyle = '#ffe17a';
+        minimapCtx.lineWidth = 1.8;
+        minimapCtx.beginPath();
+        minimapCtx.arc(ex, ey, 5.2, 0, Math.PI * 2);
+        minimapCtx.fill();
+        minimapCtx.stroke();
+      } else {
+        minimapCtx.fillStyle = '#e8434e';
+        minimapCtx.beginPath();
+        minimapCtx.arc(ex, ey, 3.4, 0, Math.PI * 2);
+        minimapCtx.fill();
+      }
+    }
+
+    // 10. Player Position, Camera Look Cone & Facing Chevron
+    const px = cx - playerPos.x * scale;
+    const py = cy - playerPos.z * scale;
+
+    // Camera view cone
+    const camAngle = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));
+    minimapCtx.save();
+    minimapCtx.translate(px, py);
+    minimapCtx.rotate(camAngle);
+    const fovGrad = minimapCtx.createRadialGradient(0, 0, 2, 0, 0, 34);
+    fovGrad.addColorStop(0, 'rgba(255, 234, 178, 0.28)');
+    fovGrad.addColorStop(1, 'rgba(255, 234, 178, 0)');
+    minimapCtx.fillStyle = fovGrad;
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(0, 0);
+    minimapCtx.arc(0, 0, 34, -Math.PI * 0.5 - 0.45, -Math.PI * 0.5 + 0.45);
+    minimapCtx.closePath();
+    minimapCtx.fill();
+    minimapCtx.restore();
+
+    // Player directional chevron
+    minimapCtx.save();
+    minimapCtx.translate(px, py);
+    minimapCtx.rotate(-playerYaw);
+    minimapCtx.fillStyle = '#fff5d6';
+    minimapCtx.strokeStyle = '#18110c';
+    minimapCtx.lineWidth = 1.8;
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(0, -7.5);
+    minimapCtx.lineTo(5.6, 5.5);
+    minimapCtx.lineTo(0, 2.4);
+    minimapCtx.lineTo(-5.6, 5.5);
+    minimapCtx.closePath();
+    minimapCtx.fill();
+    minimapCtx.stroke();
+    minimapCtx.restore();
+
+    minimapCtx.restore();
+
+    // Crisp inner compass ticks
+    minimapCtx.strokeStyle = 'rgba(206, 162, 92, 0.36)';
+    minimapCtx.lineWidth = 1.2;
+    for (let t = 0; t < 8; t++) {
+      const ta = (t / 8) * Math.PI * 2;
+      const innerT = t % 2 === 0 ? radiusPx - 5 : radiusPx - 3;
+      minimapCtx.beginPath();
+      minimapCtx.moveTo(cx + Math.cos(ta) * innerT, cy + Math.sin(ta) * innerT);
+      minimapCtx.lineTo(cx + Math.cos(ta) * radiusPx, cy + Math.sin(ta) * radiusPx);
+      minimapCtx.stroke();
+    }
+
+    if (minimapRadiusEl) {
+      const nextText = `R ${Math.round(visualRadius)}M`;
+      if (nextText !== lastMinimapRadiusLabel) {
+        lastMinimapRadiusLabel = nextText;
+        minimapRadiusEl.textContent = nextText;
+      }
+    }
+  }
+
+  function updateParryWindow({ active = false, progress = 0 }) {
+    if (active) {
+      const clamped = Math.max(0, Math.min(1, progress));
+      if (!wasParryVisualActive) {
+        if (parryBorderEl) {
+          parryBorderEl.classList.remove('is-active');
+          void parryBorderEl.offsetWidth;
+          parryBorderEl.classList.add('is-active');
+        }
+        parryCrosshairEl?.classList.add('is-active');
+        lockonReticleEl?.classList.add('is-parry-window');
+        statusBarsEl?.classList.add('is-parry-window');
+      }
+      parryCrosshairEl?.style.setProperty('--parry-progress', clamped.toFixed(3));
+      wasParryVisualActive = true;
+    } else if (wasParryVisualActive) {
+      parryBorderEl?.classList.remove('is-active');
+      parryCrosshairEl?.classList.remove('is-active');
+      lockonReticleEl?.classList.remove('is-parry-window');
+      statusBarsEl?.classList.remove('is-parry-window');
+      wasParryVisualActive = false;
+    }
+  }
+
   return {
     setWelcomeVisible,
     setDeathVisible,
@@ -515,10 +1135,17 @@ export function createCombatHud({
     updateCombo,
     updateBossBar,
     updateLockOnReticle,
+    updateParryWindow,
+    updateMinimap,
     logCombatEvent,
     triggerBloodSplatter,
+    triggerWhiteFlash,
+    triggerSoulCollectionParticles,
     triggerStaminaDepletedFlash,
     updateBonfirePrompt,
     updateSoulEchoPrompt,
+    setAssetModalVisible,
+    isAssetModalOpen,
+    renderAssetSlots,
   };
 }

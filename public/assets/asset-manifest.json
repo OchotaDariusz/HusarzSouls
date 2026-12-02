@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "description": "External game asset manifest for Husar Souls. Drop files into public/assets/... or attach them at runtime via the in-game Asset Loader.",
+  "world": {
+    "fullRadius": 68,
+    "baseRevealRadius": 21.5,
+    "revealStepPerWave": 7.5,
+    "shapeModelUrl": null,
+    "textures": {
+      "grass": {
+        "color": null,
+        "normal": null,
+        "roughness": null,
+        "bump": null
+      },
+      "rock": {
+        "color": null,
+        "normal": null,
+        "roughness": null,
+        "bump": null
+      },
+      "wood": {
+        "color": null,
+        "normal": null,
+        "roughness": null,
+        "bump": null
+      },
+      "tree": {
+        "color": null,
+        "normal": null,
+        "roughness": null,
+        "bump": null
+      }
+    }
+  },
+  "player": {
+    "modelUrl": null,
+    "targetHeight": 1.88,
+    "rotationY": 0,
+    "textures": {
+      "color": null,
+      "normal": null,
+      "roughness": null,
+      "metalness": null
+    }
+  },
+  "enemies": {
+    "cultist": {
+      "modelUrl": null,
+      "targetHeight": 1.98,
+      "rotationY": 0,
+      "sprites": {
+        "front": "assets/aistudio/ChatGPT_Image_Sep_26__2026__06_24_34_PM-6_8ea8376b.png",
+        "back": "assets/aistudio/ChatGPT_Image_Sep_26__2026__06_24_34_PM-5_164d8b6f.png",
+        "side": "assets/aistudio/ChatGPT_Image_Sep_26__2026__06_24_33_PM-4_5b30998c.png"
+      },
+      "textures": {
+        "color": null,
+        "normal": null,
+        "roughness": null,
+        "metalness": null
+      }
+    },
+    "boss": {
+      "modelUrl": null,
+      "targetHeight": 2.85,
+      "rotationY": 0,
+      "textures": {
+        "color": null,
+        "normal": null,
+        "roughness": null,
+        "metalness": null
+      }
+    }
+  }
+}
