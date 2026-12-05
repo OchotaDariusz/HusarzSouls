@@ -266,7 +266,19 @@ export function createSoulSiphonTether(scene) {
     slot.ribbonGeo.attributes.position.needsUpdate = true;
   }
 
+  let lastSpawnMs = 0;
+
   function spawn({ enemy = null, enemyOrigin = null, enemyScale = 1, isCombo = false, isBoss = false } = {}) {
+    const nowMs = performance.now();
+    let activeCount = 0;
+    for (let i = 0; i < MAX_TETHERS; i++) {
+      if (slots[i].active) activeCount++;
+    }
+    if (activeCount >= 2 && nowMs - lastSpawnMs < 85 && !isBoss) {
+      return;
+    }
+    lastSpawnMs = nowMs;
+
     let slot = slots.find((s) => !s.active);
     if (!slot) {
       slot = slots[slotCursor];
@@ -275,7 +287,7 @@ export function createSoulSiphonTether(scene) {
 
     slot.active = true;
     slot.age = 0;
-    slot.duration = isCombo ? 0.56 : 0.46;
+    slot.duration = isCombo ? 0.52 : 0.44;
     slot.enemy = enemy;
     slot.enemyHeight = 1.08 * (enemyScale || 1);
     if (enemy?.root?.position) {

@@ -10,6 +10,8 @@ import {
 } from '../assets/AutoRigBuilder.js';
 import {
   autoGenerateModelTextures,
+  autoUnwrapModelUVs,
+  denoiseModelPbrTextures,
   inspectModelTextureMaps,
 } from '../assets/ProceduralTextureGenerator.js';
 import {
@@ -157,6 +159,7 @@ export function createModelAssetEditor({
   const btnToggleBoundsEl = document.getElementById('me-btn-toggle-bounds');
   const btnToggleTurnEl = document.getElementById('me-btn-toggle-turntable');
   const btnFrameCameraEl = document.getElementById('me-btn-frame');
+  const btnAutoUvToolbarEl = document.getElementById('me-btn-auto-uv-unwrap');
 
   const outlinerListEl = document.getElementById('me-outliner-list');
   const tabBtns = Array.from(document.querySelectorAll('.me-tab-btn'));
@@ -201,6 +204,7 @@ export function createModelAssetEditor({
   const matDoubleSideEl = document.getElementById('me-mat-doubleside');
   const matFlatShadeEl = document.getElementById('me-mat-flat');
   const btnAutoGenTexEl = document.getElementById('me-btn-autogen-tex');
+  const btnDenoiseTexEl = document.getElementById('me-btn-denoise-tex');
   const texPickBtns = Array.from(document.querySelectorAll('[data-me-tex-upload]'));
   const texClearBtns = Array.from(document.querySelectorAll('[data-me-tex-clear]'));
   const texValidatorEl = document.getElementById('me-tex-validator');
@@ -210,6 +214,9 @@ export function createModelAssetEditor({
   const btnGenMissingEl = document.getElementById('me-btn-gen-missing');
   const valRows = Array.from(document.querySelectorAll('[data-me-val-row]'));
   const valGenBtns = Array.from(document.querySelectorAll('[data-me-val-gen]'));
+  const valUvRowEl = document.querySelector('[data-me-val-uv-row]');
+  const valUvStatusEl = document.getElementById('me-val-uv-status');
+  const btnAutoUvEl = document.getElementById('me-btn-auto-uv');
   const texThumbCountEl = document.getElementById('me-tex-thumb-count');
   const texThumbCards = Array.from(document.querySelectorAll('[data-me-thumb-card]'));
 
@@ -952,7 +959,38 @@ export function createModelAssetEditor({
       if (genBtn) genBtn.disabled = !activeModelRoot || scan.materialCount === 0;
     }
 
-    renderTextureThumbnails(matsFromValidatorScope(scopeMesh));
+    if (valUvRowEl) {
+      valUvRowEl.classList.remove('is-missing', 'is-native');
+      if (!activeModelRoot || scan.meshCount === 0) {
+        if (valUvStatusEl) valUvStatusEl.textContent = '--';
+      } else if (scan.missingUvCount > 0) {
+        valUvRowEl.classList.add('is-missing');
+        if (valUvStatusEl) valUvStatusEl.textContent = `⚠ ${scan.missingUvCount} INVALID / MISSING`;
+      } else {
+        valUvRowEl.classList.add('is-native');
+        if (valUvStatusEl) valUvStatusEl.textContent = `✓ ${scan.meshCount}/${scan.meshCount} VALID`;
+      }
+    }
+    if (btnAutoUvEl) {
+      btnAutoUvEl.disabled = !activeModelRoot || scan.meshCount === 0;
+      btnAutoUvEl.textContent = scan.missingUvCount > 0 ? 'FIX UVs' : 'RE-UV';
+    }
+    if (btnAutoUvToolbarEl) {
+      btnAutoUvToolbarEl.disabled = !activeModelRoot || scan.meshCount === 0;
+      btnAutoUvToolbarEl.classList.toggle('is-needed', scan.missingUvCount > 0);
+    }
+
+    const scopedMats = matsFromValidatorScope(scopeMesh);
+    if (btnDenoiseTexEl) {
+      const hasDenoisableMap = scopedMats.some(
+        (m) =>
+          (m.normalMap && !isBlankThumbTexture(m.normalMap)) ||
+          (m.roughnessMap && !isBlankThumbTexture(m.roughnessMap))
+      );
+      btnDenoiseTexEl.disabled = !activeModelRoot || !hasDenoisableMap;
+    }
+
+    renderTextureThumbnails(scopedMats);
   }
 
   function matsFromValidatorScope(scopeMesh) {
@@ -1072,14 +1110,16 @@ export function createModelAssetEditor({
       } else {
         assignedCount += 1;
         const isProc = Boolean(assignedTex.userData?.isProceduralGenerated);
+        const isDenoised = Boolean(assignedTex.userData?.denoised);
         const partial = mats.length > 1 && presentMats < mats.length;
         card.classList.add(isProc ? 'is-procedural' : 'is-native');
         if (srcEl) {
+          const baseTag = isProc ? 'PROC' : 'NATIVE';
           srcEl.textContent = partial
             ? `${presentMats}/${mats.length}`
-            : isProc
-              ? 'PROC'
-              : 'NATIVE';
+            : isDenoised
+              ? `${baseTag}·DN`
+              : baseTag;
         }
         const resLabel = drawTextureToCanvas(assignedTex, canvas);
         if (resEl) resEl.textContent = resLabel || 'Loaded';
@@ -1800,6 +1840,7 @@ export function createModelAssetEditor({
     btnToggleTurnEl.classList.toggle('is-active', turntable);
   });
   btnFrameCameraEl?.addEventListener('click', () => frameCameraToModel());
+  btnAutoUvToolbarEl?.addEventListener('click', () => runAutoUvUnwrap());
 
   // Transform Bindings
   transformScopeEl?.addEventListener('change', () => syncTransformInputs());
@@ -2187,6 +2228,81 @@ export function createModelAssetEditor({
   btnAutoGenTexEl?.addEventListener('click', () => {
     generateProceduralChannels(['color', 'normal', 'roughness', 'metalness'], 'ALL 4 PBR');
   });
+
+  function runTextureDenoise() {
+    if (!activeModelRoot) return;
+    const scopeMesh = !applyMatToAll && selectedNode?.isMesh ? selectedNode : null;
+    const scopedMats = matsFromValidatorScope(scopeMesh);
+    const hasProc = scopedMats.some(
+      (m) =>
+        (m.normalMap &&
+          !isBlankThumbTexture(m.normalMap) &&
+          m.normalMap.userData?.isProceduralGenerated) ||
+        (m.roughnessMap &&
+          !isBlankThumbTexture(m.roughnessMap) &&
+          m.roughnessMap.userData?.isProceduralGenerated)
+    );
+    let res = denoiseModelPbrTextures(activeModelRoot, {
+      scopeMesh,
+      channels: ['normal', 'roughness'],
+      proceduralOnly: hasProc,
+    });
+    if (res.denoisedMaps === 0 && hasProc) {
+      res = denoiseModelPbrTextures(activeModelRoot, {
+        scopeMesh,
+        channels: ['normal', 'roughness'],
+        proceduralOnly: false,
+      });
+    }
+    if (res.denoisedMaps > 0) {
+      editorDirty = true;
+      syncMaterialInputs();
+      const msg = `Denoised ${res.normalCount} Normal and ${res.roughnessCount} Roughness map(s) across ${res.updatedMaterials} material(s).`;
+      showFeedback(msg, 'gold');
+      onLog?.(`✨ PBR Denoise: ${msg} (${activeSourceName})`, 'special');
+    } else {
+      showFeedback(
+        'No Normal or Roughness maps found on the active selection to denoise. Generate PBR maps first.',
+        'info'
+      );
+    }
+  }
+
+  function runAutoUvUnwrap() {
+    if (!activeModelRoot) return;
+    const scopeMesh = !applyMatToAll && selectedNode?.isMesh ? selectedNode : null;
+    const res = autoUnwrapModelUVs(activeModelRoot, {
+      scopeMesh,
+      force: true,
+    });
+    if (res.unwrappedCount === 0) {
+      showFeedback('No valid mesh geometry available to unwrap UVs.', 'error');
+      return;
+    }
+    const freshReport = verifySceneGraphIntegrity(activeModelRoot, {
+      fileName: sourceInputEl?.value || activeSourceName || 'Active_Model',
+      target: activeTarget,
+      animations: activeAnimations,
+      phase: 'post-auto-uv',
+    });
+    activeModelRoot.userData.integrityReport = freshReport;
+    setIntegrityReport(freshReport, false);
+    updateSkeletonStatusAndDiagnostics();
+    rebuildHelpers();
+    syncMaterialInputs();
+    editorDirty = true;
+
+    const extra = res.expandedIndexedCount > 0 ? ` (${res.expandedIndexedCount} seam-split)` : '';
+    const msg =
+      res.repairedCount > 0
+        ? `Auto-UV Unwrapped ${res.unwrappedCount} mesh(es), repairing ${res.repairedCount} invalid/missing UV map(s)${extra}.`
+        : `Auto-UV Unwrapped ${res.unwrappedCount} mesh(es) with clean 6-face Box-Atlas UVs${extra}.`;
+    showFeedback(msg, 'gold');
+    onLog?.(`🗺️ Auto-UV: ${msg} (${activeSourceName})`, 'special');
+  }
+
+  btnDenoiseTexEl?.addEventListener('click', runTextureDenoise);
+  btnAutoUvEl?.addEventListener('click', runAutoUvUnwrap);
 
   // Bone & Animation Bindings
   boneSelectEl?.addEventListener('change', (e) => {

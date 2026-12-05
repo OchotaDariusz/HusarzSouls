@@ -491,7 +491,7 @@ export function createCombatAudio() {
       spatialGain.gain.setTargetAtTime(0.88, now, 0.1);
     }
 
-    const visualRadius = arena?.getVisualRadius ? arena.getVisualRadius() : arena?.arenaRadius || 21.5;
+    const visualRadius = arena?.getVisualRadius ? arena.getVisualRadius() : arena?.arenaRadius || 34.0;
 
     // 1. Update Coordinate-Based Spatial Wind Emitters (outer rim, gates & tree groves)
     const treeAnchors = [];
@@ -1685,6 +1685,81 @@ export function createCombatAudio() {
     });
   }
 
+  function playSkillSwap() {
+    if (!ctx || muted || !masterGain) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const notes = [440, 659.25];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const t0 = now + idx * 0.04;
+      osc.frequency.setValueAtTime(freq, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.08, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.16);
+    });
+  }
+
+  function playSkillBuff(kind = 'speedup') {
+    if (!ctx || muted || !masterGain) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const isSpeed = kind === 'speedup';
+    const notes = isSpeed ? [392, 523.25, 783.99, 1046.5] : [220, 329.63, 440, 554.37];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = isSpeed ? (idx % 2 === 0 ? 'sine' : 'triangle') : idx === 0 ? 'sawtooth' : 'triangle';
+      const t0 = now + idx * (isSpeed ? 0.036 : 0.048);
+      osc.frequency.setValueAtTime(freq, t0);
+      if (isSpeed) {
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.12, t0 + 0.28);
+      }
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(isSpeed ? 0.12 : 0.13, t0 + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.42);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.45);
+    });
+  }
+
+  function playEstusDrink() {
+    if (!ctx || muted || !masterGain) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    // Crisp crystalline uncork + warm golden restoration chime
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      const t0 = now + idx * 0.055;
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, t0 + 0.32);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.14 / (1 + idx * 0.14), t0 + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.44);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.46);
+    });
+  }
+
   return {
     unlock,
     setMuted,
@@ -1694,6 +1769,9 @@ export function createCombatAudio() {
     playCriticalHit,
     playShatter,
     playSoulShatter,
+    playSkillSwap,
+    playSkillBuff,
+    playEstusDrink,
     playSanctuaryPurchase,
     playEnchantSuccess,
     playEnchantFail,

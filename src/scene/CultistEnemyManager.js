@@ -215,11 +215,27 @@ export function createCultistEnemyManager(scene, arena) {
     };
   }
 
-  function createEnemy({ x, z, isBoss = false, wave = 1 }) {
+  function createEnemy({
+    x,
+    z,
+    isBoss = false,
+    wave = 1,
+    isPracticeDummy = false,
+    practicePassive = false,
+    customName = null,
+    maxHpOverride = null,
+  }) {
     const scale = isBoss ? 1.42 : 1.0 + Math.random() * 0.08;
-    const maxHp = isBoss ? 220 + (wave - 1) * 55 : 70 + (wave - 1) * 18;
-    const attackDamage = isBoss ? 26 + (wave - 1) * 4 : 15 + (wave - 1) * 3;
-    const name = isBoss ? 'Arch-Hollow Prelate' : 'Hollow Cultist';
+    const maxHp =
+      maxHpOverride != null
+        ? maxHpOverride
+        : isBoss
+          ? Math.round(310 * Math.pow(1.25, Math.max(0, wave - 2)))
+          : Math.round(85 * Math.pow(1.22, Math.max(0, wave - 1)));
+    const attackDamage = isBoss
+      ? Math.round(28 + Math.max(0, wave - 2) * 5.5)
+      : Math.round(16 + Math.max(0, wave - 1) * 4.2);
+    const name = customName || (isBoss ? 'Arch-Hollow Prelate' : 'Hollow Cultist');
 
     const root = new THREE.Group();
     root.position.set(x, 0, z);
@@ -374,7 +390,7 @@ export function createCultistEnemyManager(scene, arena) {
       stateTimer: 0,
       staggerDuration: 0.9,
       justStaggered: false,
-      maxStun: 100,
+      maxStun: isBoss ? 100 + Math.max(0, wave - 2) * 15 : 100,
       stun: 0,
       stunDecayDelay: 0,
       riposteVulnerable: false,
@@ -383,13 +399,19 @@ export function createCultistEnemyManager(scene, arena) {
       justBecameRiposteVulnerable: false,
       phase2: false,
       justEnteredPhase2: false,
-      windupDuration: isBoss ? 0.68 : 0.58,
+      windupDuration: isBoss ? 0.72 : 0.6,
       strikeDuration: 0.24,
-      recoverDuration: isBoss ? 0.85 : 1.05,
+      recoverDuration: isBoss ? 0.88 : 1.05,
       didStrikeDamage: false,
       hitFlashTimer: 0,
       hazardCooldown: 0,
       deathTimer: 0,
+      isPracticeDummy: Boolean(isPracticeDummy),
+      practicePassive: Boolean(practicePassive),
+      practiceHomeX: x,
+      practiceHomeZ: z,
+      practiceAutoHealTimer: 0,
+      justPracticeBroken: false,
       knockVel: new THREE.Vector3(),
       strafeSign: Math.random() > 0.5 ? 1 : -1,
       root,
@@ -435,7 +457,11 @@ export function createCultistEnemyManager(scene, arena) {
     waveHasProgress = false;
     const count = waveNum >= 3 ? 2 + Math.min(3, waveNum - 2) : 2 + waveNum;
     const wavePlayableRadius = arena.getWaveRadius ? arena.getWaveRadius(waveNum) : arena.arenaRadius;
-    const spawnRadius = Math.min(wavePlayableRadius - 3.6, 11.5 + (waveNum - 1) * 5.8);
+    const minSafeSpawn = (arena.safeAreaRadius || 9.0) + 6.0;
+    const spawnRadius = Math.max(
+      minSafeSpawn,
+      Math.min(wavePlayableRadius - 4.5, 19.5 + (waveNum - 1) * 7.2)
+    );
 
     // Temporarily align arenaRadius during initial spawn resolution if expansion animation is in progress
     const prevRadius = arena.arenaRadius;
@@ -455,7 +481,10 @@ export function createCultistEnemyManager(scene, arena) {
     // Spawn Arch-Hollow Prelate Boss on Wave 2+ along an expanded outer route
     if (waveNum >= 2) {
       const bossAngle = ((waveNum % 8) / 8) * Math.PI * 2 + Math.PI * 0.5;
-      const bossR = Math.min(wavePlayableRadius - 4.2, 13.5 + (waveNum - 2) * 5.6);
+      const bossR = Math.max(
+        minSafeSpawn + 2.0,
+        Math.min(wavePlayableRadius - 5.2, 23.0 + (waveNum - 2) * 7.2)
+      );
       const boss = createEnemy({
         x: Math.cos(bossAngle) * bossR,
         z: Math.sin(bossAngle) * bossR,
@@ -475,6 +504,9 @@ export function createCultistEnemyManager(scene, arena) {
     const dmg = amount <= 0 ? 0 : Math.max(1, Math.round(amount));
     enemy.hp = Math.max(0, enemy.hp - dmg);
     enemy.hitFlashTimer = 0.16;
+    if (enemy.isPracticeDummy) {
+      enemy.practiceAutoHealTimer = 3.2;
+    }
 
     if (knockDir) {
       const knockScale = enemy.isBoss ? 3.2 : 5.6;
@@ -482,6 +514,18 @@ export function createCultistEnemyManager(scene, arena) {
     }
 
     if (enemy.hp <= 0) {
+      if (enemy.isPracticeDummy) {
+        enemy.hp = enemy.maxHp;
+        enemy.justPracticeBroken = true;
+        enemy.hitFlashTimer = 0.28;
+        enemy.riposteVulnerable = false;
+        enemy.riposteTimer = 0;
+        enemy.stun = 0;
+        enemy.telegraphMat.opacity = 0;
+        enemy.enemySlashMat.opacity = 0;
+        enemy.staggerRingMat.opacity = 0;
+        return dmg;
+      }
       enemy.state = 'dead';
       enemy.deathTimer = 0.75;
       enemy.riposteVulnerable = false;
@@ -500,11 +544,11 @@ export function createCultistEnemyManager(scene, arena) {
     if (enemy.isBoss && !enemy.phase2 && enemy.hp <= enemy.maxHp * 0.5) {
       enemy.phase2 = true;
       enemy.justEnteredPhase2 = true;
-      enemy.moveSpeed *= 1.38;
-      enemy.windupDuration *= 0.64;
-      enemy.strikeDuration *= 0.82;
-      enemy.recoverDuration *= 0.55;
-      enemy.attackDamage = Math.round(enemy.attackDamage * 1.25);
+      enemy.moveSpeed *= 1.28;
+      enemy.windupDuration *= 0.72;
+      enemy.strikeDuration *= 0.86;
+      enemy.recoverDuration *= 0.65;
+      enemy.attackDamage = Math.round(enemy.attackDamage * 1.22);
       enemy.enemySlashMat.color.setHex(0xd9145a);
       enemy.enemySlashMesh.scale.setScalar(enemy.scale * 1.18);
     }
@@ -515,7 +559,7 @@ export function createCultistEnemyManager(scene, arena) {
         stunAmount > 0
           ? stunAmount
           : staggerTime >= 0.45
-            ? Math.round(20 + staggerTime * 30)
+            ? Math.round(18 + staggerTime * 26)
             : 0;
       if (stunGain > 0) {
         enemy.stun = Math.min(enemy.maxStun, enemy.stun + stunGain);
@@ -630,6 +674,17 @@ export function createCultistEnemyManager(scene, arena) {
         e.hazardCooldown = Math.max(0, e.hazardCooldown - dt);
       }
 
+      if (e.isPracticeDummy && e.hp < e.maxHp) {
+        if (e.practiceAutoHealTimer > 0) {
+          e.practiceAutoHealTimer -= dt;
+        } else {
+          e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.65 * dt);
+          if (e.hp >= e.maxHp) {
+            e.hp = e.maxHp;
+          }
+        }
+      }
+
       // Hit Flash / Golden Riposte Vulnerable / Staggered / Boss Phase 2 Emissive Visual Feedback
       if (e.hitFlashTimer > 0) {
         e.hitFlashTimer -= dt;
@@ -717,19 +772,41 @@ export function createCultistEnemyManager(scene, arena) {
         e.billboardMesh.rotation.z = 0;
         const targetYaw = Math.atan2(tmpToPlayer.x, tmpToPlayer.z);
         e.facingYaw = lerpAngle(e.facingYaw, targetYaw, dt * 4.0);
-        const holdDist = (arena.safeAreaRadius || 4.6) + e.radius + 1.0;
-        if (dist > holdDist) {
+        const safeCenter = arena.safeAreaPos || { x: 0, z: 0 };
+        const centerDx = e.root.position.x - safeCenter.x;
+        const centerDz = e.root.position.z - safeCenter.z;
+        const centerDist = Math.hypot(centerDx, centerDz);
+        const holdDist = (arena.safeAreaRadius || 9.0) + e.radius + 1.1;
+        if (centerDist > holdDist + 0.8) {
           e.root.position.x += tmpToPlayer.x * e.moveSpeed * 0.7 * dt;
           e.root.position.z += tmpToPlayer.z * e.moveSpeed * 0.7 * dt;
           e.billboardMesh.position.y = Math.abs(Math.sin(elapsed * 5.2 + e.id)) * 0.04;
         } else {
-          // Strafe cautiously outside the ward perimeter
+          // Strafe cautiously outside the Safe Area ward perimeter
           const orbitX = -tmpToPlayer.z * e.strafeSign;
           const orbitZ = tmpToPlayer.x * e.strafeSign;
           e.root.position.x += orbitX * e.moveSpeed * 0.42 * dt;
           e.root.position.z += orbitZ * e.moveSpeed * 0.42 * dt;
           e.billboardMesh.position.y = Math.sin(elapsed * 2.5 + e.id) * 0.02;
         }
+      } else if (e.isPracticeDummy && e.practicePassive) {
+        // Passive Training Dummy: stays anchored & faces player without attacking
+        if (e.state === 'windup' || e.state === 'strike' || e.state === 'recover') {
+          e.state = 'chase';
+          e.didStrikeDamage = true;
+        }
+        e.telegraphMat.opacity = 0;
+        e.billboardMesh.rotation.z = 0;
+        const targetYaw = Math.atan2(tmpToPlayer.x, tmpToPlayer.z);
+        e.facingYaw = lerpAngle(e.facingYaw, targetYaw, dt * 4.5);
+        const homeDx = e.practiceHomeX - e.root.position.x;
+        const homeDz = e.practiceHomeZ - e.root.position.z;
+        const homeDist = Math.hypot(homeDx, homeDz);
+        if (homeDist > 0.35) {
+          e.root.position.x += (homeDx / homeDist) * Math.min(homeDist, 2.2 * dt);
+          e.root.position.z += (homeDz / homeDist) * Math.min(homeDist, 2.2 * dt);
+        }
+        e.billboardMesh.position.y = Math.sin(elapsed * 2.2 + e.id) * 0.025;
       } else if (e.state === 'chase') {
         e.telegraphMat.opacity = 0;
         e.billboardMesh.rotation.z = 0;
@@ -990,10 +1067,98 @@ export function createCultistEnemyManager(scene, arena) {
     if (idx !== -1) enemies.splice(idx, 1);
   }
 
+  function spawnPracticeTargets({ preset = 'dummy', aiActive = false } = {}) {
+    clearAllEnemies();
+    waveHasProgress = false;
+    const isBossPreset = preset === 'boss';
+    const isCultistPreset = preset === 'cultist';
+    const passive = preset === 'dummy' ? !aiActive : !aiActive;
+
+    if (isBossPreset) {
+      const boss = createEnemy({
+        x: 0,
+        z: 15.6,
+        isBoss: true,
+        wave: 2,
+        isPracticeDummy: true,
+        practicePassive: passive,
+        customName: 'Practice Prelate',
+        maxHpOverride: 320,
+      });
+      resolveArenaBounds(boss.root.position, boss.radius, arena);
+    } else if (isCultistPreset) {
+      const cultist = createEnemy({
+        x: 0,
+        z: 15.0,
+        isBoss: false,
+        wave: 1,
+        isPracticeDummy: true,
+        practicePassive: passive,
+        customName: 'Sparring Cultist',
+        maxHpOverride: 135,
+      });
+      resolveArenaBounds(cultist.root.position, cultist.radius, arena);
+    } else {
+      // Target Dummy preset: primary front dummy + flanking dummy to test Soul Cleave AoE & Backstabs
+      const mainDummy = createEnemy({
+        x: 0,
+        z: 14.6,
+        isBoss: false,
+        wave: 1,
+        isPracticeDummy: true,
+        practicePassive: passive,
+        customName: 'Training Dummy',
+        maxHpOverride: 180,
+      });
+      const sideDummy = createEnemy({
+        x: 2.8,
+        z: 16.0,
+        isBoss: false,
+        wave: 1,
+        isPracticeDummy: true,
+        practicePassive: passive,
+        customName: 'Training Dummy II',
+        maxHpOverride: 180,
+      });
+      resolveArenaBounds(mainDummy.root.position, mainDummy.radius, arena);
+      resolveArenaBounds(sideDummy.root.position, sideDummy.radius, arena);
+    }
+  }
+
+  function setPracticeAiActive(aiActive) {
+    for (const enemy of enemies) {
+      if (!enemy.isPracticeDummy) continue;
+      enemy.practicePassive = !aiActive;
+      if (!aiActive && (enemy.state === 'windup' || enemy.state === 'strike' || enemy.state === 'recover')) {
+        enemy.state = 'chase';
+        enemy.didStrikeDamage = true;
+        enemy.telegraphMat.opacity = 0;
+        enemy.enemySlashMat.opacity = 0;
+      }
+    }
+  }
+
+  function refillPracticeTargets() {
+    for (const enemy of enemies) {
+      if (!enemy.isPracticeDummy) continue;
+      enemy.hp = enemy.maxHp;
+      enemy.stun = 0;
+      enemy.riposteVulnerable = false;
+      enemy.riposteTimer = 0;
+      enemy.state = 'chase';
+      enemy.telegraphMat.opacity = 0;
+      enemy.enemySlashMat.opacity = 0;
+      enemy.staggerRingMat.opacity = 0;
+    }
+  }
+
   return {
     enemies,
     texturesPromise,
     spawnWave,
+    spawnPracticeTargets,
+    setPracticeAiActive,
+    refillPracticeTargets,
     hasWaveProgressed: () => waveHasProgress,
     warmupVfx,
     applyDamage,

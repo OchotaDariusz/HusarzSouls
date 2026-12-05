@@ -19,12 +19,66 @@ import { createVfxPreloader } from './assets/VfxPreloader.js';
 import { createArmorySystem } from './systems/ArmorySystem.js';
 
 const SOUL_SPECIAL_COST = 35;
-const ROLL_MIN_STAMINA = 12;
-const ROLL_STAMINA_COST = 22;
+const ACTIVE_SKILLS = {
+  offensive: {
+    id: 'offensive',
+    name: 'SOUL CLEAVE',
+    short: 'CLEAVE',
+    cost: 35,
+    duration: 0,
+    colorHex: 0x62e8ff,
+  },
+  speedup: {
+    id: 'speedup',
+    name: 'QUICKSILVER RUSH',
+    short: 'SPEEDUP',
+    cost: 25,
+    duration: 7.0,
+    colorHex: 0x5ef7b8,
+  },
+  defense: {
+    id: 'defense',
+    name: 'AEGIS BASTION',
+    short: 'DEFENSE',
+    cost: 30,
+    duration: 7.0,
+    colorHex: 0xffd25a,
+  },
+};
+const SKILL_ORDER = ['offensive', 'speedup', 'defense'];
+const ACTIVE_SKILL_COSTS = {
+  offensive: ACTIVE_SKILLS.offensive.cost,
+  speedup: ACTIVE_SKILLS.speedup.cost,
+  defense: ACTIVE_SKILLS.defense.cost,
+};
+const DEFENSE_SKILL_BLOCK_STAMINA_COST = 6;
+const STRIKE_WEAPON_WEIGHTS = [0.75, 0.9, 1.05, 1.22, 1.45];
+
+function getScaledSpeedStats(magicPowerMult = 1.0) {
+  const magBonus = Math.max(0, magicPowerMult - 1.0);
+  return {
+    duration: Number((7.0 + Math.min(4.0, magBonus * 4.5)).toFixed(1)),
+    moveMult: Math.min(1.5, 1.35 + magBonus * 0.16),
+    atkMult: Math.min(1.36, 1.22 + magBonus * 0.14),
+    rollMult: Math.min(1.25, 1.15 + magBonus * 0.1),
+    staminaMult: Math.min(1.6, 1.35 + magBonus * 0.25),
+  };
+}
+
+function getScaledDefenseStats(magicPowerMult = 1.0) {
+  const magBonus = Math.max(0, magicPowerMult - 1.0);
+  return {
+    duration: Number((7.0 + Math.min(4.0, magBonus * 4.5)).toFixed(1)),
+    mitigation: Math.min(0.56, 0.42 + magBonus * 0.16),
+  };
+}
+
+const ROLL_MIN_STAMINA = 14;
+const ROLL_STAMINA_COST = 24;
 const COMBO_WINDOW_SEC = 1.15;
 const PARRY_WINDOW_SEC = 0.22;
 const SOUL_SHATTER_DURATION = 10.0;
-const SOUL_SHATTER_RATE_MULT = 1.75;
+const SOUL_SHATTER_RATE_MULT = 1.65;
 const SOUL_ABSORPTION_BASE_PCT = 0.04; // 4% of maxSoul on Light Strike 1
 const SOUL_ABSORPTION_COMBO_PCT = 0.07; // 7% of maxSoul on Light Strike 2 combo chain
 const SOUL_ABSORPTION_BOSS_BONUS_PCT = 0.02; // +2% vs Bosses for longer encounters
@@ -261,11 +315,64 @@ function initHusarSouls() {
   scene.add(sparkPoints);
 
   let sparkCursor = 0;
+  let activeSparkCount = 0;
+  let activeSpectralCount = 0;
+  let frameSparkSpawns = 0;
+  let frameSpectralSpawns = 0;
+  let lastShatterVfxMs = 0;
+  let lastShockwaveVfxMs = 0;
+  const MAX_SPARKS_PER_FRAME = 32;
+  const MAX_SPECTRAL_PER_FRAME = 68;
+
+  function getVfxPressure() {
+    const hudLoad = hud?.getActiveVfxCount ? hud.getActiveVfxCount() / 36 : 0;
+    return Math.min(
+      1,
+      Math.max(
+        activeSparkCount / sparkCount,
+        activeSpectralCount / spectralCount,
+        hudLoad,
+        frameSparkSpawns / MAX_SPARKS_PER_FRAME,
+        frameSpectralSpawns / MAX_SPECTRAL_PER_FRAME
+      )
+    );
+  }
+
+  function triggerKnightShockwave(colorHex = 0x5ce0ff, duration = 0.45, withSoulWave = false) {
+    const nowMs = performance.now();
+    if (nowMs - lastShockwaveVfxMs < 95) return;
+    lastShockwaveVfxMs = nowMs;
+    knight.triggerShockwave(colorHex, duration, withSoulWave);
+  }
+
   function spawnSparks(origin, colorHex = 0xffd27a, count = 14) {
+    const pressure = getVfxPressure();
+    if (count <= 1) {
+      if (pressure > 0.55 || frameSparkSpawns >= 18) return;
+    }
+    const frameRemaining = MAX_SPARKS_PER_FRAME - frameSparkSpawns;
+    if (frameRemaining <= 0) return;
+
+    let finalCount = count;
+    if (count > 1) {
+      const scale =
+        pressure > 0.68 || frameSparkSpawns >= 20
+          ? 0.35
+          : pressure > 0.36 || frameSparkSpawns >= 12
+            ? 0.58
+            : 1.0;
+      finalCount = Math.max(3, Math.round(count * scale));
+    }
+    finalCount = Math.min(finalCount, frameRemaining);
+    if (finalCount <= 0) return;
+
     sparkMat.color.setHex(colorHex);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < finalCount; i++) {
       const idx = sparkCursor;
       sparkCursor = (sparkCursor + 1) % sparkCount;
+      if (sparkAges[idx] <= 0) {
+        activeSparkCount++;
+      }
       sparkPositions[idx * 3] = origin.x;
       sparkPositions[idx * 3 + 1] = origin.y;
       sparkPositions[idx * 3 + 2] = origin.z;
@@ -276,6 +383,35 @@ function initHusarSouls() {
       );
       sparkAges[idx] = 0.32 + Math.random() * 0.2;
     }
+    frameSparkSpawns += finalCount;
+    sparkGeo.attributes.position.needsUpdate = true;
+  }
+
+  function spawnRadialSparks(center, radius, colorHex = 0x70ecff, count = 14) {
+    const pressure = getVfxPressure();
+    const frameRemaining = MAX_SPARKS_PER_FRAME - frameSparkSpawns;
+    if (frameRemaining <= 0) return;
+    const scale = pressure > 0.6 ? 0.45 : pressure > 0.32 ? 0.7 : 1.0;
+    const finalCount = Math.min(frameRemaining, Math.max(4, Math.round(count * scale)));
+    sparkMat.color.setHex(colorHex);
+    for (let i = 0; i < finalCount; i++) {
+      const idx = sparkCursor;
+      sparkCursor = (sparkCursor + 1) % sparkCount;
+      if (sparkAges[idx] <= 0) {
+        activeSparkCount++;
+      }
+      const theta = (i / finalCount) * Math.PI * 2;
+      sparkPositions[idx * 3] = center.x + Math.cos(theta) * radius;
+      sparkPositions[idx * 3 + 1] = 1.05;
+      sparkPositions[idx * 3 + 2] = center.z + Math.sin(theta) * radius;
+      sparkVelocities[idx].set(
+        Math.cos(theta) * (3.2 + Math.random() * 2.5),
+        1.4 + Math.random() * 3.2,
+        Math.sin(theta) * (3.2 + Math.random() * 2.5)
+      );
+      sparkAges[idx] = 0.32 + Math.random() * 0.18;
+    }
+    frameSparkSpawns += finalCount;
     sparkGeo.attributes.position.needsUpdate = true;
   }
 
@@ -333,22 +469,45 @@ function initHusarSouls() {
 
   let spectralCursor = 0;
   function spawnSpectralParticles(center, radius, count = 85, palette = 'soul') {
-    for (let i = 0; i < count; i++) {
+    const pressure = getVfxPressure();
+    if (count <= 2) {
+      if (pressure > 0.55 || frameSpectralSpawns >= 28) return;
+    }
+    const frameRemaining = MAX_SPECTRAL_PER_FRAME - frameSpectralSpawns;
+    if (frameRemaining <= 0) return;
+
+    let finalCount = count;
+    if (count > 2) {
+      const scale =
+        pressure > 0.65 || frameSpectralSpawns >= 36
+          ? 0.38
+          : pressure > 0.34 || frameSpectralSpawns >= 16
+            ? 0.6
+            : 1.0;
+      finalCount = Math.max(6, Math.round(count * scale));
+    }
+    finalCount = Math.min(finalCount, frameRemaining);
+    if (finalCount <= 0) return;
+
+    for (let i = 0; i < finalCount; i++) {
       const idx = spectralCursor;
       spectralCursor = (spectralCursor + 1) % spectralCount;
+      const d = spectralData[idx];
+      if (!(d.age < d.life && spectralPositions[idx * 3 + 1] > -100)) {
+        activeSpectralCount++;
+      }
       const angle = Math.random() * Math.PI * 2;
       const r = Math.sqrt(Math.random()) * radius;
       spectralPositions[idx * 3] = center.x + Math.cos(angle) * r;
       spectralPositions[idx * 3 + 1] = 0.25 + Math.random() * 1.15;
       spectralPositions[idx * 3 + 2] = center.z + Math.sin(angle) * r;
 
-      const d = spectralData[idx];
       const outSpeed = 0.6 + Math.random() * 2.1;
       d.vx = Math.cos(angle) * outSpeed;
       d.vy = 0.42 + Math.random() * 0.78;
       d.vz = Math.sin(angle) * outSpeed;
       d.age = 0;
-      d.life = 1.7 + Math.random() * 1.3;
+      d.life = 1.6 + Math.random() * 1.15;
       if (palette === 'abyss') {
         d.baseR = 0.78;
         d.baseG = 0.14;
@@ -363,6 +522,7 @@ function initHusarSouls() {
       spectralColors[idx * 3 + 1] = d.baseG;
       spectralColors[idx * 3 + 2] = d.baseB;
     }
+    frameSpectralSpawns += finalCount;
     spectralGeo.attributes.position.needsUpdate = true;
     spectralGeo.attributes.color.needsUpdate = true;
   }
@@ -429,10 +589,31 @@ function initHusarSouls() {
     started: false,
     paused: true,
     dead: false,
+    practiceMode: false,
     wave: 1,
     kills: 0,
     deaths: loadDeathsCount(),
     waveClearTimer: 0,
+  };
+
+  const practiceState = {
+    preset: 'dummy', // 'dummy' | 'cultist' | 'boss'
+    aiActive: false,
+    infResources: true,
+    lastHitLabel: '—',
+    comboDmg: 0,
+    parries: 0,
+    comboStepsMask: 0,
+    drills: {
+      combo5: false,
+      roll: false,
+      block: false,
+      parry: false,
+      crit: false,
+      offensive: false,
+      speedup: false,
+      defense: false,
+    },
   };
 
   const player = {
@@ -445,6 +626,11 @@ function initHusarSouls() {
     maxSoul: 100,
     stamina: 100,
     maxStamina: 100,
+
+    // Active Soul Skill & Buff Timers
+    activeSkillId: 'offensive',
+    speedBuffTimer: 0,
+    defenseBuffTimer: 0,
 
     // 8-Directional Roll
     isRolling: false,
@@ -481,6 +667,14 @@ function initHusarSouls() {
 
     // Soul Shatter Buff (heavy-attack kill triggers particle burst + 10s 1.75x soul collection rate)
     soulShatterTimer: 0,
+
+    // Estus Flask Charges & Drinking Channel
+    estusCharges: 3,
+    maxEstus: 3,
+    isDrinkingEstus: false,
+    drinkTimer: 0,
+    drinkDuration: 0.56,
+    didEstusHeal: false,
 
     // Bonfire Rest & Safe Area tracking
     isResting: false,
@@ -698,6 +892,49 @@ function initHusarSouls() {
     },
     onChangeSettings: (partial) => applySettings(partial),
     getSettingsState,
+    onSelectSkill: (skillId) => {
+      audio.unlock();
+      selectActiveSkill(skillId);
+    },
+    onCycleSkill: () => {
+      audio.unlock();
+      cycleActiveSkill();
+    },
+    onUseEstus: () => {
+      audio.unlock();
+      triggerEstusFlask();
+    },
+    onEnterPractice: () => {
+      audio.unlock();
+      if (audio.isMuted()) {
+        hud.setMuteState(audio.setMuted(false));
+      }
+      enterPracticeMode();
+    },
+    onExitPractice: () => {
+      audio.unlock();
+      exitPracticeMode();
+    },
+    onPracticePreset: (preset) => {
+      audio.unlock();
+      setPracticePreset(preset);
+    },
+    onTogglePracticeAi: () => {
+      audio.unlock();
+      togglePracticeAi();
+    },
+    onTogglePracticeInf: () => {
+      audio.unlock();
+      togglePracticeInf();
+    },
+    onResetPractice: () => {
+      audio.unlock();
+      resetPracticeTargets();
+    },
+    onRefillPractice: () => {
+      audio.unlock();
+      refillPracticeVitals();
+    },
     loadingScreen,
   });
   hud.updateDeaths(gameState.deaths);
@@ -758,6 +995,7 @@ function initHusarSouls() {
             safeAreaRadius: arena.safeAreaRadius,
             sanctuaryPos: arena.sanctuaryPos,
             sanctuaryRadius: arena.sanctuaryRadius,
+            npcs: arena.npcs,
             soulEcho: soulEchoState,
             mapId: arena.getWorldMap(),
             elapsed,
@@ -845,7 +1083,9 @@ function initHusarSouls() {
     const shatterMult = player.soulShatterTimer > 0 ? SOUL_SHATTER_RATE_MULT : 1.0;
     const totalMult = shatterMult * (derivedStats.soulGainMult || 1.0);
     const meterGain = Math.round(meterBase * totalMult);
-    const purseGain = Math.round((meterBase + purseBonus) * totalMult);
+    const purseGain = gameState.practiceMode
+      ? 0
+      : Math.round((meterBase + purseBonus) * totalMult);
     if (meterGain > 0) {
       player.soul = Math.min(player.maxSoul, player.soul + meterGain);
     }
@@ -856,17 +1096,79 @@ function initHusarSouls() {
     return { meterGain, purseGain, totalMult };
   }
 
+  function markPracticeDrill(drillKey) {
+    if (!gameState.practiceMode || !drillKey) return;
+    if (drillKey in practiceState.drills && !practiceState.drills[drillKey]) {
+      practiceState.drills[drillKey] = true;
+    }
+  }
+
+  function recordPracticeHit({ dmg = 0, label = '', comboStep = 0, isCrit = false } = {}) {
+    if (!gameState.practiceMode) return;
+    if (label) {
+      practiceState.lastHitLabel = label;
+    } else if (dmg > 0) {
+      practiceState.lastHitLabel = `${dmg} DMG`;
+    }
+    if (comboStep >= 1 && comboStep <= 5) {
+      if (comboStep === 1 && !player.isAttacking) {
+        practiceState.comboDmg = dmg;
+      } else {
+        practiceState.comboDmg += dmg;
+      }
+      practiceState.comboStepsMask |= 1 << (comboStep - 1);
+      if ((practiceState.comboStepsMask & 31) === 31 || comboStep === 5) {
+        practiceState.drills.combo5 = true;
+      }
+    } else if (dmg > 0) {
+      practiceState.comboDmg += dmg;
+    }
+    if (isCrit) {
+      practiceState.drills.crit = true;
+    }
+  }
+
+  function selectActiveSkill(skillId, { silent = false } = {}) {
+    const nextSkill = ACTIVE_SKILLS[skillId];
+    if (!nextSkill) return;
+    if (player.activeSkillId === nextSkill.id) return;
+    player.activeSkillId = nextSkill.id;
+    if (!silent) {
+      audio.playSkillSwap();
+      hud.logCombatEvent(
+        `◈ Active Skill → ${nextSkill.name} (${nextSkill.cost} Soul) [E]`,
+        'system'
+      );
+    }
+  }
+
+  function cycleActiveSkill() {
+    const idx = SKILL_ORDER.indexOf(player.activeSkillId);
+    const nextId = SKILL_ORDER[(idx + 1) % SKILL_ORDER.length];
+    selectActiveSkill(nextId);
+  }
+
   function triggerSoulShatter(worldPos, enemyScale = 1, isBoss = false) {
     player.soulShatterTimer = SOUL_SHATTER_DURATION;
+    const nowMs = performance.now();
+    const isStackedShatter = nowMs - lastShatterVfxMs < 240;
+    lastShatterVfxMs = nowMs;
+
+    const burstOrigin = new THREE.Vector3(worldPos.x, 1.15 * enemyScale, worldPos.z);
+    if (isStackedShatter) {
+      // Throttled follow-up burst when multi-target Soul Cleave slays several foes simultaneously
+      spawnSparks(burstOrigin, 0x72f4ff, 8);
+      return;
+    }
+
     audio.playSoulShatter();
     hud.triggerWhiteFlash(0.24);
     camState.shake = Math.max(camState.shake, isBoss ? 0.34 : 0.24);
 
     // 3D Explosion of Particles + Expanding Shatter Shockwave Ring
-    const burstOrigin = new THREE.Vector3(worldPos.x, 1.15 * enemyScale, worldPos.z);
-    spawnSpectralParticles(worldPos, isBoss ? 3.2 : 2.35, isBoss ? 95 : 64, 'soul');
-    spawnSparks(burstOrigin, 0x72f4ff, isBoss ? 38 : 26);
-    spawnSparks(burstOrigin, 0xffe074, isBoss ? 24 : 16);
+    spawnSpectralParticles(worldPos, isBoss ? 3.2 : 2.35, isBoss ? 72 : 48, 'soul');
+    spawnSparks(burstOrigin, 0x72f4ff, isBoss ? 24 : 18);
+    spawnSparks(burstOrigin, 0xffe074, isBoss ? 14 : 10);
     hud.triggerSoulCollectionParticles(worldPos, enemyScale, camera, true);
 
     shatterRingMesh.position.set(worldPos.x, 0.24, worldPos.z);
@@ -875,9 +1177,9 @@ function initHusarSouls() {
     shatterRingMesh.visible = true;
     shatterRingTimer = shatterRingDuration;
 
-    hud.showBanner('✦ SOUL SHATTER — +75% SOUL RATE FOR 10s!', 2100);
+    hud.showBanner('✦ SOUL SHATTER — +65% SOUL RATE FOR 10s!', 2100);
     hud.logCombatEvent(
-      '✦ SOUL SHATTER! Heavy Kill erupted (+75% Soul Collection Rate for 10s)',
+      '✦ SOUL SHATTER! Heavy Kill erupted (+65% Soul Collection Rate for 10s)',
       'special'
     );
   }
@@ -1058,6 +1360,7 @@ function initHusarSouls() {
         async (update) => {
           gameState.dead = false;
           gameState.paused = true;
+          gameState.practiceMode = false;
           gameState.wave = 1;
           gameState.kills = 0;
           gameState.waveClearTimer = 0;
@@ -1067,6 +1370,8 @@ function initHusarSouls() {
           player.hp = player.maxHp;
           player.soul = soulEchoState.active ? 15 : 40;
           player.stamina = player.maxStamina;
+          player.speedBuffTimer = 0;
+          player.defenseBuffTimer = 0;
           player.isRolling = false;
           player.rollLocalFwd = 1;
           player.rollLocalRight = 0;
@@ -1081,12 +1386,17 @@ function initHusarSouls() {
           player.hurtTimer = 0;
           player.hazardCooldown = 0;
           player.soulShatterTimer = 0;
+          player.estusCharges = player.maxEstus;
+          player.isDrinkingEstus = false;
+          player.drinkTimer = 0;
+          player.didEstusHeal = false;
           player.isResting = false;
           player.restTimer = 0;
           player.wasInSafeArea = true;
           soulSiphon.clear();
           arena.setSafeAreaActive(true);
           hud.updateSafeAreaBadge(true);
+          hud.updatePracticeHud({ active: false });
           syncEquipmentStatsAndVisuals();
 
           camState.yaw = Math.PI;
@@ -1127,6 +1437,164 @@ function initHusarSouls() {
     }
   }
 
+  async function enterPracticeMode() {
+    if (transitionInFlight) return;
+    transitionInFlight = true;
+    try {
+      await loadingScreen.runTask(
+        {
+          eyebrow: 'TRAINING GROUNDS',
+          title: 'ENTERING PRACTICE ARENA',
+          status: 'Preparing sparring targets & resetting combat drills...',
+          progress: 26,
+          theme: 'emerald',
+          minDurationMs: 360,
+        },
+        async (update) => {
+          if (!vfxPreloader.isCompleted()) {
+            await vfxPreloader.run((status) => {
+              lastPreloaderStatus = status;
+              hud.updatePreloader(status);
+            });
+          }
+          gameState.practiceMode = true;
+          gameState.started = true;
+          gameState.dead = false;
+          gameState.paused = true;
+          gameState.waveClearTimer = 0;
+
+          player.pos.set(0, 0, 10.6);
+          player.facingYaw = 0;
+          player.hp = player.maxHp;
+          player.soul = player.maxSoul;
+          player.stamina = player.maxStamina;
+          player.speedBuffTimer = 0;
+          player.defenseBuffTimer = 0;
+          player.isRolling = false;
+          player.isAttacking = false;
+          player.isSpecial = false;
+          player.isBlocking = false;
+          player.wasBlocking = false;
+          player.comboStep = 0;
+          player.lightComboHits = 0;
+          player.comboWindowTimer = 0;
+          player.bufferedAttack = false;
+          player.hurtTimer = 0;
+          player.hazardCooldown = 0;
+          player.soulShatterTimer = 0;
+          player.estusCharges = player.maxEstus;
+          player.isDrinkingEstus = false;
+          player.drinkTimer = 0;
+          player.didEstusHeal = false;
+          player.isResting = false;
+          player.wasInSafeArea = false;
+          soulSiphon.clear();
+          arena.setSafeAreaActive(false);
+          hud.updateSafeAreaBadge(false);
+
+          practiceState.lastHitLabel = '—';
+          practiceState.comboDmg = 0;
+          practiceState.parries = 0;
+          practiceState.comboStepsMask = 0;
+          for (const key of Object.keys(practiceState.drills)) {
+            practiceState.drills[key] = false;
+          }
+
+          camState.yaw = Math.PI;
+          camState.pitch = 0.34;
+          camState.lockedEnemy = null;
+          chromaticPass.uniforms.uIntensity.value = 0;
+          parryImpactPass.uniforms.uIntensity.value = 0;
+
+          update({ progress: 70, status: 'Spawning Practice Dummy & sparring layout...' });
+          arena.setWaveExpansion(2);
+          enemyManager.spawnPracticeTargets({
+            preset: practiceState.preset,
+            aiActive: practiceState.aiActive,
+          });
+          hud.setWelcomeVisible(false);
+          hud.setDeathVisible(false);
+          hud.updatePracticeHud({ active: true, ...practiceState });
+
+          renderer.compile(scene, camera);
+          composer.render();
+          gameState.paused = false;
+        }
+      );
+      hud.showBanner('PRACTICE ARENA — TEST COMBOS, PARRIES & SKILLS [R]', 2600);
+      hud.logCombatEvent(
+        '✦ Entered Practice Arena · Swap skills with [R] or [1-3], strike with [LMB], cast with [E]',
+        'special'
+      );
+    } finally {
+      transitionInFlight = false;
+    }
+  }
+
+  function exitPracticeMode() {
+    if (!gameState.practiceMode) return;
+    gameState.practiceMode = false;
+    hud.updatePracticeHud({ active: false });
+    resetRun();
+  }
+
+  function setPracticePreset(preset) {
+    const valid = preset === 'boss' ? 'boss' : preset === 'cultist' ? 'cultist' : 'dummy';
+    practiceState.preset = valid;
+    if (valid !== 'dummy' && !practiceState.aiActive) {
+      practiceState.aiActive = true;
+    } else if (valid === 'dummy' && practiceState.aiActive) {
+      practiceState.aiActive = false;
+    }
+    camState.lockedEnemy = null;
+    enemyManager.spawnPracticeTargets({
+      preset: practiceState.preset,
+      aiActive: practiceState.aiActive,
+    });
+    hud.logCombatEvent(
+      `✦ Practice Target: ${valid.toUpperCase()} (AI Attacks: ${practiceState.aiActive ? 'ON' : 'OFF'})`,
+      'system'
+    );
+  }
+
+  function togglePracticeAi() {
+    practiceState.aiActive = !practiceState.aiActive;
+    enemyManager.setPracticeAiActive(practiceState.aiActive);
+    hud.logCombatEvent(
+      `✦ Practice Enemy AI: ${practiceState.aiActive ? 'ACTIVE (Sparring)' : 'PASSIVE'}`,
+      'system'
+    );
+  }
+
+  function togglePracticeInf() {
+    practiceState.infResources = !practiceState.infResources;
+    hud.logCombatEvent(
+      `✦ Infinite Soul & Stamina: ${practiceState.infResources ? 'ON' : 'OFF'}`,
+      'system'
+    );
+  }
+
+  function resetPracticeTargets() {
+    camState.lockedEnemy = null;
+    enemyManager.spawnPracticeTargets({
+      preset: practiceState.preset,
+      aiActive: practiceState.aiActive,
+    });
+    practiceState.comboDmg = 0;
+    practiceState.lastHitLabel = '—';
+    hud.logCombatEvent('↺ Practice targets reset', 'system');
+  }
+
+  function refillPracticeVitals() {
+    player.hp = player.maxHp;
+    player.soul = player.maxSoul;
+    player.stamina = player.maxStamina;
+    player.estusCharges = player.maxEstus;
+    enemyManager.refillPracticeTargets();
+    triggerKnightShockwave(0x5ef7b8, 0.36, false);
+    hud.logCombatEvent('✦ Vitals, Soul, Estus & Targets refilled', 'special');
+  }
+
   // -------------------------------------------------------------------------
   // 5. INPUT HANDLING (WASD, SPACE, L-SHIFT/RMB, R-SHIFT/LMB, E, Q)
   // -------------------------------------------------------------------------
@@ -1134,7 +1602,7 @@ function initHusarSouls() {
   let mouseRightDown = false;
 
   function triggerMainAttack() {
-    if (gameState.paused || gameState.dead || player.isRolling || player.isSpecial) return;
+    if (gameState.paused || gameState.dead || player.isRolling || player.isSpecial || player.isDrinkingEstus) return;
 
     if (player.isAttacking) {
       // Buffer next strike in 5-hit combo if pressed during back half of swing
@@ -1161,8 +1629,15 @@ function initHusarSouls() {
     if (nextStep >= 3) {
       player.lightComboHits = 0;
     }
+    if (nextStep === 1) {
+      practiceState.comboDmg = 0;
+    }
     player.attackTimer = 0;
-    player.attackDuration = strike.duration;
+    const speedAtkMult =
+      player.speedBuffTimer > 0
+        ? getScaledSpeedStats(derivedStats.magicPowerMult).atkMult
+        : 1.0;
+    player.attackDuration = strike.duration / speedAtkMult;
     player.hitEnemiesThisSwing.clear();
     player.comboWindowTimer = 0;
     player.bufferedAttack = false;
@@ -1193,7 +1668,7 @@ function initHusarSouls() {
   }
 
   function triggerRoll() {
-    if (gameState.paused || gameState.dead || player.isRolling || player.isSpecial) return;
+    if (gameState.paused || gameState.dead || player.isRolling || player.isSpecial || player.isDrinkingEstus) return;
     if (player.stamina < ROLL_MIN_STAMINA) {
       camState.shake = Math.max(camState.shake, 0.24);
       hud.triggerStaminaDepletedFlash();
@@ -1230,19 +1705,99 @@ function initHusarSouls() {
 
     audio.playRoll();
     spawnSparks(new THREE.Vector3(player.pos.x, 0.2, player.pos.z), 0xaa9988, 10);
+    markPracticeDrill('roll');
+  }
+
+  function triggerEstusFlask() {
+    if (
+      gameState.paused ||
+      gameState.dead ||
+      player.isRolling ||
+      player.isAttacking ||
+      player.isSpecial ||
+      player.isResting ||
+      player.isDrinkingEstus
+    ) {
+      return;
+    }
+    if (player.estusCharges <= 0) {
+      audio.playStaminaDepleted();
+      hud.triggerEstusEmptyFlash();
+      hud.logCombatEvent('⚗ Estus Flask empty — rest at the Bonfire to refill', 'system');
+      return;
+    }
+    if (player.hp >= player.maxHp) {
+      hud.logCombatEvent('⚗ Vitality is already full', 'system');
+      return;
+    }
+    if (!(gameState.practiceMode && practiceState.infResources)) {
+      player.estusCharges = Math.max(0, player.estusCharges - 1);
+    }
+    player.isDrinkingEstus = true;
+    player.drinkTimer = 0;
+    player.didEstusHeal = false;
+    player.isBlocking = false;
+    audio.playEstusDrink();
   }
 
   function triggerSoulSpecial() {
-    if (gameState.paused || gameState.dead || player.isRolling || player.isAttacking || player.isSpecial) {
+    if (gameState.paused || gameState.dead || player.isDrinkingEstus) return;
+    const activeSkill = ACTIVE_SKILLS[player.activeSkillId] || ACTIVE_SKILLS.offensive;
+
+    if (activeSkill.id === 'speedup') {
+      if (player.soul < activeSkill.cost) {
+        hud.logCombatEvent(`Need ${activeSkill.cost} Soul for ${activeSkill.name}`, 'system');
+        return;
+      }
+      const speedStats = getScaledSpeedStats(derivedStats.magicPowerMult);
+      const spdPct = Math.round((speedStats.moveMult - 1) * 100);
+      const atkPct = Math.round((speedStats.atkMult - 1) * 100);
+      player.soul = Math.max(0, player.soul - activeSkill.cost);
+      player.speedBuffTimer = speedStats.duration;
+      audio.playSkillBuff('speedup');
+      triggerKnightShockwave(0x5ef7b8, 0.48, true);
+      spawnSpectralParticles(player.pos, 1.6, 34, 'soul');
+      spawnSparks(new THREE.Vector3(player.pos.x, 1.08, player.pos.z), 0x5ef7b8, 16);
+      hud.showBanner(`⚡ QUICKSILVER RUSH — +${spdPct}% SPEED & +${atkPct}% ATK CADENCE!`, 1600);
+      hud.logCombatEvent(
+        `⚡ Quicksilver Rush (+${spdPct}% SPD, +${atkPct}% ATK) active ${speedStats.duration.toFixed(1)}s (-${activeSkill.cost} Soul)`,
+        'special'
+      );
+      markPracticeDrill('speedup');
       return;
     }
-    if (player.soul < SOUL_SPECIAL_COST) {
-      hud.logCombatEvent(`Need ${SOUL_SPECIAL_COST} Soul for Soul Cleave`, 'system');
+
+    if (activeSkill.id === 'defense') {
+      if (player.soul < activeSkill.cost) {
+        hud.logCombatEvent(`Need ${activeSkill.cost} Soul for ${activeSkill.name}`, 'system');
+        return;
+      }
+      const defStats = getScaledDefenseStats(derivedStats.magicPowerMult);
+      const mitPct = Math.round(defStats.mitigation * 100);
+      player.soul = Math.max(0, player.soul - activeSkill.cost);
+      player.defenseBuffTimer = defStats.duration;
+      audio.playSkillBuff('defense');
+      triggerKnightShockwave(0xffd25a, 0.5, true);
+      spawnSparks(new THREE.Vector3(player.pos.x, 1.12, player.pos.z), 0xffd25a, 18);
+      hud.showBanner(`🛡 AEGIS BASTION — -${mitPct}% DAMAGE TAKEN & POISE!`, 1600);
+      hud.logCombatEvent(
+        `🛡 Aegis Bastion (-${mitPct}% Ward Mitigation) active ${defStats.duration.toFixed(1)}s (-${activeSkill.cost} Soul)`,
+        'special'
+      );
+      markPracticeDrill('defense');
+      return;
+    }
+
+    if (player.isRolling || player.isAttacking || player.isSpecial) {
+      return;
+    }
+    if (player.soul < activeSkill.cost) {
+      hud.logCombatEvent(`Need ${activeSkill.cost} Soul for Soul Cleave`, 'system');
       return;
     }
 
     const soulRatioBeforeSpend = Math.max(0.2, Math.min(1, player.soul / player.maxSoul));
-    player.soul = Math.max(0, player.soul - SOUL_SPECIAL_COST);
+    player.soul = Math.max(0, player.soul - activeSkill.cost);
     player.isSpecial = true;
     player.specialTimer = 0;
     player.didSpecialHit = false;
@@ -1269,7 +1824,8 @@ function initHusarSouls() {
       camera,
       soulRatioBeforeSpend
     );
-    spawnSparks(new THREE.Vector3(player.pos.x, 1.15, player.pos.z), 0x62e8ff, 20);
+    spawnSparks(new THREE.Vector3(player.pos.x, 1.15, player.pos.z), 0x62e8ff, 14);
+    markPracticeDrill('offensive');
   }
 
   function isPlayerInBonfireZone() {
@@ -1281,7 +1837,7 @@ function initHusarSouls() {
   function isPlayerInSafeArea() {
     const dx = player.pos.x - arena.safeAreaPos.x;
     const dz = player.pos.z - arena.safeAreaPos.z;
-    const r = arena.safeAreaRadius || 4.6;
+    const r = arena.safeAreaRadius || 9.0;
     return dx * dx + dz * dz <= r * r;
   }
 
@@ -1488,6 +2044,16 @@ function initHusarSouls() {
       if (!e.repeat) player.blockStartTime = performance.now() * 0.001;
     } else if (e.code === 'KeyE') {
       if (!e.repeat) triggerSoulSpecial();
+    } else if (e.code === 'KeyH') {
+      if (!e.repeat) triggerEstusFlask();
+    } else if (e.code === 'KeyR') {
+      if (!e.repeat) cycleActiveSkill();
+    } else if (e.code === 'Digit1') {
+      if (!e.repeat) selectActiveSkill('offensive');
+    } else if (e.code === 'Digit2') {
+      if (!e.repeat) selectActiveSkill('speedup');
+    } else if (e.code === 'Digit3') {
+      if (!e.repeat) selectActiveSkill('defense');
     } else if (e.code === 'KeyF') {
       if (!e.repeat) {
         const nearNpc = findNearestNpc();
@@ -1599,20 +2165,24 @@ function initHusarSouls() {
   }
 
   function handleEnemyStrikePlayer(enemy) {
-    if (gameState.dead || gameState.paused || isPlayerInSafeArea()) return;
+    const safeBlocked = !gameState.practiceMode && isPlayerInSafeArea();
+    if (gameState.dead || gameState.paused || safeBlocked) return;
 
     // Invulnerability frames during first 78% of dodge roll!
     if (player.isRolling && player.rollTimer / player.rollDuration <= 0.78) {
       hud.logCombatEvent(`💨 Dodged ${enemy.name}`, 'blocked');
+      markPracticeDrill('roll');
       return;
     }
 
     const nowSec = performance.now() * 0.001;
     const rawDamage = enemy.attackDamage;
-    const mitigatedIncoming = Math.max(
-      1,
-      Math.round(rawDamage * (1 - (derivedStats.armorReduction || 0)))
-    );
+    const defenseBuffActive = player.defenseBuffTimer > 0;
+    const defStats = defenseBuffActive ? getScaledDefenseStats(derivedStats.magicPowerMult) : null;
+    const armorMit = derivedStats.armorReduction || 0;
+    const aegisMit = defStats ? defStats.mitigation : 0;
+    const combinedFactor = Math.max(0.28, (1 - armorMit) * (1 - aegisMit));
+    const mitigatedIncoming = Math.max(1, Math.round(rawDamage * combinedFactor));
 
     // Check Shield Block & Precise Parry Timing Window (Left Shift or Right Mouse Button)
     if (player.isBlocking) {
@@ -1653,6 +2223,12 @@ function initHusarSouls() {
           `⚔ PARRY CLANG! ${enemy.name} staggered (+${parrySoul.meterGain} Soul)`,
           'parry'
         );
+        if (gameState.practiceMode) {
+          practiceState.parries += 1;
+          practiceState.lastHitLabel = 'PARRY!';
+          markPracticeDrill('parry');
+          markPracticeDrill('block');
+        }
         if (enemy.justBecameRiposteVulnerable) {
           enemy.justBecameRiposteVulnerable = false;
           enemy.justStaggered = false;
@@ -1669,45 +2245,58 @@ function initHusarSouls() {
         return;
       }
 
-      // Standard Shield Block mitigates 85% incoming damage (after armor mitigation)
-      const blockedAmt = Math.round(mitigatedIncoming * 0.85);
+      // Standard Shield Block mitigates 82% incoming damage (after armor & Aegis Bastion)
+      const blockedAmt = Math.round(mitigatedIncoming * 0.82);
       const chipDmg = Math.max(1, mitigatedIncoming - blockedAmt);
-      player.stamina = Math.max(0, player.stamina - 14);
+      const blockStamCost = defenseBuffActive ? DEFENSE_SKILL_BLOCK_STAMINA_COST : 16;
+      player.stamina = Math.max(0, player.stamina - blockStamCost);
       player.hp = Math.max(0, player.hp - chipDmg);
       audio.playBlock(false);
       camState.shake = 0.09;
       spawnSparks(
         new THREE.Vector3(player.pos.x, 1.1, player.pos.z),
-        0xffd27a,
+        defenseBuffActive ? 0xffe284 : 0xffd27a,
         12
       );
       hud.logCombatEvent(
-        `🛡 Blocked ${enemy.name} → You -${chipDmg} HP (${blockedAmt} blocked)`,
+        `🛡 Blocked ${enemy.name} → You -${chipDmg} HP (${blockedAmt} blocked${defenseBuffActive ? ' · AEGIS' : ''})`,
         'blocked'
       );
+      markPracticeDrill('block');
     } else {
       // Unblocked incoming hit
       player.hp = Math.max(0, player.hp - mitigatedIncoming);
-      player.hurtTimer = 0.28;
-      camState.shake = 0.22;
+      player.hurtTimer = defenseBuffActive ? 0.08 : 0.28;
+      camState.shake = defenseBuffActive ? 0.1 : 0.22;
       audio.playPlayerHurt();
       hud.triggerBloodSplatter(Math.min(1.25, 0.75 + mitigatedIncoming / 35));
       spawnSparks(
         new THREE.Vector3(player.pos.x, 1.05, player.pos.z),
-        0xff3b48,
+        defenseBuffActive ? 0xffd25a : 0xff3b48,
         12
       );
-      hud.logCombatEvent(`🩸 ${enemy.name} → You -${mitigatedIncoming} HP`, 'incoming');
+      const aegisPct = defStats ? Math.round(defStats.mitigation * 100) : 0;
+      hud.logCombatEvent(
+        `🩸 ${enemy.name} → You -${mitigatedIncoming} HP${defenseBuffActive ? ` (AEGIS -${aegisPct}%)` : ''}`,
+        'incoming'
+      );
     }
 
     if (player.hp <= 0 && !gameState.dead) {
-      triggerPlayerDeath(enemy.name || 'Hollow Cultist');
+      if (gameState.practiceMode) {
+        player.hp = player.maxHp;
+        knight.triggerShockwave(0x5ef7b8, 0.35, false);
+        hud.logCombatEvent('✦ Practice Arena: Lethal hit absorbed & HP restored', 'special');
+      } else {
+        triggerPlayerDeath(enemy.name || 'Hollow Cultist');
+      }
     }
   }
 
   function triggerPlayerDeath(cause = 'Hollow Cultist') {
-    if (gameState.dead) return;
+    if (gameState.dead || gameState.practiceMode) return;
     gameState.dead = true;
+    player.isDrinkingEstus = false;
     gameState.deaths += 1;
     saveDeathsCount(gameState.deaths);
     deathHistory.unshift({
@@ -1769,11 +2358,16 @@ function initHusarSouls() {
         const hitR = h.radius + 0.25;
         if (dx * dx + dz * dz <= hitR * hitR) {
           const isSpikes = h.type === 'spikes';
-          const rawHazardDmg = isSpikes ? 14 : 12;
-          const dmg = Math.max(1, Math.round(rawHazardDmg * (1 - (derivedStats.hazardResist || 0))));
+          const rawHazardDmg = isSpikes ? 16 : 13;
+          const aegisMit =
+            player.defenseBuffTimer > 0
+              ? getScaledDefenseStats(derivedStats.magicPowerMult).mitigation
+              : 0;
+          const hazardFactor = Math.max(0.25, (1 - (derivedStats.hazardResist || 0)) * (1 - aegisMit));
+          const dmg = Math.max(1, Math.round(rawHazardDmg * hazardFactor));
           player.hazardCooldown = isSpikes ? 0.85 : 0.65;
           player.hp = Math.max(0, player.hp - dmg);
-          player.hurtTimer = 0.22;
+          player.hurtTimer = player.defenseBuffTimer > 0 ? 0.08 : 0.22;
           camState.shake = Math.max(camState.shake, isSpikes ? 0.2 : 0.14);
           arena.triggerHazardVisual(h);
           audio.playHazardHit(h.type);
@@ -1788,7 +2382,12 @@ function initHusarSouls() {
             'incoming'
           );
           if (player.hp <= 0) {
-            triggerPlayerDeath(isSpikes ? 'Iron Spike Trap' : 'Burning Embers');
+            if (gameState.practiceMode) {
+              player.hp = player.maxHp;
+              hud.logCombatEvent('✦ Practice Arena: Hazard fatal hit prevented', 'special');
+            } else {
+              triggerPlayerDeath(isSpikes ? 'Iron Spike Trap' : 'Burning Embers');
+            }
           }
           break;
         }
@@ -1805,7 +2404,7 @@ function initHusarSouls() {
         const hitR = h.radius + enemy.radius * 0.45;
         if (dx * dx + dz * dz <= hitR * hitR) {
           const isSpikes = h.type === 'spikes';
-          const dmg = isSpikes ? 20 : 16;
+          const dmg = isSpikes ? 22 : 18;
           enemy.hazardCooldown = isSpikes ? 0.85 : 0.7;
           const dist = Math.hypot(dx, dz);
           const knockDir = new THREE.Vector3(
@@ -1846,8 +2445,8 @@ function initHusarSouls() {
           if (enemy.state === 'dead') {
             gameState.kills++;
             const killGrant = grantSoulAndCurrency({
-              meterBase: enemy.isBoss ? 25 : 10,
-              purseBonus: enemy.isBoss ? 45 : 12,
+              meterBase: enemy.isBoss ? 28 : 10,
+              purseBonus: enemy.isBoss ? 55 + gameState.wave * 10 : 16 + gameState.wave * 3,
             });
             audio.playEnemyDeath();
             hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
@@ -1900,15 +2499,17 @@ function initHusarSouls() {
         const isWeaponCrit =
           !isRiposte && !isBackstab && Math.random() < (derivedStats.critBonus || 0);
 
+        const strikeWeight =
+          STRIKE_WEAPON_WEIGHTS[Math.max(0, Math.min(4, strike.step - 1))] || 1.0;
         const baseScaledDmg =
-          (strike.damage + (derivedStats.weaponDamageBonus || 0)) *
+          (strike.damage + (derivedStats.weaponDamageBonus || 0) * strikeWeight) *
           (derivedStats.weaponDamageMult || 1.0) *
           (isHeavyAttack ? derivedStats.heavyDamageMult || 1.0 : 1.0);
 
         const hitDamage = isRiposte
-          ? Math.round(baseScaledDmg * 2.15)
+          ? Math.round(baseScaledDmg * 2.05)
           : isBackstab
-            ? Math.round(baseScaledDmg * 1.75)
+            ? Math.round(baseScaledDmg * 1.65)
             : isWeaponCrit
               ? Math.round(baseScaledDmg * 1.45)
               : Math.round(baseScaledDmg);
@@ -1924,6 +2525,17 @@ function initHusarSouls() {
           knockDir,
           hitStagger
         );
+
+        recordPracticeHit({
+          dmg: dmgDealt,
+          label: isRiposte
+            ? `${dmgDealt} RIPOSTE`
+            : isBackstab
+              ? `${dmgDealt} BACKSTAB`
+              : `${dmgDealt} (S${strike.step})`,
+          comboStep: strike.step,
+          isCrit: isRiposte || isBackstab,
+        });
 
         if (derivedStats.lifestealOnHit > 0) {
           player.hp = Math.min(player.maxHp, player.hp + derivedStats.lifestealOnHit);
@@ -1988,10 +2600,12 @@ function initHusarSouls() {
             1.0,
             camera,
             enemy.isBoss,
-            isChainedLight ? 7 : 5,
+            isChainedLight ? 5 : 4,
             { delayOffset: 0.14, useExactY: true }
           );
-          spawnSparks(tmpSiphonBladePos, 0x62e8ff, isChainedLight ? 10 : 6);
+          if (player.hitEnemiesThisSwing.size <= 1) {
+            spawnSparks(tmpSiphonBladePos, 0x62e8ff, isChainedLight ? 7 : 5);
+          }
           hud.logCombatEvent(
             `✧ Soul Absorption: +${absorbedSoul} Soul (${pctLabel}% · ${isChainedLight ? 'Light Combo' : 'Light Strike'}${enemy.isBoss ? ' vs Boss' : ''})`,
             'special'
@@ -2096,11 +2710,23 @@ function initHusarSouls() {
           spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss');
         }
 
-        if (enemy.state === 'dead') {
+        if (enemy.justPracticeBroken) {
+          enemy.justPracticeBroken = false;
+          audio.playShatter();
+          spawnSparks(
+            new THREE.Vector3(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z),
+            0x72f4ff,
+            24
+          );
+          if (isHeavyAttack) {
+            triggerSoulShatter(enemy.root.position, enemy.scale, enemy.isBoss);
+          }
+          hud.logCombatEvent(`✦ ${enemy.name} broken! HP replenished for training`, 'special');
+        } else if (enemy.state === 'dead') {
           gameState.kills++;
           const killGrant = grantSoulAndCurrency({
-            meterBase: enemy.isBoss ? 25 : 10,
-            purseBonus: enemy.isBoss ? 50 : 14,
+            meterBase: enemy.isBoss ? 28 : 10,
+            purseBonus: enemy.isBoss ? 55 + gameState.wave * 10 : 16 + gameState.wave * 3,
           });
           audio.playEnemyDeath();
           hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
@@ -2118,29 +2744,18 @@ function initHusarSouls() {
   }
 
   function resolveSoulSpecialHits() {
+    const magicMult = derivedStats.magicPowerMult || 1.0;
     const specialDamage = Math.round(
-      (68 + (derivedStats.weaponDamageBonus || 0) * 0.85) *
-        (derivedStats.weaponDamageMult || 1.0) *
+      (56 * magicMult + (derivedStats.weaponDamageBonus || 0) * 0.55) *
         (derivedStats.heavyDamageMult || 1.0)
     );
     const specialRange = 4.4 + (derivedStats.reachBonus || 0) * 0.6;
-    knight.triggerShockwave(0x52e0ff, 0.55, true);
+    triggerKnightShockwave(0x52e0ff, 0.55, true);
     camState.shake = 0.28;
     // Spawn lingering spectral particles across the Soul Cleave area that slowly drift up and dissipate
-    spawnSpectralParticles(player.pos, specialRange * 0.92, 90, 'soul');
-    // Radial burst of Soul sparks expanding around player
-    for (let a = 0; a < 12; a++) {
-      const theta = (a / 12) * Math.PI * 2;
-      spawnSparks(
-        new THREE.Vector3(
-          player.pos.x + Math.cos(theta) * 1.15,
-          1.05,
-          player.pos.z + Math.sin(theta) * 1.15
-        ),
-        0x70ecff,
-        3
-      );
-    }
+    spawnSpectralParticles(player.pos, specialRange * 0.92, 54, 'soul');
+    // Compact radial burst of Soul sparks expanding around player
+    spawnRadialSparks(player.pos, 1.15, 0x70ecff, 14);
 
     let hitCount = 0;
     for (const enemy of enemyManager.getAliveEnemies()) {
@@ -2153,9 +2768,9 @@ function initHusarSouls() {
         const isRiposte = enemy.riposteVulnerable;
         const isCritical = !isRiposte && isPlayerBehindEnemy(enemy);
         const finalDmg = isRiposte
-          ? Math.round(specialDamage * 1.8)
+          ? Math.round(specialDamage * 1.75)
           : isCritical
-            ? Math.round(specialDamage * 1.65)
+            ? Math.round(specialDamage * 1.55)
             : specialDamage;
         const nx = dist > 0.001 ? dx / dist : 0;
         const nz = dist > 0.001 ? dz / dist : 1;
@@ -2165,13 +2780,18 @@ function initHusarSouls() {
           new THREE.Vector3(nx, 0, nz),
           0.95 * (derivedStats.staggerMult || 1.0)
         );
+        recordPracticeHit({
+          dmg,
+          label: `${dmg} CLEAVE`,
+          isCrit: isRiposte || isCritical,
+        });
         if (wasStaggered) {
           audio.playShatter();
           hud.triggerWhiteFlash(0.28);
           spawnSparks(
             new THREE.Vector3(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z),
             0xf2fbff,
-            22
+            hitCount <= 2 ? 14 : 6
           );
         }
         if (isRiposte) {
@@ -2180,7 +2800,7 @@ function initHusarSouls() {
           spawnSparks(
             new THREE.Vector3(enemy.root.position.x, 1.25 * enemy.scale, enemy.root.position.z),
             0xffe14d,
-            32
+            hitCount <= 2 ? 18 : 8
           );
           hud.logCombatEvent(
             `★ CRITICAL RIPOSTE CLEAVE! → ${enemy.name} -${dmg} HP`,
@@ -2191,7 +2811,7 @@ function initHusarSouls() {
           spawnSparks(
             new THREE.Vector3(enemy.root.position.x, 1.2, enemy.root.position.z),
             0xff66e5,
-            26
+            hitCount <= 2 ? 15 : 7
           );
           hud.logCombatEvent(
             `★ CRITICAL SOUL CLEAVE! → ${enemy.name} -${dmg} HP`,
@@ -2201,7 +2821,7 @@ function initHusarSouls() {
           spawnSparks(
             new THREE.Vector3(enemy.root.position.x, 1.15, enemy.root.position.z),
             0x66e6ff,
-            20
+            hitCount <= 2 ? 10 : 5
           );
           hud.logCombatEvent(
             `✧ Soul Cleave → ${enemy.name} -${dmg} HP`,
@@ -2232,11 +2852,21 @@ function initHusarSouls() {
           hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
           spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss');
         }
-        if (enemy.state === 'dead') {
+        if (enemy.justPracticeBroken) {
+          enemy.justPracticeBroken = false;
+          audio.playShatter();
+          spawnSparks(
+            new THREE.Vector3(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z),
+            0x72f4ff,
+            24
+          );
+          triggerSoulShatter(enemy.root.position, enemy.scale, enemy.isBoss);
+          hud.logCombatEvent(`✦ ${enemy.name} broken! HP replenished for training`, 'special');
+        } else if (enemy.state === 'dead') {
           gameState.kills++;
           const killGrant = grantSoulAndCurrency({
-            meterBase: enemy.isBoss ? 25 : 10,
-            purseBonus: enemy.isBoss ? 50 : 14,
+            meterBase: enemy.isBoss ? 28 : 10,
+            purseBonus: enemy.isBoss ? 55 + gameState.wave * 10 : 16 + gameState.wave * 3,
           });
           audio.playEnemyDeath();
           hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
@@ -2269,6 +2899,8 @@ function initHusarSouls() {
 
   function animate(now) {
     requestAnimationFrame(animate);
+    frameSparkSpawns = 0;
+    frameSpectralSpawns = 0;
     const rawDt = Math.min(0.05, (now - lastTime) * 0.001);
     lastTime = now;
 
@@ -2287,8 +2919,11 @@ function initHusarSouls() {
     arena.update(elapsed, dt);
 
     // Update Spark Particles
+    let sparkUpdated = false;
+    let liveSparks = 0;
     for (let i = 0; i < sparkCount; i++) {
       if (sparkAges[i] > 0) {
+        sparkUpdated = true;
         sparkAges[i] -= dt;
         sparkPositions[i * 3] += sparkVelocities[i].x * dt;
         sparkPositions[i * 3 + 1] += sparkVelocities[i].y * dt;
@@ -2296,13 +2931,19 @@ function initHusarSouls() {
         sparkVelocities[i].y -= 12.0 * dt;
         if (sparkAges[i] <= 0) {
           sparkPositions[i * 3 + 1] = -999;
+        } else {
+          liveSparks++;
         }
       }
     }
-    sparkGeo.attributes.position.needsUpdate = true;
+    activeSparkCount = liveSparks;
+    if (sparkUpdated) {
+      sparkGeo.attributes.position.needsUpdate = true;
+    }
 
     // Update Lingering Spectral Particles (Soul Cleave & Boss Dark Aura wisps)
     let spectralUpdated = false;
+    let liveSpectral = 0;
     for (let i = 0; i < spectralCount; i++) {
       const d = spectralData[i];
       if (d.age < d.life && spectralPositions[i * 3 + 1] > -100) {
@@ -2315,6 +2956,7 @@ function initHusarSouls() {
           spectralColors[i * 3 + 2] = 0;
           continue;
         }
+        liveSpectral++;
         const t = d.age / d.life;
         const fade = Math.pow(1 - t, 1.45);
         // Decelerate horizontal burst, drift upward with gentle sinusoidal sway
@@ -2328,6 +2970,7 @@ function initHusarSouls() {
         spectralColors[i * 3 + 2] = d.baseB * fade;
       }
     }
+    activeSpectralCount = liveSpectral;
     if (spectralUpdated) {
       spectralGeo.attributes.position.needsUpdate = true;
       spectralGeo.attributes.color.needsUpdate = true;
@@ -2360,6 +3003,20 @@ function initHusarSouls() {
       if (player.soulShatterTimer > 0) {
         player.soulShatterTimer = Math.max(0, player.soulShatterTimer - dt);
       }
+      if (player.speedBuffTimer > 0) {
+        player.speedBuffTimer = Math.max(0, player.speedBuffTimer - dt);
+        if (player.moveSpeed > 0.5 && Math.random() < 0.28) {
+          spawnSparks(new THREE.Vector3(player.pos.x, 0.45, player.pos.z), 0x5ef7b8, 1);
+        }
+      }
+      if (player.defenseBuffTimer > 0) {
+        player.defenseBuffTimer = Math.max(0, player.defenseBuffTimer - dt);
+      }
+
+      if (gameState.practiceMode && practiceState.infResources) {
+        player.soul = Math.min(player.maxSoul, player.soul + 45 * dt);
+        player.hp = Math.min(player.maxHp, player.hp + 15 * dt);
+      }
 
       // Optional arrow-key camera orbit fallback when not using mouse lock
       if (keys.has('ArrowLeft')) camState.yaw += 2.2 * dt;
@@ -2370,15 +3027,28 @@ function initHusarSouls() {
       // Update Shield Block hold state (LeftShift OR Right Mouse Button) & exact Parry initiation time
       const holdingBlock = keys.has('ShiftLeft') || mouseRightDown;
       player.isBlocking =
-        holdingBlock && !player.isRolling && !player.isAttacking && !player.isSpecial;
+        holdingBlock &&
+        !player.isRolling &&
+        !player.isAttacking &&
+        !player.isSpecial &&
+        !player.isDrinkingEstus;
       if (player.isBlocking && !player.wasBlocking) {
         player.blockStartTime = performance.now() * 0.001;
+        markPracticeDrill('block');
       }
       player.wasBlocking = player.isBlocking;
 
       // Regenerate Stamina when not rolling
+      const activeSpeedStats = getScaledSpeedStats(derivedStats.magicPowerMult);
       if (!player.isRolling) {
-        const regenRate = (player.isBlocking ? 14 : 34) * (derivedStats.staminaRegenMult || 1.0);
+        const speedStamMult = player.speedBuffTimer > 0 ? activeSpeedStats.staminaMult : 1.0;
+        const practiceStamMult =
+          gameState.practiceMode && practiceState.infResources ? 2.4 : 1.0;
+        const regenRate =
+          (player.isBlocking ? 12 : 30) *
+          (derivedStats.staminaRegenMult || 1.0) *
+          speedStamMult *
+          practiceStamMult;
         player.stamina = Math.min(player.maxStamina, player.stamina + regenRate * dt);
       }
 
@@ -2397,12 +3067,15 @@ function initHusarSouls() {
 
       // Cancel resting if player moves, blocks, rolls, or attacks
       const hasMoveInput = keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD');
-      if (player.isResting && (hasMoveInput || holdingBlock || player.isRolling || player.isAttacking || player.isSpecial)) {
+      if (
+        player.isResting &&
+        (hasMoveInput || holdingBlock || player.isRolling || player.isAttacking || player.isSpecial || player.isDrinkingEstus)
+      ) {
         player.isResting = false;
         player.restTimer = 0;
       }
 
-      // Player Movement / Rest / Roll / Attack State Machine
+      // Player Movement / Rest / Estus / Roll / Attack State Machine
       let currentSpeed = 0;
       if (player.isResting) {
         player.restTimer += dt;
@@ -2415,14 +3088,47 @@ function initHusarSouls() {
           player.hp = player.maxHp;
           player.soul = player.maxSoul;
           player.stamina = player.maxStamina;
+          player.estusCharges = player.maxEstus;
           audio.playBonfireRest();
-          knight.triggerShockwave(0xffb84d, 0.48);
-          spawnSparks(new THREE.Vector3(player.pos.x, 1.1, player.pos.z), 0xffd27a, 22);
-          hud.logCombatEvent('🔥 Rested at Bonfire — Vitality & Soul Restored', 'system');
+          triggerKnightShockwave(0xffb84d, 0.48);
+          spawnSparks(new THREE.Vector3(player.pos.x, 1.1, player.pos.z), 0xffd27a, 18);
+          hud.logCombatEvent(
+            `🔥 Rested at Bonfire — Vitality, Soul & Estus (${player.estusCharges}/${player.maxEstus}) Refilled`,
+            'system'
+          );
+        }
+      } else if (player.isDrinkingEstus) {
+        player.drinkTimer += dt;
+        const dp = player.drinkTimer / player.drinkDuration;
+        const moveVec = computeDesiredMoveVector();
+        if (moveVec.lengthSq() > 0.001) {
+          const drinkSpeed = 2.35 * (derivedStats.moveSpeedMult || 1.0);
+          currentSpeed = drinkSpeed;
+          player.pos.addScaledVector(moveVec, drinkSpeed * dt);
+          const targetYaw = Math.atan2(moveVec.x, moveVec.z);
+          player.facingYaw = lerpAngle(player.facingYaw, targetYaw, dt * 10);
+        }
+        if (!player.didEstusHeal && dp >= 0.42) {
+          player.didEstusHeal = true;
+          const healAmt = Math.max(45, Math.round(player.maxHp * 0.45));
+          const prevHp = player.hp;
+          player.hp = Math.min(player.maxHp, player.hp + healAmt);
+          const restored = Math.max(1, Math.round(player.hp - prevHp));
+          triggerKnightShockwave(0xffb838, 0.44, false);
+          spawnSparks(new THREE.Vector3(player.pos.x, 1.12, player.pos.z), 0xffc854, 14);
+          hud.logCombatEvent(
+            `⚗ Estus Flask restored +${restored} HP (${player.estusCharges}/${player.maxEstus} left)`,
+            'special'
+          );
+        }
+        if (player.drinkTimer >= player.drinkDuration) {
+          player.isDrinkingEstus = false;
         }
       } else if (player.isRolling) {
-        player.rollTimer += dt;
-        const rollSpeed = 9.4 * (1 - 0.35 * (player.rollTimer / player.rollDuration));
+        const rollMult = player.speedBuffTimer > 0 ? activeSpeedStats.rollMult : 1.0;
+        player.rollTimer += dt * rollMult;
+        const rollSpeed =
+          9.4 * rollMult * (1 - 0.35 * (player.rollTimer / player.rollDuration));
         player.pos.addScaledVector(player.rollDir, rollSpeed * dt);
         if (camState.lockedEnemy && camState.lockedEnemy.state !== 'dead') {
           const targetYaw = Math.atan2(
@@ -2479,8 +3185,9 @@ function initHusarSouls() {
         // Free WASD locomotion
         const moveVec = computeDesiredMoveVector();
         if (moveVec.lengthSq() > 0.001) {
+          const speedMult = player.speedBuffTimer > 0 ? activeSpeedStats.moveMult : 1.0;
           const maxSpd =
-            (player.isBlocking ? 3.5 : 5.6) * (derivedStats.moveSpeedMult || 1.0);
+            (player.isBlocking ? 3.5 : 5.6) * (derivedStats.moveSpeedMult || 1.0) * speedMult;
           currentSpeed = maxSpd;
           player.pos.addScaledVector(moveVec, maxSpd * dt);
 
@@ -2506,29 +3213,31 @@ function initHusarSouls() {
       player.moveSpeed = currentSpeed;
       resolveArenaBounds(player.pos, 0.48, arena);
 
-      // Bonfire Safe Area Check & Wave Reset on Entry
-      const inSafeArea = isPlayerInSafeArea();
+      // Bonfire Safe Area Check & Current-Wave Reset on Entry (disabled during Practice Mode)
+      const inSafeArea = !gameState.practiceMode && isPlayerInSafeArea();
       arena.setSafeAreaActive(inSafeArea);
       hud.updateSafeAreaBadge(inSafeArea);
       if (inSafeArea && !player.wasInSafeArea) {
-        const hadWaveProgress = gameState.started && (gameState.wave > 1 || enemyManager.hasWaveProgressed());
-        gameState.wave = 1;
+        const currentWaveProgressed = gameState.started && enemyManager.hasWaveProgressed();
         gameState.waveClearTimer = 0;
         camState.lockedEnemy = null;
-        if (hadWaveProgress) {
-          arena.setWaveExpansion(1);
-          enemyManager.spawnWave(1);
+        if (currentWaveProgressed) {
+          arena.setWaveExpansion(gameState.wave);
+          enemyManager.spawnWave(gameState.wave);
           audio.playSafeAreaReset();
-          hud.showBanner('BONFIRE SAFE AREA — WAVE RESET TO WAVE 1', 2600);
-          hud.logCombatEvent('✦ Entered Bonfire Safe Area — Wave reset to Wave 1', 'special');
+          hud.showBanner(`BONFIRE SAFE AREA — WAVE ${gameState.wave} RESET`, 2400);
+          hud.logCombatEvent(
+            `✦ Entered Bonfire Safe Area — Wave ${gameState.wave} reset`,
+            'special'
+          );
         }
       }
       player.wasInSafeArea = inSafeArea;
 
       // Bonfire, Soul Echo & Citadel Sanctuary NPC Proximity Check
-      const nearSoulEcho = isPlayerNearSoulEcho();
+      const nearSoulEcho = !gameState.practiceMode && isPlayerNearSoulEcho();
       const nearNpc = findNearestNpc();
-      const inBonfireZone = isPlayerInBonfireZone();
+      const inBonfireZone = !gameState.practiceMode && isPlayerInBonfireZone();
       arena.setBonfireZoneActive(inBonfireZone && !nearSoulEcho && !nearNpc, player.isResting);
       arena.setActiveNpcHighlight(nearNpc ? nearNpc.id : null);
       hud.updateBonfirePrompt({
@@ -2559,17 +3268,22 @@ function initHusarSouls() {
       // Evaluate Spike Traps & Burning Ember Pits for both Player & Enemies
       resolveHazardDamage(dt);
 
-      // Wave progression check
-      if (gameState.started && enemyManager.getAliveEnemies().length === 0) {
+      // Wave progression check (skipped during Practice Mode)
+      if (!gameState.practiceMode && gameState.started && enemyManager.getAliveEnemies().length === 0) {
         gameState.waveClearTimer += dt;
         if (gameState.waveClearTimer > 1.8) {
           gameState.waveClearTimer = 0;
           gameState.wave++;
-          // Restore HP & grant Soul + Purse reward on wave clear
-          player.hp = Math.min(player.maxHp, player.hp + 35);
+          // Restore HP (32% Max HP), +1 Estus Flask (up to maxEstus) & grant Soul + Purse reward on wave clear
+          const waveHeal = Math.max(30, Math.round(player.maxHp * 0.32));
+          player.hp = Math.min(player.maxHp, player.hp + waveHeal);
+          const gainedEstus = player.estusCharges < player.maxEstus ? 1 : 0;
+          if (gainedEstus > 0) {
+            player.estusCharges = Math.min(player.maxEstus, player.estusCharges + gainedEstus);
+          }
           const waveGrant = grantSoulAndCurrency({
             meterBase: 20,
-            purseBonus: 28 + gameState.wave * 8,
+            purseBonus: 32 + gameState.wave * 10,
           });
           const expanded = arena.setWaveExpansion(gameState.wave);
           if (expanded) {
@@ -2590,7 +3304,7 @@ function initHusarSouls() {
               : `WAVE ${gameState.wave} — ${realmLabel} · THE ASH LEGION`;
           hud.showBanner(msg);
           hud.logCombatEvent(
-            `Wave ${gameState.wave} Started (+35 HP, +${waveGrant.meterGain} Soul, +${waveGrant.purseGain} ◈)`,
+            `Wave ${gameState.wave} Started (+${waveHeal} HP${gainedEstus ? ', +1 Estus' : ''}, +${waveGrant.meterGain} Soul, +${waveGrant.purseGain} ◈)`,
             'system'
           );
         }
@@ -2639,7 +3353,11 @@ function initHusarSouls() {
       isSpecial: player.isSpecial,
       specialProgress: player.isSpecial ? player.specialTimer / player.specialDuration : 0,
       isResting: player.isResting,
+      isDrinkingEstus: player.isDrinkingEstus,
+      drinkProgress: player.isDrinkingEstus ? player.drinkTimer / player.drinkDuration : 0,
       hurtTimer: player.hurtTimer,
+      speedBuffActive: player.speedBuffTimer > 0,
+      defenseBuffActive: player.defenseBuffTimer > 0,
       elapsed,
     });
 
@@ -2711,12 +3429,27 @@ function initHusarSouls() {
     }
 
     // Update HUD Elements
+    const activeSkill = ACTIVE_SKILLS[player.activeSkillId] || ACTIVE_SKILLS.offensive;
+    const hudSpeedPct = Math.round(
+      ((getScaledSpeedStats(derivedStats.magicPowerMult).moveMult || 1.35) - 1) * 100
+    );
+    const hudDefensePct = Math.round(
+      (getScaledDefenseStats(derivedStats.magicPowerMult).mitigation || 0.42) * 100
+    );
     hud.updateVitals({
       hp: player.hp,
       maxHp: player.maxHp,
       soul: player.soul,
       maxSoul: player.maxSoul,
-      soulCost: SOUL_SPECIAL_COST,
+      soulCost: activeSkill.cost,
+      activeSkillId: activeSkill.id,
+      activeSkillShort: activeSkill.short,
+      activeSkillCosts: ACTIVE_SKILL_COSTS,
+      speedBuffTimer: player.speedBuffTimer,
+      speedBuffPct: hudSpeedPct,
+      defenseBuffTimer: player.defenseBuffTimer,
+      defenseBuffPct: hudDefensePct,
+      practiceMode: gameState.practiceMode,
       stamina: player.stamina,
       maxStamina: player.maxStamina,
       rollMinStamina: ROLL_MIN_STAMINA,
@@ -2724,6 +3457,13 @@ function initHusarSouls() {
       kills: gameState.kills,
       soulsBalance: derivedStats.soulsBalance,
       soulShatterTimer: player.soulShatterTimer,
+      estusCharges: player.estusCharges,
+      maxEstus: player.maxEstus,
+      isDrinkingEstus: player.isDrinkingEstus,
+    });
+    hud.updatePracticeHud({
+      active: gameState.practiceMode,
+      ...practiceState,
     });
 
     const activeStrike = player.comboStep > 0 ? COMBO_STRIKES[player.comboStep - 1] : null;
@@ -2760,6 +3500,7 @@ function initHusarSouls() {
       safeAreaRadius: arena.safeAreaRadius,
       sanctuaryPos: arena.sanctuaryPos,
       sanctuaryRadius: arena.sanctuaryRadius,
+      npcs: arena.npcs,
       soulEcho: soulEchoState,
       mapId: arena.getWorldMap(),
       elapsed,

@@ -252,27 +252,71 @@ function buildProceduralTextureSet(target, preserveTint, seedBase = 17) {
   };
 }
 
-export function ensureMeshHasUVs(geometry) {
-  if (!geometry?.attributes?.position) return false;
-  if (geometry.attributes.uv && geometry.attributes.uv.count === geometry.attributes.position.count) {
-    return false;
+/**
+ * Audits a BufferGeometry's UV channel for missing, mismatched, non-finite, or collapsed coordinates.
+ */
+export function inspectMeshUVs(geometry) {
+  const pos = geometry?.attributes?.position;
+  if (!pos || pos.count === 0) {
+    return { valid: false, reason: 'no-geometry', count: 0 };
+  }
+  const uv = geometry.attributes.uv;
+  if (!uv) {
+    return { valid: false, reason: 'missing', count: 0 };
+  }
+  if (uv.count !== pos.count) {
+    return { valid: false, reason: 'count-mismatch', count: uv.count };
   }
 
+  let nonFinite = 0;
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+
+  const sampleStep = Math.max(1, Math.floor(uv.count / 2048));
+  for (let i = 0; i < uv.count; i += sampleStep) {
+    const u = uv.getX(i);
+    const v = uv.getY(i);
+    if (!Number.isFinite(u) || !Number.isFinite(v)) {
+      nonFinite += 1;
+    } else {
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+  }
+
+  if (nonFinite > 0) {
+    return { valid: false, reason: 'non-finite', count: uv.count };
+  }
+  const spanU = maxU - minU;
+  const spanV = maxV - minV;
+  if (uv.count >= 3 && spanU < 1e-4 && spanV < 1e-4) {
+    return { valid: false, reason: 'collapsed', count: uv.count };
+  }
+
+  return { valid: true, reason: 'ok', count: uv.count, spanU, spanV };
+}
+
+function writeTriplanarVertexUVs(geometry) {
   const pos = geometry.attributes.position;
+  if (!geometry.attributes.normal || geometry.attributes.normal.count !== pos.count) {
+    geometry.computeVertexNormals();
+  }
   const norm = geometry.attributes.normal;
   geometry.computeBoundingBox();
   const bb = geometry.boundingBox;
   const size = bb ? bb.getSize(new THREE.Vector3()) : new THREE.Vector3(1, 1, 1);
   const min = bb ? bb.min : new THREE.Vector3(0, 0, 0);
-  const sx = Math.max(0.001, size.x);
-  const sy = Math.max(0.001, size.y);
-  const sz = Math.max(0.001, size.z);
+  const maxSpan = Math.max(0.001, size.x, size.y, size.z);
 
   const uvArray = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
-    const x = (pos.getX(i) - min.x) / sx;
-    const y = (pos.getY(i) - min.y) / sy;
-    const z = (pos.getZ(i) - min.z) / sz;
+    const x = (pos.getX(i) - min.x) / maxSpan;
+    const y = (pos.getY(i) - min.y) / maxSpan;
+    const z = (pos.getZ(i) - min.z) / maxSpan;
 
     const nx = norm ? Math.abs(norm.getX(i)) : 0;
     const ny = norm ? Math.abs(norm.getY(i)) : 0;
@@ -291,7 +335,194 @@ export function ensureMeshHasUVs(geometry) {
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvArray, 2));
   geometry.attributes.uv.needsUpdate = true;
-  return true;
+}
+
+/**
+ * Performs Smart 6-Face Box-Atlas UV unwrapping on a Three.js Mesh (or BufferGeometry).
+ * Converts indexed geometry to seam-free non-indexed triangles when safe so adjacent
+ * orthogonal faces never stretch across UV chart seams.
+ */
+export function autoUnwrapMeshUVs(meshOrGeometry, { force = false, padding = 0.03 } = {}) {
+  const isMesh = Boolean(meshOrGeometry?.isMesh);
+  let geo = isMesh ? meshOrGeometry.geometry : meshOrGeometry;
+  if (!geo?.attributes?.position || geo.attributes.position.count === 0) {
+    return { unwrapped: false, reason: 'no-geometry', expandedFromIndexed: false };
+  }
+
+  const audit = inspectMeshUVs(geo);
+  if (!force && audit.valid) {
+    return { unwrapped: false, reason: 'already-valid', expandedFromIndexed: false };
+  }
+
+  let expandedFromIndexed = false;
+  const hasMorphs = Boolean(geo.morphAttributes && Object.keys(geo.morphAttributes).length > 0);
+  const indexedVerts = geo.index ? geo.index.count : geo.attributes.position.count;
+
+  if (isMesh && geo.index && !hasMorphs && indexedVerts <= 150000) {
+    geo = geo.toNonIndexed();
+    meshOrGeometry.geometry = geo;
+    expandedFromIndexed = true;
+  }
+
+  const pos = geo.attributes.position;
+  if (!geo.attributes.normal || geo.attributes.normal.count !== pos.count) {
+    geo.computeVertexNormals();
+  }
+
+  if (geo.index || pos.count % 3 !== 0) {
+    writeTriplanarVertexUVs(geo);
+    return {
+      unwrapped: true,
+      reason: audit.valid ? 're-unwrapped' : audit.reason,
+      expandedFromIndexed,
+    };
+  }
+
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const size = bb ? bb.getSize(new THREE.Vector3()) : new THREE.Vector3(1, 1, 1);
+  const min = bb ? bb.min : new THREE.Vector3(0, 0, 0);
+  const maxSpan = Math.max(0.001, size.x, size.y, size.z);
+  const pad = Math.max(0.01, Math.min(0.12, padding));
+  const innerSpan = 1 - 2 * pad;
+
+  const uvArray = new Float32Array(pos.count * 2);
+  const norm = geo.attributes.normal;
+
+  for (let i = 0; i < pos.count; i += 3) {
+    const ax = pos.getX(i);
+    const ay = pos.getY(i);
+    const az = pos.getZ(i);
+    const bx = pos.getX(i + 1);
+    const by = pos.getY(i + 1);
+    const bz = pos.getZ(i + 1);
+    const cx = pos.getX(i + 2);
+    const cy = pos.getY(i + 2);
+    const cz = pos.getZ(i + 2);
+
+    const e1x = bx - ax;
+    const e1y = by - ay;
+    const e1z = bz - az;
+    const e2x = cx - ax;
+    const e2y = cy - ay;
+    const e2z = cz - az;
+
+    let fnx = e1y * e2z - e1z * e2y;
+    let fny = e1z * e2x - e1x * e2z;
+    let fnz = e1x * e2y - e1y * e2x;
+
+    if (Math.hypot(fnx, fny, fnz) < 1e-8 && norm) {
+      fnx = norm.getX(i) + norm.getX(i + 1) + norm.getX(i + 2);
+      fny = norm.getY(i) + norm.getY(i + 1) + norm.getY(i + 2);
+      fnz = norm.getZ(i) + norm.getZ(i + 1) + norm.getZ(i + 2);
+    }
+
+    const absX = Math.abs(fnx);
+    const absY = Math.abs(fny);
+    const absZ = Math.abs(fnz);
+
+    let col = 2;
+    let row = 0;
+    let axis = 'z';
+    let flipU = false;
+    let flipV = false;
+
+    if (absY >= absX && absY >= absZ) {
+      axis = 'y';
+      col = 1;
+      row = fny >= 0 ? 0 : 1;
+      flipV = fny < 0;
+    } else if (absX >= absZ) {
+      axis = 'x';
+      col = 0;
+      row = fnx >= 0 ? 0 : 1;
+      flipU = fnx < 0;
+    } else {
+      axis = 'z';
+      col = 2;
+      row = fnz >= 0 ? 0 : 1;
+      flipU = fnz < 0;
+    }
+
+    for (let k = 0; k < 3; k++) {
+      const vi = i + k;
+      const nx = (pos.getX(vi) - min.x) / maxSpan;
+      const ny = (pos.getY(vi) - min.y) / maxSpan;
+      const nz = (pos.getZ(vi) - min.z) / maxSpan;
+
+      let lu;
+      let lv;
+      if (axis === 'y') {
+        lu = nx;
+        lv = nz;
+      } else if (axis === 'x') {
+        lu = nz;
+        lv = ny;
+      } else {
+        lu = nx;
+        lv = ny;
+      }
+      if (flipU) lu = 1 - lu;
+      if (flipV) lv = 1 - lv;
+
+      lu = Math.max(0, Math.min(1, lu));
+      lv = Math.max(0, Math.min(1, lv));
+
+      uvArray[vi * 2] = (col + pad + lu * innerSpan) / 3;
+      uvArray[vi * 2 + 1] = (row + pad + lv * innerSpan) / 2;
+    }
+  }
+
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvArray, 2));
+  geo.attributes.uv.needsUpdate = true;
+
+  return {
+    unwrapped: true,
+    reason: audit.valid ? 're-unwrapped' : audit.reason,
+    expandedFromIndexed,
+  };
+}
+
+/**
+ * Runs Auto-UV Unwrap across a single scoped mesh or every mesh in a model root.
+ */
+export function autoUnwrapModelUVs(root, { scopeMesh = null, force = true } = {}) {
+  const result = {
+    totalMeshes: 0,
+    unwrappedCount: 0,
+    repairedCount: 0,
+    expandedIndexedCount: 0,
+  };
+  if (!root && !scopeMesh) return result;
+
+  const processMesh = (obj) => {
+    if (!obj?.isMesh) return;
+    result.totalMeshes += 1;
+    const before = inspectMeshUVs(obj.geometry);
+    const res = autoUnwrapMeshUVs(obj, { force });
+    if (res.unwrapped) {
+      result.unwrappedCount += 1;
+      if (!before.valid) result.repairedCount += 1;
+      if (res.expandedFromIndexed) result.expandedIndexedCount += 1;
+    }
+  };
+
+  if (scopeMesh?.isMesh) {
+    processMesh(scopeMesh);
+  } else if (root) {
+    root.traverse(processMesh);
+  }
+
+  return result;
+}
+
+export function ensureMeshHasUVs(geometry) {
+  if (!geometry?.attributes?.position) return false;
+  if (inspectMeshUVs(geometry).valid) {
+    return false;
+  }
+  const res = autoUnwrapMeshUVs(geometry, { force: true });
+  return Boolean(res.unwrapped);
 }
 
 function isBlankFallbackTexture(tex) {
@@ -362,8 +593,7 @@ export function inspectModelTextureMaps(root, { scopeMesh = null, glbAuditRoot =
     if (!obj?.isMesh) return;
     meshCount += 1;
     const pos = obj.geometry?.attributes?.position;
-    const uv = obj.geometry?.attributes?.uv;
-    if (pos && (!uv || uv.count !== pos.count)) {
+    if (pos && !inspectMeshUVs(obj.geometry).valid) {
       missingUvCount += 1;
     }
     if (!obj.material) return;
@@ -559,4 +789,293 @@ export function autoGenerateModelTextures(
 
 export function getSafeBlankTextureDataUrl() {
   return SAFE_NEUTRAL_PNG_DATA_URL;
+}
+
+function readTextureToCanvas(tex, maxDim = 512) {
+  const img = tex?.image;
+  if (!img) return null;
+  const rawW = img.naturalWidth || img.width || 0;
+  const rawH = img.naturalHeight || img.height || 0;
+  if (rawW <= 2 || rawH <= 2) return null;
+
+  const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+  const w = Math.max(4, Math.round(rawW * scale));
+  const h = Math.max(4, Math.round(rawH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  if (tex.isDataTexture && img.data) {
+    const tmp = document.createElement('canvas');
+    tmp.width = rawW;
+    tmp.height = rawH;
+    const tctx = tmp.getContext('2d');
+    if (!tctx) return null;
+    const clamped = new Uint8ClampedArray(rawW * rawH * 4);
+    if (img.data.length === clamped.length) {
+      clamped.set(img.data);
+    } else {
+      for (let i = 0, j = 0; i < rawW * rawH && j < img.data.length; i++) {
+        clamped[i * 4] = img.data[j++] || 0;
+        clamped[i * 4 + 1] = img.data[j++] ?? clamped[i * 4];
+        clamped[i * 4 + 2] = img.data[j++] ?? clamped[i * 4];
+        clamped[i * 4 + 3] = 255;
+      }
+    }
+    tctx.putImageData(new ImageData(clamped, rawW, rawH), 0, 0);
+    ctx.drawImage(tmp, 0, 0, w, h);
+  } else {
+    try {
+      ctx.drawImage(img, 0, 0, w, h);
+    } catch {
+      return null;
+    }
+  }
+
+  return { canvas, ctx, w, h };
+}
+
+/**
+ * Applies an edge-preserving, tileable 5x5 bilateral spatial filter to a PBR texture
+ * (vector renormalization for tangent-space normals, scalar range filtering for roughness).
+ */
+export function denoisePbrTexture(tex, channel = 'roughness') {
+  const surface = readTextureToCanvas(tex, 512);
+  if (!surface) return null;
+  const { canvas, ctx, w, h } = surface;
+
+  let imgData;
+  try {
+    imgData = ctx.getImageData(0, 0, w, h);
+  } catch {
+    return null;
+  }
+
+  const src = imgData.data;
+  const dst = new Uint8ClampedArray(src.length);
+  const radius = Math.max(w, h) > 384 ? 1 : 2;
+  const sigmaSpatial = radius === 2 ? 1.65 : 1.15;
+  const twoSigmaS2 = 2 * sigmaSpatial * sigmaSpatial;
+
+  const kernelSize = radius * 2 + 1;
+  const spatialWeights = new Float32Array(kernelSize * kernelSize);
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      spatialWeights[(dy + radius) * kernelSize + (dx + radius)] = Math.exp(
+        -(dx * dx + dy * dy) / twoSigmaS2
+      );
+    }
+  }
+
+  const tileWrap = tex.wrapS === THREE.RepeatWrapping;
+
+  if (channel === 'normal') {
+    const count = w * h;
+    const nxBuf = new Float32Array(count);
+    const nyBuf = new Float32Array(count);
+    const nzBuf = new Float32Array(count);
+
+    for (let i = 0; i < count; i++) {
+      const p4 = i * 4;
+      const vx = (src[p4] / 255) * 2 - 1;
+      const vy = (src[p4 + 1] / 255) * 2 - 1;
+      const vz = Math.max(0.05, (src[p4 + 2] / 255) * 2 - 1);
+      const inv = 1 / Math.hypot(vx, vy, vz);
+      nxBuf[i] = vx * inv;
+      nyBuf[i] = vy * inv;
+      nzBuf[i] = vz * inv;
+    }
+
+    const twoSigmaVec2 = 2 * 0.38 * 0.38;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const cIdx = y * w + x;
+        const cx = nxBuf[cIdx];
+        const cy = nyBuf[cIdx];
+        const cz = nzBuf[cIdx];
+
+        let ax = 0;
+        let ay = 0;
+        let az = 0;
+        for (let dy = -radius; dy <= radius; dy++) {
+          const sy = tileWrap ? (y + dy + h) % h : Math.max(0, Math.min(h - 1, y + dy));
+          const rowOff = sy * w;
+          const kRow = (dy + radius) * kernelSize;
+          for (let dx = -radius; dx <= radius; dx++) {
+            const sx = tileWrap ? (x + dx + w) % w : Math.max(0, Math.min(w - 1, x + dx));
+            const sIdx = rowOff + sx;
+            const nx = nxBuf[sIdx];
+            const ny = nyBuf[sIdx];
+            const nz = nzBuf[sIdx];
+            const d2 = (nx - cx) * (nx - cx) + (ny - cy) * (ny - cy) + (nz - cz) * (nz - cz);
+            const wt = spatialWeights[kRow + dx + radius] * Math.exp(-d2 / twoSigmaVec2);
+            ax += nx * wt;
+            ay += ny * wt;
+            az += nz * wt;
+          }
+        }
+
+        const safeZ = Math.max(0.05, az);
+        const inv = 1 / Math.hypot(ax, ay, safeZ);
+        const p4 = cIdx * 4;
+        dst[p4] = Math.round((ax * inv * 0.5 + 0.5) * 255);
+        dst[p4 + 1] = Math.round((ay * inv * 0.5 + 0.5) * 255);
+        dst[p4 + 2] = Math.round((safeZ * inv * 0.5 + 0.5) * 255);
+        dst[p4 + 3] = src[p4 + 3];
+      }
+    }
+  } else {
+    // Scalar bilateral spatial filter (roughness / grayscale PBR channel)
+    const twoSigmaR2 = 2 * 34 * 34;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const c4 = (y * w + x) * 4;
+        const cr = src[c4];
+        const cg = src[c4 + 1];
+        const cb = src[c4 + 2];
+
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        let wr = 0;
+        let wg = 0;
+        let wb = 0;
+
+        for (let dy = -radius; dy <= radius; dy++) {
+          const sy = tileWrap ? (y + dy + h) % h : Math.max(0, Math.min(h - 1, y + dy));
+          const rowOff = sy * w;
+          const kRow = (dy + radius) * kernelSize;
+          for (let dx = -radius; dx <= radius; dx++) {
+            const sx = tileWrap ? (x + dx + w) % w : Math.max(0, Math.min(w - 1, x + dx));
+            const s4 = (rowOff + sx) * 4;
+            const sw = spatialWeights[kRow + dx + radius];
+
+            const rVal = src[s4];
+            const gVal = src[s4 + 1];
+            const bVal = src[s4 + 2];
+
+            const wR = sw * Math.exp(-((rVal - cr) * (rVal - cr)) / twoSigmaR2);
+            const wG = sw * Math.exp(-((gVal - cg) * (gVal - cg)) / twoSigmaR2);
+            const wB = sw * Math.exp(-((bVal - cb) * (bVal - cb)) / twoSigmaR2);
+
+            sr += rVal * wR;
+            wr += wR;
+            sg += gVal * wG;
+            wg += wG;
+            sb += bVal * wB;
+            wb += wB;
+          }
+        }
+
+        dst[c4] = Math.round(sr / Math.max(1e-6, wr));
+        dst[c4 + 1] = Math.round(sg / Math.max(1e-6, wg));
+        dst[c4 + 2] = Math.round(sb / Math.max(1e-6, wb));
+        dst[c4 + 3] = src[c4 + 3];
+      }
+    }
+  }
+
+  ctx.putImageData(new ImageData(dst, w, h), 0, 0);
+
+  const outTex = new THREE.CanvasTexture(canvas);
+  outTex.colorSpace = THREE.NoColorSpace;
+  outTex.wrapS = tex.wrapS;
+  outTex.wrapT = tex.wrapT;
+  outTex.repeat.copy(tex.repeat);
+  outTex.offset.copy(tex.offset);
+  outTex.center.copy(tex.center);
+  outTex.rotation = tex.rotation;
+  outTex.flipY = tex.flipY;
+  outTex.userData = {
+    ...(tex.userData || {}),
+    proceduralChannel: tex.userData?.proceduralChannel || channel,
+    denoised: true,
+    denoisePasses: (tex.userData?.denoisePasses || 0) + 1,
+  };
+  outTex.needsUpdate = true;
+  return outTex;
+}
+
+/**
+ * Applies spatial denoising to generated PBR maps (normal & roughness by default) across a model.
+ */
+export function denoiseModelPbrTextures(
+  root,
+  { scopeMesh = null, channels = ['normal', 'roughness'], proceduralOnly = false } = {}
+) {
+  const result = {
+    updatedMaterials: 0,
+    denoisedMaps: 0,
+    normalCount: 0,
+    roughnessCount: 0,
+    proceduralCount: 0,
+  };
+  if (!root && !scopeMesh) return result;
+
+  const targetChannels = new Set(channels);
+  const channelProps = {
+    normal: 'normalMap',
+    roughness: 'roughnessMap',
+    metalness: 'metalnessMap',
+  };
+
+  const processedMats = new Set();
+  const filteredTexCache = new Map();
+
+  const processMesh = (obj) => {
+    if (!obj?.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (
+        !mat ||
+        processedMats.has(mat) ||
+        mat.isShaderMaterial ||
+        mat.isPointsMaterial ||
+        mat.isLineBasicMaterial
+      ) {
+        continue;
+      }
+      processedMats.add(mat);
+
+      let matUpdated = false;
+      for (const ch of targetChannels) {
+        const prop = channelProps[ch];
+        if (!prop || !(prop in mat)) continue;
+        const tex = mat[prop];
+        if (!tex || isBlankFallbackTexture(tex)) continue;
+        if (proceduralOnly && !tex.userData?.isProceduralGenerated) continue;
+
+        const cacheKey = `${ch}:${tex.uuid}`;
+        let nextTex = filteredTexCache.get(cacheKey);
+        if (nextTex === undefined) {
+          nextTex = denoisePbrTexture(tex, ch);
+          filteredTexCache.set(cacheKey, nextTex);
+        }
+        if (!nextTex) continue;
+
+        mat[prop] = nextTex;
+        matUpdated = true;
+        result.denoisedMaps += 1;
+        if (ch === 'normal') result.normalCount += 1;
+        if (ch === 'roughness') result.roughnessCount += 1;
+        if (nextTex.userData?.isProceduralGenerated) result.proceduralCount += 1;
+      }
+
+      if (matUpdated) {
+        mat.needsUpdate = true;
+        result.updatedMaterials += 1;
+      }
+    }
+  };
+
+  if (scopeMesh?.isMesh) {
+    processMesh(scopeMesh);
+  } else if (root) {
+    root.traverse(processMesh);
+  }
+
+  return result;
 }

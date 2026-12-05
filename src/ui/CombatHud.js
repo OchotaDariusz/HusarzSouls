@@ -7,14 +7,14 @@ const BESTIARY_ENTRIES = {
     rank: 'ASH CITADEL ZEALOT',
     isBoss: false,
     masteryTarget: 25,
-    weakness: 'Backstab Criticals (1.75x), Shield Parries (1.55s Stagger), Heavy Combo Strikes 3-5',
+    weakness: 'Backstab Criticals (1.65x), Shield Parries (1.55s Stagger), Heavy Combo Strikes 3-5',
     lore: 'Once devout wardens of the Ash Spire, their flesh withered into parchment as they drank cinder-ash to outlive the fading flame.',
   },
   'Arch-Hollow Prelate': {
     rank: 'CITADEL BOSS · PHASE II AT 50% HP',
     isBoss: true,
     masteryTarget: 5,
-    weakness: 'Heavy Attacks & Parries break Stun Gauge for Critical Riposte (2.15x), Soul Cleave [E], Rear Backstabs',
+    weakness: 'Heavy Attacks & Parries break Stun Gauge for Critical Riposte (2.05x), Soul Cleave [E], Rear Backstabs',
     lore: 'First Choir-Master of the Hollow Cult. Below half vitality he unseals an abyssal blood-shroud that hastens every strike.',
   },
 };
@@ -48,6 +48,16 @@ export function createCombatHud({
   onCloseSettings,
   onChangeSettings,
   getSettingsState,
+  onSelectSkill,
+  onCycleSkill,
+  onUseEstus,
+  onEnterPractice,
+  onExitPractice,
+  onPracticePreset,
+  onTogglePracticeAi,
+  onTogglePracticeInf,
+  onResetPractice,
+  onRefillPractice,
   loadingScreen,
 }) {
   const hpFillEl = document.getElementById('hud-hp-fill');
@@ -59,14 +69,25 @@ export function createCombatHud({
   const soulFillEl = document.getElementById('hud-soul-fill');
   const soulTrailEl = document.getElementById('hud-soul-trail');
   const soulTextEl = document.getElementById('hud-soul-text');
+  const soulThresholdTickEl = document.getElementById('soul-threshold-tick');
   const soulReadyBadgeEl = document.getElementById('soul-ready-badge');
+  const skillSlotChips = Array.from(document.querySelectorAll('.skill-slot-chip'));
+  const btnCycleSkillEl = document.getElementById('btn-cycle-skill');
   const soulAbsorptionBadgeEl = document.getElementById('soul-absorption-badge');
   const soulAbsorptionValueEl = document.getElementById('soul-absorption-value');
   let soulAbsorptionUiTimer = null;
   const soulShatterBuffEl = document.getElementById('soul-shatter-buff');
   const soulShatterTimerEl = document.getElementById('soul-shatter-timer');
+  const speedBuffPillEl = document.getElementById('speed-buff-pill');
+  const speedBuffLabelEl = speedBuffPillEl?.querySelector('.skill-buff-label');
+  const speedBuffTimerEl = document.getElementById('speed-buff-timer');
+  const defenseBuffPillEl = document.getElementById('defense-buff-pill');
+  const defenseBuffLabelEl = defenseBuffPillEl?.querySelector('.skill-buff-label');
+  const defenseBuffTimerEl = document.getElementById('defense-buff-timer');
   const soulsBalanceEl = document.getElementById('hud-souls-balance');
   const soulsPillEl = document.getElementById('hud-souls-pill');
+  const btnEstusFlaskEl = document.getElementById('btn-estus-flask');
+  const estusChargesEl = document.getElementById('hud-estus-charges');
   const safeAreaBadgeEl = document.getElementById('safe-area-badge');
 
   const staminaContainerEl = document.getElementById('stamina-meter-container');
@@ -180,7 +201,26 @@ export function createCombatHud({
 
   const welcomeOverlayEl = document.getElementById('welcome-dialog-overlay');
   const btnWelcomeStart = document.getElementById('btn-welcome-start');
+  const btnWelcomePractice = document.getElementById('btn-welcome-practice');
+  const btnOpenPractice = document.getElementById('btn-open-practice');
   const btnOpenMenu = document.getElementById('btn-open-menu');
+
+  const practicePanelEl = document.getElementById('practice-hud-panel');
+  const btnPracticeCollapseEl = document.getElementById('btn-practice-collapse');
+  const btnPracticeExitEl = document.getElementById('btn-practice-exit');
+  const practicePresetBtns = Array.from(document.querySelectorAll('[data-practice-preset]'));
+  const btnPracticeAiEl = document.getElementById('btn-practice-ai');
+  const practiceAiStateEl = document.getElementById('practice-ai-state');
+  const btnPracticeInfEl = document.getElementById('btn-practice-inf');
+  const practiceInfStateEl = document.getElementById('practice-inf-state');
+  const btnPracticeResetEl = document.getElementById('btn-practice-reset');
+  const btnPracticeRefillEl = document.getElementById('btn-practice-refill');
+  const practiceLastHitEl = document.getElementById('practice-last-hit');
+  const practiceComboDmgEl = document.getElementById('practice-combo-dmg');
+  const practiceParryCountEl = document.getElementById('practice-parry-count');
+  const practiceChecklistWrapEl = document.getElementById('practice-checklist-wrap');
+  const practiceCheckItems = Array.from(document.querySelectorAll('.practice-check-item[data-drill]'));
+  const practiceComboPips = Array.from(document.querySelectorAll('#practice-combo-pips i'));
 
   const deathOverlayEl = document.getElementById('death-overlay');
   const deathStatsEl = document.getElementById('death-stats');
@@ -237,6 +277,39 @@ export function createCombatHud({
   const MAX_LOG_ENTRIES = 8;
 
   btnWelcomeStart?.addEventListener('click', () => onStart?.());
+  btnWelcomePractice?.addEventListener('click', () => onEnterPractice?.());
+  btnOpenPractice?.addEventListener('click', () => {
+    if (btnOpenPractice.classList.contains('is-active')) {
+      onExitPractice?.();
+    } else {
+      onEnterPractice?.();
+    }
+  });
+  btnPracticeExitEl?.addEventListener('click', () => onExitPractice?.());
+  btnPracticeCollapseEl?.addEventListener('click', () => {
+    const collapsed = practiceChecklistWrapEl?.classList.toggle('is-collapsed');
+    if (btnPracticeCollapseEl) {
+      btnPracticeCollapseEl.textContent = collapsed ? '▸' : '▾';
+    }
+  });
+  for (const btn of practicePresetBtns) {
+    btn.addEventListener('click', () => {
+      onPracticePreset?.(btn.dataset.practicePreset || 'dummy');
+    });
+  }
+  btnPracticeAiEl?.addEventListener('click', () => onTogglePracticeAi?.());
+  btnPracticeInfEl?.addEventListener('click', () => onTogglePracticeInf?.());
+  btnPracticeResetEl?.addEventListener('click', () => onResetPractice?.());
+  btnPracticeRefillEl?.addEventListener('click', () => onRefillPractice?.());
+
+  for (const chip of skillSlotChips) {
+    chip.addEventListener('click', () => {
+      onSelectSkill?.(chip.dataset.skillId || 'offensive');
+    });
+  }
+  btnCycleSkillEl?.addEventListener('click', () => onCycleSkill?.());
+  btnEstusFlaskEl?.addEventListener('click', () => onUseEstus?.());
+
   btnRespawn?.addEventListener('click', () => onRespawn?.());
   btnOpenMenu?.addEventListener('click', () => onOpenMenu?.());
   btnMute?.addEventListener('click', () => onToggleMute?.());
@@ -698,10 +771,11 @@ export function createCombatHud({
       sanctuaryStatsStripEl.innerHTML = '';
       const chips = [
         ['WEAPON', derived.weapon.fullName],
-        ['ATK BONUS', `+${derived.weaponDamageBonus} (${Math.round(derived.weaponDamageMult * 100)}%)`],
-        ['ARMOR', derived.armor.fullName],
+        ['ATK', `+${derived.weaponDamageBonus}`],
+        ['MAGIC POWER', `${derived.magicPowerPct || Math.round((derived.magicPowerMult || 1) * 100)}%`],
         ['VITALITY', `${120 + derived.bonusMaxHp} HP`],
-        ['MITIGATION', `${Math.round(derived.armorReduction * 100)}%`],
+        ['STAMINA', `${100 + derived.bonusMaxStamina}`],
+        ['DEF', `${Math.round(derived.armorReduction * 100)}% MIT`],
         ['SOUL RATE', `${Math.round(derived.soulGainMult * 100)}%`],
       ];
       for (const [k, v] of chips) {
@@ -780,19 +854,26 @@ export function createCombatHud({
 
         const statsRow = document.createElement('div');
         statsRow.className = 'sanctuary-item-stats';
+        const fmtSignedPct = (v) => {
+          const n = Math.round((v || 0) * 100);
+          return n >= 0 ? `+${n}%` : `${n}%`;
+        };
         const statTags =
           item.kind === 'weapon'
             ? [
                 `+${item.totalBonusDamage} ATK`,
+                `+${Math.round((item.magicBonus || 0) * 100)}% MAG`,
                 `+${Math.round(item.critBonus * 100)}% CRIT`,
                 `STAGGER ×${item.staggerMult}`,
                 `SOUL ×${item.soulMult}`,
               ]
             : [
                 `+${item.bonusHp} HP`,
-                `-${Math.round(item.mitigation * 100)}% DMG`,
+                `+${item.bonusStamina} STAM`,
+                `DEF ${Math.round(item.mitigation * 100)}%`,
+                `+${Math.round((item.magicBonus || 0) * 100)}% MAG`,
+                `${fmtSignedPct((item.moveSpeedMult || 1) - 1)} SPD`,
                 `HAZARD -${Math.round(item.hazardResist * 100)}%`,
-                `SOUL ×${item.soulMult}`,
               ];
         if (item.rune) statTags.push(`RUNE: ${item.rune.name}`);
         for (const tag of statTags) {
@@ -861,6 +942,7 @@ export function createCombatHud({
         statsRow.className = 'sanctuary-item-stats';
         [
           `+${tpl.baseDamage} ATK`,
+          `+${Math.round((tpl.magicPower || 0) * 100)}% MAG`,
           `+${Math.round(tpl.critBonus * 100)}% CRIT`,
           `+${tpl.reachBonus.toFixed(2)}M REACH`,
           `SOUL ×${tpl.soulMult}`,
@@ -915,12 +997,15 @@ export function createCombatHud({
         desc.textContent = tpl.desc;
         card.appendChild(desc);
 
+        const spdDelta = Math.round((tpl.moveSpeedMult - 1) * 100);
         const statsRow = document.createElement('div');
         statsRow.className = 'sanctuary-item-stats';
         [
           `+${tpl.bonusHp} HP`,
-          `-${Math.round(tpl.mitigation * 100)}% DMG`,
-          `+${Math.round((tpl.moveSpeedMult - 1) * 100)}% SPD`,
+          `+${tpl.bonusStamina} STAM`,
+          `DEF ${Math.round(tpl.mitigation * 100)}%`,
+          `+${Math.round((tpl.magicPower || 0) * 100)}% MAG`,
+          `${spdDelta >= 0 ? '+' : ''}${spdDelta}% SPD`,
           `HAZARD -${Math.round(tpl.hazardResist * 100)}%`,
         ].forEach((tag) => {
           const s = document.createElement('span');
@@ -995,8 +1080,8 @@ export function createCombatHud({
         desc.className = 'sanctuary-item-desc';
         desc.textContent =
           selectedItem.kind === 'weapon'
-            ? 'Each enchant level grants +4 base ATK and intensifies blade arcane glow.'
-            : 'Each armor enchant grants +14 Max HP, +3 Stamina, and +2% Damage Mitigation.';
+            ? 'Each enchant level grants +3 base ATK, +2% Magic Power, and intensifies blade arcane glow.'
+            : 'Each armor enchant grants +12 Max HP, +4 Stamina, +2% DEF Mitigation, and +1.5% Magic Power.';
         upgCard.appendChild(desc);
 
         const actions = document.createElement('div');
@@ -1250,6 +1335,7 @@ export function createCombatHud({
           stats.className = 'sanctuary-item-stats';
           [
             `+${p.totalBonusDamage} ATK`,
+            `+${Math.round((p.magicBonus || 0) * 100)}% MAG`,
             `ENCHANT +${p.enchantLevel}`,
             `CRIT +${Math.round(p.critBonus * 100)}%`,
             `SOUL ×${p.soulMult}`,
@@ -1462,13 +1548,24 @@ export function createCombatHud({
     soul,
     maxSoul,
     soulCost,
+    activeSkillId = 'offensive',
+    activeSkillShort = 'CLEAVE',
+    activeSkillCosts = { offensive: 35, speedup: 25, defense: 30 },
+    speedBuffTimer = 0,
+    speedBuffPct = 35,
+    defenseBuffTimer = 0,
+    defenseBuffPct = 42,
+    practiceMode = false,
     stamina,
     maxStamina,
-    rollMinStamina = 12,
+    rollMinStamina = 14,
     wave,
     kills,
     soulsBalance = 0,
     soulShatterTimer = 0,
+    estusCharges = 3,
+    maxEstus = 3,
+    isDrinkingEstus = false,
   }) {
     const hpPct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
     if (hpFillEl) hpFillEl.style.width = `${hpPct.toFixed(1)}%`;
@@ -1480,15 +1577,46 @@ export function createCombatHud({
     if (soulTrailEl) soulTrailEl.style.width = `${soulPct.toFixed(1)}%`;
     if (soulTextEl) soulTextEl.textContent = `${Math.floor(soul)} / ${maxSoul}`;
     if (soulTrackEl) soulTrackEl.setAttribute('aria-valuenow', String(Math.floor(soul)));
+    if (soulThresholdTickEl && maxSoul > 0) {
+      const tickPct = Math.max(5, Math.min(95, (soulCost / maxSoul) * 100));
+      soulThresholdTickEl.style.left = `${tickPct.toFixed(1)}%`;
+      soulThresholdTickEl.title = `Active Skill Cost (${soulCost} Soul)`;
+    }
     const ready = soul >= soulCost;
     soulContainerEl?.classList.toggle('is-charged', ready);
-    soulReadyBadgeEl?.classList.toggle('hidden', !ready);
+    if (soulReadyBadgeEl) {
+      soulReadyBadgeEl.classList.toggle('hidden', !ready);
+      soulReadyBadgeEl.classList.toggle('is-speed', activeSkillId === 'speedup');
+      soulReadyBadgeEl.classList.toggle('is-defense', activeSkillId === 'defense');
+      soulReadyBadgeEl.textContent = `${activeSkillShort} [E] READY`;
+    }
+
+    for (const chip of skillSlotChips) {
+      const id = chip.dataset.skillId || 'offensive';
+      const cost = activeSkillCosts[id] ?? soulCost;
+      chip.classList.toggle('is-selected', id === activeSkillId);
+      chip.classList.toggle('is-affordable', soul >= cost);
+    }
 
     const shattered = soulShatterTimer > 0;
     soulContainerEl?.classList.toggle('is-shattered', shattered);
     soulShatterBuffEl?.classList.toggle('hidden', !shattered);
     if (shattered && soulShatterTimerEl) {
       soulShatterTimerEl.textContent = `${soulShatterTimer.toFixed(1)}s`;
+    }
+
+    const speedActive = speedBuffTimer > 0;
+    speedBuffPillEl?.classList.toggle('hidden', !speedActive);
+    if (speedActive) {
+      if (speedBuffLabelEl) speedBuffLabelEl.textContent = `⚡ QUICKSILVER RUSH +${speedBuffPct}% SPD`;
+      if (speedBuffTimerEl) speedBuffTimerEl.textContent = `${speedBuffTimer.toFixed(1)}s`;
+    }
+
+    const defenseActive = defenseBuffTimer > 0;
+    defenseBuffPillEl?.classList.toggle('hidden', !defenseActive);
+    if (defenseActive) {
+      if (defenseBuffLabelEl) defenseBuffLabelEl.textContent = `🛡 AEGIS BASTION -${defenseBuffPct}% DMG`;
+      if (defenseBuffTimerEl) defenseBuffTimerEl.textContent = `${defenseBuffTimer.toFixed(1)}s`;
     }
 
     if (soulsBalanceEl) {
@@ -1512,7 +1640,74 @@ export function createCombatHud({
       }
     }
 
-    if (wavePillEl) wavePillEl.textContent = `WAVE ${wave} · SLAIN ${kills}`;
+    if (wavePillEl) {
+      wavePillEl.textContent = practiceMode
+        ? 'PRACTICE ARENA · TRAINING'
+        : `WAVE ${wave} · SLAIN ${kills}`;
+    }
+
+    if (estusChargesEl) {
+      estusChargesEl.textContent = `${Math.max(0, Math.floor(estusCharges))}/${Math.max(1, Math.floor(maxEstus))}`;
+    }
+    if (btnEstusFlaskEl) {
+      btnEstusFlaskEl.classList.toggle('is-empty', estusCharges <= 0);
+      btnEstusFlaskEl.classList.toggle('is-drinking', Boolean(isDrinkingEstus));
+    }
+  }
+
+  function updatePracticeHud({
+    active = false,
+    preset = 'dummy',
+    aiActive = false,
+    infResources = true,
+    lastHitLabel = '—',
+    comboDmg = 0,
+    parries = 0,
+    comboStepsMask = 0,
+    drills = {},
+  } = {}) {
+    practicePanelEl?.classList.toggle('hidden', !active);
+    if (btnOpenPractice) {
+      btnOpenPractice.classList.toggle('is-active', Boolean(active));
+      btnOpenPractice.textContent = active ? 'EXIT PRACTICE' : 'PRACTICE';
+    }
+    if (!active) return;
+
+    for (const btn of practicePresetBtns) {
+      btn.classList.toggle('is-active', (btn.dataset.practicePreset || 'dummy') === preset);
+    }
+    if (btnPracticeAiEl) {
+      btnPracticeAiEl.classList.toggle('is-on', Boolean(aiActive));
+    }
+    if (practiceAiStateEl) {
+      practiceAiStateEl.textContent = aiActive ? 'ON' : 'OFF';
+    }
+    if (btnPracticeInfEl) {
+      btnPracticeInfEl.classList.toggle('is-on', Boolean(infResources));
+    }
+    if (practiceInfStateEl) {
+      practiceInfStateEl.textContent = infResources ? 'ON' : 'OFF';
+    }
+    if (practiceLastHitEl) {
+      practiceLastHitEl.textContent = lastHitLabel || '—';
+    }
+    if (practiceComboDmgEl) {
+      practiceComboDmgEl.textContent = String(Math.max(0, Math.round(comboDmg)));
+    }
+    if (practiceParryCountEl) {
+      practiceParryCountEl.textContent = String(Math.max(0, Math.floor(parries)));
+    }
+    for (let i = 0; i < practiceComboPips.length; i++) {
+      const lit = (comboStepsMask & (1 << i)) !== 0;
+      practiceComboPips[i].classList.toggle('is-lit', lit);
+    }
+    for (const item of practiceCheckItems) {
+      const key = item.dataset.drill;
+      const done = Boolean(key && drills[key]);
+      item.classList.toggle('is-done', done);
+      const box = item.querySelector('.practice-check-box');
+      if (box) box.textContent = done ? '✓' : '○';
+    }
   }
 
   function updateCombo({ step, name, windowRatio, active }) {
@@ -1823,13 +2018,18 @@ export function createCombatHud({
     }
   }
 
+  const MAX_BLOOD_DROPS = 26;
+
   function triggerBloodSplatter(intensity = 1.0) {
     if (!bloodCtx || !bloodCanvas) return;
     const w = bloodCanvas.width;
     const h = bloodCanvas.height;
     bloodEdgeAlpha = Math.min(1.0, Math.max(bloodEdgeAlpha, 0.72 * intensity));
 
-    const dropCount = Math.round(18 + 12 * intensity);
+    const loadScale = bloodDrops.length > 10 ? 0.5 : 1.0;
+    const rawCount = Math.round((16 + 10 * intensity) * loadScale);
+    const available = Math.max(4, MAX_BLOOD_DROPS - bloodDrops.length);
+    const dropCount = Math.min(rawCount, available);
     const colors = ['#780912', '#9e0e1a', '#59040b', '#ba1824'];
     for (let i = 0; i < dropCount; i++) {
       // Bias droplets toward screen perimeter so center vision stays legible
@@ -1936,9 +2136,25 @@ export function createCombatHud({
     }
   }
 
+  let estusFlashTimer = null;
+  function triggerEstusEmptyFlash() {
+    if (!btnEstusFlaskEl) return;
+    btnEstusFlaskEl.classList.remove('is-empty-flash');
+    void btnEstusFlaskEl.offsetWidth;
+    btnEstusFlaskEl.classList.add('is-empty-flash');
+    if (estusFlashTimer) clearTimeout(estusFlashTimer);
+    estusFlashTimer = setTimeout(() => {
+      btnEstusFlaskEl.classList.remove('is-empty-flash');
+    }, 420);
+  }
+
   let whiteFlashTimer = null;
+  let lastWhiteFlashMs = 0;
   function triggerWhiteFlash(intensity = 0.28) {
     if (!screenFlashEl) return;
+    const nowMs = performance.now();
+    if (nowMs - lastWhiteFlashMs < 140) return;
+    lastWhiteFlashMs = nowMs;
     screenFlashEl.style.transition = 'none';
     screenFlashEl.style.opacity = String(Math.max(0.08, Math.min(0.45, intensity)));
     void screenFlashEl.offsetWidth;
@@ -1954,6 +2170,8 @@ export function createCombatHud({
   const soulFxCanvas = document.getElementById('soul-fx-canvas');
   const soulFxCtx = soulFxCanvas ? soulFxCanvas.getContext('2d') : null;
   const soulParticles = [];
+  const MAX_SOUL_PARTICLES = 36;
+  let lastSoulCollectBurstMs = 0;
   const soulOrbStampCache = new Map();
   let soulArrivalFlareStamp = null;
   let soulFxRunning = false;
@@ -2103,7 +2321,7 @@ export function createCombatHud({
         if (p.trail.length > 6) p.trail.shift();
 
         const alpha = (1 - t) * (1 - t * 0.5);
-        if (p.trail.length >= 2) {
+        if (p.trail.length >= 2 && soulParticles.length <= 20) {
           for (let k = 1; k < p.trail.length; k++) {
             const prev = p.trail[k - 1];
             const curr = p.trail[k];
@@ -2169,8 +2387,8 @@ export function createCombatHud({
 
       const alpha = (t < 0.14 ? t / 0.14 : t > 0.86 ? (1 - t) / 0.14 : 1) * (0.85 + 0.15 * u);
 
-      // Draw luminous tail trail
-      if (p.trail.length >= 2) {
+      // Draw luminous tail trail (skipped under heavy particle bursts to avoid Canvas2D stutter)
+      if (p.trail.length >= 2 && soulParticles.length <= 20) {
         for (let k = 1; k < p.trail.length; k++) {
           const prev = p.trail[k - 1];
           const curr = p.trail[k];
@@ -2228,7 +2446,12 @@ export function createCombatHud({
     }
 
     const palette = ['#ffffff', '#ffe87a', '#ffb838', '#fff4b8'];
-    const count = 24;
+    const baseCount = soulParticles.length > 14 ? 12 : 22;
+    const room = MAX_SOUL_PARTICLES - soulParticles.length;
+    if (room < baseCount) {
+      soulParticles.splice(0, Math.min(soulParticles.length, baseCount - room));
+    }
+    const count = Math.min(baseCount, MAX_SOUL_PARTICLES);
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
       const speed = 420 + Math.random() * 520;
@@ -2263,6 +2486,13 @@ export function createCombatHud({
     { delayOffset = 0, useExactY = false } = {}
   ) {
     if (!soulFxCtx || !soulFxCanvas || !worldPos || !camera) return;
+    const nowMs = performance.now();
+    const isOverlappingBurst = nowMs - lastSoulCollectBurstMs < 95 && soulParticles.length >= 6;
+    if (isOverlappingBurst && soulParticles.length >= MAX_SOUL_PARTICLES - 2) {
+      return;
+    }
+    lastSoulCollectBurstMs = nowMs;
+
     tmpProj.set(worldPos.x, useExactY ? worldPos.y : 1.15 * enemyScale, worldPos.z);
     tmpProj.project(camera);
 
@@ -2282,12 +2512,21 @@ export function createCombatHud({
     const targetX = targetRect ? targetRect.left + targetRect.width * 0.55 : 150;
     const targetY = targetRect ? targetRect.top + targetRect.height * 0.5 : 88;
 
-    const count =
+    let count =
       typeof countOverride === 'number' && countOverride > 0
         ? countOverride
         : isBoss
-          ? 24
-          : 14;
+          ? 20
+          : 12;
+    if (isOverlappingBurst) {
+      count = Math.max(2, Math.round(count * 0.35));
+    } else if (soulParticles.length > 14) {
+      count = Math.max(3, Math.round(count * 0.55));
+    }
+    const available = Math.max(0, MAX_SOUL_PARTICLES - soulParticles.length);
+    count = Math.min(count, available);
+    if (count <= 0) return;
+
     const palette = ['#54e8ff', '#8ef4ff', '#38c8ff', '#9c7dff'];
     for (let i = 0; i < count; i++) {
       const burstAngle = Math.random() * Math.PI * 2;
@@ -2339,7 +2578,9 @@ export function createCombatHud({
 
     pulseSoulMeterConsume();
 
-    const count = 26;
+    const baseCount = soulParticles.length > 14 ? 12 : 22;
+    const available = Math.max(6, MAX_SOUL_PARTICLES - soulParticles.length);
+    const count = Math.min(baseCount, available);
     const palette = ['#7ef2ff', '#ffffff', '#38c8ff', '#a985ff'];
     for (let i = 0; i < count; i++) {
       const frac = i / Math.max(1, count - 1);
@@ -2382,18 +2623,19 @@ export function createCombatHud({
     playerPos,
     playerYaw = 0,
     camYaw = Math.PI,
-    visualRadius = 21.5,
-    baseRadius = 21.5,
-    radiusStep = 7.5,
-    fullMapRadius = 68,
+    visualRadius = 34.0,
+    baseRadius = 34.0,
+    radiusStep = 8.0,
+    fullMapRadius = 92,
     wave = 1,
     obstacles = [],
     hazards = [],
     enemies = [],
     bonfirePos = { x: 0, z: 0 },
-    safeAreaRadius = 4.6,
+    safeAreaRadius = 9.0,
     sanctuaryPos = null,
-    sanctuaryRadius = 4.65,
+    sanctuaryRadius = 8.65,
+    npcs = [],
     mapId = 'citadel',
     soulEcho = null,
     elapsed = 0,
@@ -2454,7 +2696,7 @@ export function createCombatHud({
     minimapCtx.strokeStyle = 'rgba(210, 184, 134, 0.14)';
     minimapCtx.lineWidth = 1;
     minimapCtx.beginPath();
-    minimapCtx.arc(cx, cy, 11.5 * scale, 0, Math.PI * 2);
+    minimapCtx.arc(cx, cy, 15.5 * scale, 0, Math.PI * 2);
     minimapCtx.stroke();
 
     const maxRings = Math.max(1, wave);
@@ -2590,16 +2832,28 @@ export function createCombatHud({
       const sx = cx - sanctuaryPos.x * scale;
       const sy = cy - sanctuaryPos.z * scale;
       const sr = Math.max(5, sanctuaryRadius * scale);
-      minimapCtx.fillStyle = 'rgba(244, 189, 92, 0.16)';
-      minimapCtx.strokeStyle = 'rgba(244, 189, 92, 0.82)';
-      minimapCtx.lineWidth = 1.4;
+      minimapCtx.fillStyle = 'rgba(244, 189, 92, 0.12)';
+      minimapCtx.strokeStyle = 'rgba(244, 189, 92, 0.72)';
+      minimapCtx.lineWidth = 1.25;
       minimapCtx.beginPath();
       minimapCtx.arc(sx, sy, sr, 0, Math.PI * 2);
       minimapCtx.fill();
       minimapCtx.stroke();
+    }
 
-      minimapCtx.fillStyle = '#ffe28a';
-      minimapCtx.fillRect(sx - 2.5, sy - 2.5, 5, 5);
+    if (Array.isArray(npcs) && npcs.length > 0) {
+      for (const npc of npcs) {
+        const nx = cx - npc.x * scale;
+        const ny = cy - npc.z * scale;
+        minimapCtx.fillStyle =
+          npc.id === 'vespera' ? '#70eeff' : npc.id === 'torin' ? '#ff9848' : '#ffd876';
+        minimapCtx.beginPath();
+        minimapCtx.arc(nx, ny, 2.7, 0, Math.PI * 2);
+        minimapCtx.fill();
+        minimapCtx.strokeStyle = 'rgba(12, 10, 8, 0.85)';
+        minimapCtx.lineWidth = 1;
+        minimapCtx.stroke();
+      }
     }
 
     const px = cx - playerPos.x * scale;
@@ -2860,6 +3114,7 @@ export function createCombatHud({
     setLockHint,
     showBanner,
     updateVitals,
+    updatePracticeHud,
     updateDeaths,
     updateCombo,
     updateBossBar,
@@ -2874,6 +3129,8 @@ export function createCombatHud({
     triggerSoulAbsorptionFeedback,
     triggerParryImpactBurst,
     triggerStaminaDepletedFlash,
+    triggerEstusEmptyFlash,
+    getActiveVfxCount: () => soulParticles.length + bloodDrops.length,
     updateBonfirePrompt,
     updateSoulEchoPrompt,
     updateNpcInteractPrompt,

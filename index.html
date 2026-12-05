@@ -82,8 +82,48 @@
                   <div class="souls-bar-track soul-track" role="progressbar" aria-label="Soul Meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
                     <div id="hud-soul-trail" class="souls-bar-trail soul-trail" style="width: 40%"></div>
                     <div id="hud-soul-fill" class="souls-bar-fill soul-fill" style="width: 40%"></div>
-                    <!-- Threshold tick at 35% (cost of Soul Cleave special attack) -->
-                    <div class="soul-threshold-tick" style="left: 35%" title="Special Attack Cost (35)"></div>
+                    <!-- Threshold tick dynamically positioned by equipped skill cost (35 / 25 / 30) -->
+                    <div id="soul-threshold-tick" class="soul-threshold-tick" style="left: 35%" title="Active Skill Soul Cost"></div>
+                  </div>
+                  <div id="active-skill-bar" class="active-skill-bar" role="group" aria-label="Active Soul Skill Slot">
+                    <button
+                      type="button"
+                      class="skill-slot-chip is-selected"
+                      data-skill-id="offensive"
+                      title="Offensive Skill [1]: Soul Cleave (35 Soul) — Sweeping AoE blade wave (scales with Magic Power)"
+                    >
+                      <span class="skill-chip-key">1</span>
+                      <span class="skill-chip-name">CLEAVE</span>
+                      <span class="skill-chip-cost">35</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="skill-slot-chip"
+                      data-skill-id="speedup"
+                      title="Speedup Skill [2]: Quicksilver Rush (25 Soul) — Move, Attack &amp; Stamina haste (scales with Magic Power)"
+                    >
+                      <span class="skill-chip-key">2</span>
+                      <span class="skill-chip-name">SPEED</span>
+                      <span class="skill-chip-cost">25</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="skill-slot-chip"
+                      data-skill-id="defense"
+                      title="Defense Skill [3]: Aegis Bastion (30 Soul) — Ward Mitigation &amp; Poise (scales with Magic Power)"
+                    >
+                      <span class="skill-chip-key">3</span>
+                      <span class="skill-chip-name">DEFENSE</span>
+                      <span class="skill-chip-cost">30</span>
+                    </button>
+                    <button
+                      id="btn-cycle-skill"
+                      type="button"
+                      class="skill-swap-btn"
+                      title="Swap Active Skill [R]"
+                    >
+                      <kbd>R</kbd>
+                    </button>
                   </div>
                   <div
                     id="soul-absorption-badge"
@@ -94,8 +134,16 @@
                     <span id="soul-absorption-value" class="soul-absorption-value">LIGHT COMBO +4–9%</span>
                   </div>
                   <div id="soul-shatter-buff" class="soul-shatter-buff hidden">
-                    <span class="soul-shatter-label">✦ SOUL SHATTER ×1.75</span>
+                    <span class="soul-shatter-label">✦ SOUL SHATTER ×1.65</span>
                     <span id="soul-shatter-timer" class="soul-shatter-timer">10.0s</span>
+                  </div>
+                  <div id="speed-buff-pill" class="skill-buff-pill is-speed hidden">
+                    <span class="skill-buff-label">⚡ QUICKSILVER RUSH +35% SPD</span>
+                    <span id="speed-buff-timer" class="skill-buff-timer">7.0s</span>
+                  </div>
+                  <div id="defense-buff-pill" class="skill-buff-pill is-defense hidden">
+                    <span class="skill-buff-label">🛡 AEGIS BASTION -42% DMG</span>
+                    <span id="defense-buff-timer" class="skill-buff-timer">7.0s</span>
                   </div>
                 </div>
 
@@ -113,15 +161,30 @@
                     <div
                       id="stamina-threshold-tick"
                       class="stamina-threshold-tick"
-                      style="left: 12%"
-                      title="Minimum Stamina for Dodge Roll (12)"
+                      style="left: 14%"
+                      title="Minimum Stamina for Dodge Roll (14)"
                     ></div>
                   </div>
                 </div>
               </div>
 
-              <!-- Wave / Kills, Souls Currency & Brand Chip -->
+              <!-- Estus Flask, Wave / Kills, Souls Currency & Brand Chip -->
               <div class="hud-sub-pills">
+                <button
+                  id="btn-estus-flask"
+                  class="hud-estus-pill"
+                  type="button"
+                  title="Drink Estus Flask [H] — Restores 45% Vitality (Refills at Bonfire)"
+                >
+                  <svg class="estus-flask-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 3h6"></path>
+                    <path d="M10 3v4.2L5.5 14.4A3.8 3.8 0 0 0 8.7 20h6.6a3.8 3.8 0 0 0 3.2-5.6L14 7.2V3"></path>
+                    <path class="estus-liquid" d="M7.3 15.2h9.4l1.1 1.7A2.4 2.4 0 0 1 15.7 19H8.3a2.4 2.4 0 0 1-2.1-2.1l1.1-1.7z"></path>
+                  </svg>
+                  <span class="estus-label">ESTUS</span>
+                  <span id="hud-estus-charges" class="estus-charges">3/3</span>
+                  <kbd>H</kbd>
+                </button>
                 <button id="btn-open-menu" class="hud-brand-pill" type="button" title="Controls &amp; Pause (Esc)">
                   HUSAR SOULS
                 </button>
@@ -151,6 +214,14 @@
               <span class="deaths-skull" aria-hidden="true">☠</span> DEATHS <span id="hud-deaths-count">0</span>
             </button>
             <div id="hud-lock-hint" class="hud-mini-hint">CLICK ARENA TO LOCK MOUSE · [Q] TARGET</div>
+            <button
+              id="btn-open-practice"
+              class="hud-asset-btn hud-practice-btn"
+              type="button"
+              title="Enter Practice Arena to learn combos, parries &amp; Soul Skills"
+            >
+              PRACTICE
+            </button>
             <button
               id="btn-open-sanctuary"
               class="hud-asset-btn hud-sanctuary-btn"
@@ -279,6 +350,96 @@
         </div>
       </div>
 
+      <!-- Practice Arena Floating Trainer & Checklist HUD -->
+      <aside id="practice-hud-panel" class="practice-hud-panel hidden" aria-label="Practice Arena Controls">
+        <div class="practice-panel-head">
+          <div class="practice-title-wrap">
+            <span class="practice-eyebrow">TRAINING GROUNDS</span>
+            <span class="practice-heading">PRACTICE ARENA</span>
+          </div>
+          <div class="practice-head-actions">
+            <button id="btn-practice-collapse" class="practice-mini-btn" type="button" title="Collapse / Expand Checklist">▾</button>
+            <button id="btn-practice-exit" class="practice-exit-btn" type="button" title="Exit Practice Mode and return to Battle">EXIT</button>
+          </div>
+        </div>
+
+        <div class="practice-presets-row" role="group" aria-label="Practice Target">
+          <button type="button" class="practice-preset-btn is-active" data-practice-preset="dummy">DUMMY</button>
+          <button type="button" class="practice-preset-btn" data-practice-preset="cultist">CULTIST</button>
+          <button type="button" class="practice-preset-btn" data-practice-preset="boss">BOSS</button>
+        </div>
+
+        <div class="practice-toggles-row">
+          <button id="btn-practice-ai" type="button" class="practice-toggle-btn">
+            AI ATTACKS: <strong id="practice-ai-state">OFF</strong>
+          </button>
+          <button id="btn-practice-inf" type="button" class="practice-toggle-btn is-on">
+            INF. SOUL/STAM: <strong id="practice-inf-state">ON</strong>
+          </button>
+        </div>
+
+        <div class="practice-actions-row">
+          <button id="btn-practice-reset" type="button" class="practice-action-btn">RESET TARGETS</button>
+          <button id="btn-practice-refill" type="button" class="practice-action-btn">REFILL VITALS</button>
+        </div>
+
+        <div class="practice-telemetry-grid">
+          <div class="practice-stat-box">
+            <span class="practice-stat-lbl">LAST HIT</span>
+            <span id="practice-last-hit" class="practice-stat-val">—</span>
+          </div>
+          <div class="practice-stat-box">
+            <span class="practice-stat-lbl">COMBO DMG</span>
+            <span id="practice-combo-dmg" class="practice-stat-val">0</span>
+          </div>
+          <div class="practice-stat-box">
+            <span class="practice-stat-lbl">PARRIES</span>
+            <span id="practice-parry-count" class="practice-stat-val">0</span>
+          </div>
+        </div>
+
+        <div id="practice-checklist-wrap" class="practice-checklist-wrap">
+          <div class="practice-checklist-title">COMBAT &amp; SKILL MASTERY</div>
+          <div class="practice-checklist">
+            <div class="practice-check-item" data-drill="combo5">
+              <span class="practice-check-box">○</span>
+              <span class="practice-check-name">5-Hit Combo Chain</span>
+              <span id="practice-combo-pips" class="practice-combo-pips">
+                <i>1</i><i>2</i><i>3</i><i>4</i><i>5</i>
+              </span>
+            </div>
+            <div class="practice-check-item" data-drill="roll">
+              <span class="practice-check-box">○</span>
+              <span class="practice-check-name">8-Way Dodge Roll <kbd>SPACE</kbd></span>
+            </div>
+            <div class="practice-check-item" data-drill="block">
+              <span class="practice-check-box">○</span>
+              <span class="practice-check-name">Shield Block <kbd>L-SHIFT</kbd></span>
+            </div>
+            <div class="practice-check-item" data-drill="parry">
+              <span class="practice-check-box">○</span>
+              <span class="practice-check-name">Timed Parry Clang</span>
+            </div>
+            <div class="practice-check-item" data-drill="crit">
+              <span class="practice-check-box">○</span>
+              <span class="practice-check-name">Backstab / Riposte</span>
+            </div>
+            <div class="practice-check-item" data-drill="offensive">
+              <span class="practice-check-box">○</span>
+              <span class="practice-check-name">Soul Cleave <kbd>1</kbd>+<kbd>E</kbd></span>
+            </div>
+            <div class="practice-check-item" data-drill="speedup">
+              <span class="practice-check-box">○</span>
+              <span class="practice-check-name">Speedup Skill <kbd>2</kbd>+<kbd>E</kbd></span>
+            </div>
+            <div class="practice-check-item" data-drill="defense">
+              <span class="practice-check-box">○</span>
+              <span class="practice-check-name">Defense Skill <kbd>3</kbd>+<kbd>E</kbd></span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
       <!-- Bottom Area: Boss Health Bar + Subtle Action Prompt Strip -->
       <footer class="hud-bottom-bar">
         <div id="boss-hp-container" class="boss-hp-container hidden">
@@ -306,7 +467,9 @@
           <span><kbd>SPACE</kbd> 8-Way Roll</span>
           <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Shield Block</span>
           <span><kbd>R-SHIFT</kbd> / <kbd>LMB</kbd> 5-Hit Combo</span>
-          <span><kbd>E</kbd> Soul Cleave</span>
+          <span><kbd>E</kbd> Active Skill</span>
+          <span><kbd>H</kbd> Estus Flask</span>
+          <span><kbd>R</kbd> / <kbd>1-3</kbd> Swap Skill</span>
           <span><kbd>F</kbd> Bonfire / NPC</span>
           <span><kbd>B</kbd> Sanctuary</span>
           <span><kbd>Q</kbd> Lock-On</span>
@@ -345,6 +508,12 @@
                   </div>
                   <span>HOLD SHIELD BLOCK</span>
                 </div>
+                <div class="control-key-row">
+                  <div class="control-kbd-pair">
+                    <kbd class="welcome-key welcome-key-gold">H</kbd>
+                  </div>
+                  <span>ESTUS FLASK (HEAL)</span>
+                </div>
               </div>
             </div>
 
@@ -362,7 +531,14 @@
                   <div class="control-kbd-pair">
                     <kbd class="welcome-key welcome-key-cyan">E</kbd>
                   </div>
-                  <span>SOUL CLEAVE (35 SOUL)</span>
+                  <span>USE ACTIVE SOUL SKILL</span>
+                </div>
+                <div class="control-key-row">
+                  <div class="control-kbd-pair">
+                    <kbd class="welcome-key welcome-key-gold">R</kbd>
+                    <kbd class="welcome-key">1-3</kbd>
+                  </div>
+                  <span>SWAP SKILL (CLEAVE / SPEED / DEF)</span>
                 </div>
                 <div class="control-key-row">
                   <div class="control-kbd-pair">
@@ -409,6 +585,9 @@
             <button id="btn-welcome-start" class="welcome-start-btn" type="button">
               <span id="welcome-start-text" class="welcome-start-text">ENTER THE CITADEL</span>
               <kbd class="welcome-enter-kbd">ENTER ↵</kbd>
+            </button>
+            <button id="btn-welcome-practice" class="welcome-practice-btn" type="button">
+              PRACTICE MODE
             </button>
             <button id="btn-welcome-settings" class="asset-secondary-btn" type="button">
               SETTINGS &amp; MAP
@@ -875,6 +1054,18 @@
                       <span class="me-val-status" data-me-val-status="metalness">⚠ MISSING</span>
                       <button class="me-mini-btn me-val-gen-btn" type="button" data-me-val-gen="metalness">GEN</button>
                     </div>
+                    <div class="me-val-row me-val-uv-row" data-me-val-uv-row>
+                      <span class="me-val-ch">UV MAP</span>
+                      <span id="me-val-uv-status" class="me-val-status">✓ UVs VALID</span>
+                      <button
+                        id="me-btn-auto-uv"
+                        class="me-mini-btn me-val-gen-btn"
+                        type="button"
+                        title="Generate or repair UV texture coordinates via Smart 6-Face Box-Atlas Unwrap"
+                      >
+                        AUTO-UV
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -994,6 +1185,14 @@
                   >
                     AUTO-GENERATE ALL PBR TEXTURES
                   </button>
+                  <button
+                    id="me-btn-denoise-tex"
+                    class="sanctuary-action-btn me-full-btn me-denoise-btn"
+                    type="button"
+                    title="Apply edge-preserving spatial filter to smooth noise artifacts in Normal and Roughness PBR maps"
+                  >
+                    TEXTURE DENOISE (NORMAL &amp; ROUGH)
+                  </button>
                   <div class="me-tex-row">
                     <span class="me-label">COLOR MAP</span>
                     <div class="me-tex-btns">
@@ -1095,6 +1294,14 @@
                 <button id="me-btn-toggle-bounds" class="me-mini-btn" type="button">BOUNDS</button>
                 <button id="me-btn-toggle-turntable" class="me-mini-btn" type="button">TURNTABLE</button>
                 <button id="me-btn-frame" class="me-mini-btn" type="button">FRAME VIEW</button>
+                <button
+                  id="me-btn-auto-uv-unwrap"
+                  class="me-mini-btn me-uv-toolbar-btn"
+                  type="button"
+                  title="Auto-UV Unwrap: generate or repair valid UV coordinates for meshes lacking texture mapping"
+                >
+                  AUTO-UV UNWRAP
+                </button>
                 <span class="me-viewport-hint">Drag to Orbit · Scroll Zoom · Click Part to Select · Drop .GLB/.OBJ/.FBX</span>
               </div>
               <div id="me-viewport-host" class="me-viewport-host"></div>

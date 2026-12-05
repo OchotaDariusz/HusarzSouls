@@ -406,6 +406,28 @@ export function verifySceneGraphIntegrity(sceneRoot, options = {}) {
           mName
         )
       );
+    } else if (uvAttr.count >= 3) {
+      let uvNonFinite = 0;
+      let minU = Infinity;
+      let maxU = -Infinity;
+      let minV = Infinity;
+      let maxV = -Infinity;
+      const uvStep = Math.max(1, Math.floor(uvAttr.count / 2048));
+      for (let i = 0; i < uvAttr.count; i += uvStep) {
+        const u = uvAttr.getX(i);
+        const v = uvAttr.getY(i);
+        if (!Number.isFinite(u) || !Number.isFinite(v)) {
+          uvNonFinite += 1;
+        } else {
+          if (u < minU) minU = u;
+          if (u > maxU) maxU = u;
+          if (v < minV) minV = v;
+          if (v > maxV) maxV = v;
+        }
+      }
+      if (uvNonFinite > 0 || (maxU - minU < 1e-4 && maxV - minV < 1e-4)) {
+        missingUvMeshCount += 1;
+      }
     }
 
     // SkinnedMesh skeleton & weight validation

@@ -25,35 +25,35 @@ export const COMBO_STRIKES = [
   {
     step: 1,
     name: 'DIAGONAL SLASH',
-    damage: 18,
+    damage: 14,
     duration: 0.36,
     hitStart: 0.25,
     hitEnd: 0.65,
     range: 2.65,
     arcDot: 0.15,
     lungeSpeed: 3.4,
-    stagger: 0.25,
+    stagger: 0.24,
     slashRot: { x: 0.25, y: 0.0, z: -0.42 },
     slashColor: 0xffd27a,
   },
   {
     step: 2,
     name: 'BACKHAND CLEAVE',
-    damage: 24,
+    damage: 18,
     duration: 0.38,
     hitStart: 0.25,
     hitEnd: 0.68,
     range: 2.75,
     arcDot: 0.1,
     lungeSpeed: 3.8,
-    stagger: 0.3,
+    stagger: 0.28,
     slashRot: { x: -0.22, y: 0.0, z: 0.36 },
     slashColor: 0xffb84d,
   },
   {
     step: 3,
     name: 'RISING CRESCENT',
-    damage: 32,
+    damage: 24,
     duration: 0.42,
     hitStart: 0.28,
     hitEnd: 0.7,
@@ -67,7 +67,7 @@ export const COMBO_STRIKES = [
   {
     step: 4,
     name: 'WHIRLWIND SPIN',
-    damage: 41,
+    damage: 32,
     duration: 0.48,
     hitStart: 0.22,
     hitEnd: 0.78,
@@ -81,14 +81,14 @@ export const COMBO_STRIKES = [
   {
     step: 5,
     name: 'HUSAR EXECUTION SLAM',
-    damage: 56,
+    damage: 44,
     duration: 0.62,
     hitStart: 0.42,
     hitEnd: 0.78,
     range: 3.45,
     arcDot: -0.35,
     lungeSpeed: 6.0,
-    stagger: 1.0,
+    stagger: 0.95,
     slashRot: { x: 0.0, y: 0.0, z: 1.57 },
     slashColor: 0xff4229,
   },
@@ -574,6 +574,34 @@ varying float vGhostWorldY;`
   soulAuraMesh.position.y = 1.12;
   root.add(soulAuraMesh);
 
+  // Active Skill Buff Auras (Speedup Rush Ring & Defense Bastion Ward)
+  const speedAuraGeo = new THREE.RingGeometry(0.68, 0.88, 32);
+  speedAuraGeo.rotateX(-Math.PI / 2);
+  const speedAuraMat = new THREE.MeshBasicMaterial({
+    color: 0x5ef7b8,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const speedAuraMesh = new THREE.Mesh(speedAuraGeo, speedAuraMat);
+  speedAuraMesh.position.y = 0.14;
+  root.add(speedAuraMesh);
+
+  const defenseWardGeo = new THREE.TorusGeometry(0.86, 0.036, 10, 36);
+  defenseWardGeo.rotateX(Math.PI / 2);
+  const defenseWardMat = new THREE.MeshBasicMaterial({
+    color: 0xffd25a,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const defenseWardMesh = new THREE.Mesh(defenseWardGeo, defenseWardMat);
+  defenseWardMesh.position.y = 1.05;
+  root.add(defenseWardMesh);
+
   let shockwaveTimer = 0;
   let shockwaveDuration = 0.45;
   let soulWaveTimer = 0;
@@ -864,7 +892,11 @@ varying float vGhostWorldY;`
       isSpecial = false,
       specialProgress = 0,
       isResting = false,
+      isDrinkingEstus = false,
+      drinkProgress = 0,
       hurtTimer = 0,
+      speedBuffActive = false,
+      defenseBuffActive = false,
       elapsed = 0,
     } = animState;
 
@@ -924,6 +956,30 @@ varying float vGhostWorldY;`
         : Math.max(0, (1 - (p - 0.35) / 0.65) * 0.45);
     } else {
       soulAuraMat.opacity = 0;
+    }
+
+    // Active Speedup Rush Aura
+    if (speedBuffActive) {
+      const spPulse = 0.5 + 0.5 * Math.sin(elapsed * 11);
+      speedAuraMat.opacity = 0.42 + spPulse * 0.24;
+      const spScale = 0.94 + spPulse * 0.14;
+      speedAuraMesh.scale.set(spScale, 1, spScale);
+      speedAuraMesh.rotation.y += dt * 4.8;
+    } else if (speedAuraMat.opacity > 0) {
+      speedAuraMat.opacity = 0;
+    }
+
+    // Active Defense Bastion Protective Ring
+    if (defenseBuffActive) {
+      const defPulse = 0.5 + 0.5 * Math.sin(elapsed * 6.5);
+      defenseWardMat.opacity = 0.48 + defPulse * 0.26;
+      const defScale = 0.98 + defPulse * 0.08;
+      defenseWardMesh.scale.set(defScale, defScale, defScale);
+      defenseWardMesh.position.y = 1.02 + Math.sin(elapsed * 3.8) * 0.08;
+      defenseWardMesh.rotation.z = Math.sin(elapsed * 2.2) * 0.14;
+      defenseWardMesh.rotation.y -= dt * 2.4;
+    } else if (defenseWardMat.opacity > 0) {
+      defenseWardMat.opacity = 0;
     }
 
     // Locomotion stride
@@ -988,6 +1044,16 @@ varying float vGhostWorldY;`
       lShX = -0.18;
       lFaX = -0.28;
       capePivot.rotation.x = 0.35;
+    } else if (isDrinkingEstus) {
+      const sip = Math.sin(Math.min(1, drinkProgress) * Math.PI);
+      torsoGroup.rotation.x = -0.14 * sip;
+      headGroup.rotation.x = -0.22 * sip;
+      lShX = THREE.MathUtils.lerp(lShX, -1.55, sip);
+      lShY = THREE.MathUtils.lerp(lShY, 0.35, sip);
+      lFaX = THREE.MathUtils.lerp(lFaX, -1.25, sip);
+      shRotY = -0.55;
+      rShX = -0.22;
+      rFaX = -0.45;
     } else if (isRolling) {
       const spinAngle = rollProgress * Math.PI * 2;
       _rollAxisTmp.set(rollLocalFwd, 0, rollLocalRight);
@@ -1262,6 +1328,8 @@ varying float vGhostWorldY;`
       soulAuraMat.opacity = 0.05;
       blockWardMesh.material.opacity = 0.05;
       bladeAuraMat.opacity = 0.05;
+      speedAuraMat.opacity = 0.05;
+      defenseWardMat.opacity = 0.05;
       ghostUniforms.uIFrameActive.value = transparentGhost ? 0.5 : 0.0;
       for (const m of knightMaterials) {
         m.transparent = Boolean(transparentGhost);
@@ -1275,6 +1343,8 @@ varying float vGhostWorldY;`
       soulAuraMat.opacity = 0;
       blockWardMesh.material.opacity = 0;
       bladeAuraMat.opacity = 0;
+      speedAuraMat.opacity = 0;
+      defenseWardMat.opacity = 0;
       ghostUniforms.uIFrameActive.value = 0.0;
       for (const m of knightMaterials) {
         m.transparent = false;

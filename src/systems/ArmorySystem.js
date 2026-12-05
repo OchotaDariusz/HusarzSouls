@@ -18,110 +18,117 @@ export const WEAPON_TEMPLATES = [
     rarity: 'Common',
     cost: 0,
     baseDamage: 0,
+    magicPower: 0.0,
     reachBonus: 0.0,
-    critBonus: 0.0,
+    critBonus: 0.04,
     staggerMult: 1.0,
     soulMult: 1.0,
     bladeScale: 1.0,
     bladeColor: 0xd8e0ec,
     bladeEmissive: 0x1a2230,
-    desc: 'Standard curved cavalry szabla of the Winged Husars.',
+    desc: 'Balanced curved cavalry szabla of the Winged Husars.',
   },
   {
     id: 'cinder_claymore',
     name: 'Cinderbrand Saber',
     tier: 1,
     rarity: 'Uncommon',
-    cost: 75,
-    baseDamage: 8,
-    reachBonus: 0.12,
-    critBonus: 0.08,
+    cost: 90,
+    baseDamage: 5,
+    magicPower: 0.08,
+    reachBonus: 0.1,
+    critBonus: 0.07,
     staggerMult: 1.1,
     soulMult: 1.0,
     bladeScale: 1.07,
     bladeColor: 0xe6c1a3,
     bladeEmissive: 0x6b220c,
-    desc: 'Quenched in citadel ash; bites deep into hollowed bone.',
+    desc: 'Quenched in citadel ash; reliable early-wave blade (+8% Magic Power).',
   },
   {
     id: 'vanguard_halberd',
     name: 'Vanguard Estoc',
     tier: 2,
     rarity: 'Rare',
-    cost: 155,
-    baseDamage: 16,
-    reachBonus: 0.28,
-    critBonus: 0.12,
-    staggerMult: 1.18,
+    cost: 180,
+    baseDamage: 11,
+    magicPower: 0.1,
+    reachBonus: 0.26,
+    critBonus: 0.15,
+    staggerMult: 1.16,
     soulMult: 1.05,
     bladeScale: 1.16,
     bladeColor: 0xc8e4ff,
     bladeEmissive: 0x224a78,
-    desc: 'Long armored-piercing dueling blade with superior reach.',
+    desc: 'Long armor-piercing dueling blade (+15% Crit, +0.26m Reach).',
   },
   {
     id: 'astral_szabla',
     name: 'Astral Moon-Szabla',
     tier: 2,
     rarity: 'Rare',
-    cost: 185,
-    baseDamage: 14,
-    reachBonus: 0.18,
-    critBonus: 0.14,
-    staggerMult: 1.12,
+    cost: 210,
+    baseDamage: 9,
+    magicPower: 0.28,
+    reachBonus: 0.16,
+    critBonus: 0.1,
+    staggerMult: 1.1,
     soulMult: 1.25,
     bladeScale: 1.12,
     bladeColor: 0x9cf0ff,
     bladeEmissive: 0x1e6b8f,
-    desc: 'Resonates with drifting spirits (+25% Soul Collection Rate).',
+    desc: 'Arcane spirit conduit (+28% Magic Power, +25% Soul Rate).',
   },
   {
     id: 'abyssal_executioner',
     name: 'Abyssal Executioner',
     tier: 3,
     rarity: 'Epic',
-    cost: 300,
-    baseDamage: 26,
-    reachBonus: 0.34,
-    critBonus: 0.24,
-    staggerMult: 1.28,
-    soulMult: 1.15,
+    cost: 340,
+    baseDamage: 19,
+    magicPower: 0.12,
+    reachBonus: 0.32,
+    critBonus: 0.18,
+    staggerMult: 1.32,
+    soulMult: 1.12,
     bladeScale: 1.24,
     bladeColor: 0xd9a7bc,
     bladeEmissive: 0x701032,
-    desc: 'Broad ceremonial execution blade forged for shattering bosses.',
+    desc: 'Heavy execution blade built to shatter poise & stagger bosses.',
   },
   {
     id: 'winged_sovereign',
     name: 'Winged Sovereign Blade',
     tier: 4,
     rarity: 'Epic',
-    cost: 460,
-    baseDamage: 38,
-    reachBonus: 0.44,
-    critBonus: 0.3,
-    staggerMult: 1.38,
-    soulMult: 1.3,
+    cost: 520,
+    baseDamage: 26,
+    magicPower: 0.26,
+    reachBonus: 0.4,
+    critBonus: 0.22,
+    staggerMult: 1.36,
+    soulMult: 1.25,
     bladeScale: 1.32,
     bladeColor: 0xffe49e,
     bladeEmissive: 0x8f5614,
-    desc: 'Masterwork golden-steel reliquary of the First Husar Captain.',
+    desc: 'Masterwork golden-steel reliquary balancing martial might & Magic Power.',
   },
   {
     id: 'ascended_seraph',
     name: 'Ascended Seraph Relic',
     tier: 5,
     rarity: 'Mythic',
-    cost: 900,
-    baseDamage: 54,
-    reachBonus: 0.56,
-    critBonus: 0.42,
-    staggerMult: 1.5,
-    soulMult: 1.45,
+    cost: 950,
+    baseDamage: 36,
+    magicPower: 0.38,
+    reachBonus: 0.5,
+    critBonus: 0.28,
+    staggerMult: 1.45,
+    soulMult: 1.38,
     bladeScale: 1.42,
     bladeColor: 0xfff5d6,
     bladeEmissive: 0xd98a1a,
-    desc: 'Mythic forged pinnacle attainable through Tier-4 weapon fusion.',
+    desc: 'Mythic pinnacle forged via Tier-4 fusion (+36 ATK, +38% Magic Power).',
   },
 ];
 
@@ -135,6 +142,7 @@ export const ARMOR_TEMPLATES = [
     bonusHp: 0,
     bonusStamina: 0,
     mitigation: 0.0,
+    magicPower: 0.0,
     staminaRegenMult: 1.0,
     moveSpeedMult: 1.0,
     hazardResist: 0.0,
@@ -142,79 +150,83 @@ export const ARMOR_TEMPLATES = [
     steelColor: 0x525866,
     brassColor: 0xc99a45,
     cloakColor: 0x7b1822,
-    desc: 'Weather-scarred iron breastplate worn into the Ash Citadel.',
+    desc: 'Standard medium iron cuirass worn into the Ash Citadel.',
   },
   {
     id: 'bastion_brigandine',
     name: 'Brigandine of the Bastion',
     tier: 1,
     rarity: 'Uncommon',
-    cost: 80,
-    bonusHp: 30,
-    bonusStamina: 12,
-    mitigation: 0.1,
-    staminaRegenMult: 1.06,
-    moveSpeedMult: 1.02,
-    hazardResist: 0.1,
-    soulMult: 1.0,
+    cost: 95,
+    bonusHp: 25,
+    bonusStamina: 18,
+    mitigation: 0.08,
+    magicPower: 0.06,
+    staminaRegenMult: 1.14,
+    moveSpeedMult: 1.06,
+    hazardResist: 0.08,
+    soulMult: 1.02,
     steelColor: 0x625a52,
     brassColor: 0xd49c48,
     cloakColor: 0x58241c,
-    desc: 'Riveted bronze-and-leather harness reinforcing stamina and ward.',
+    desc: 'Light skirmisher harness boosting dodge speed (+6%) and Stamina regen.',
   },
   {
     id: 'tempered_husar_plate',
     name: 'Tempered Husar Plate',
     tier: 2,
     rarity: 'Rare',
-    cost: 175,
+    cost: 195,
     bonusHp: 65,
-    bonusStamina: 20,
+    bonusStamina: 12,
     mitigation: 0.18,
-    staminaRegenMult: 1.15,
-    moveSpeedMult: 1.05,
-    hazardResist: 0.18,
-    soulMult: 1.05,
+    magicPower: 0.08,
+    staminaRegenMult: 0.94,
+    moveSpeedMult: 0.96,
+    hazardResist: 0.16,
+    soulMult: 1.06,
     steelColor: 0x8693a8,
     brassColor: 0xe8bd66,
     cloakColor: 0x941628,
-    desc: 'Mirror-burnished winged cuirass that deflects heavy cleaves.',
+    desc: 'Heavy winged plate: high Vitality & 18% DEF, slight weight penalty (-4% SPD).',
   },
   {
     id: 'cinder_ward_mantle',
     name: 'Cinder-Ward Mantle',
     tier: 3,
     rarity: 'Epic',
-    cost: 280,
-    bonusHp: 95,
-    bonusStamina: 26,
-    mitigation: 0.25,
-    staminaRegenMult: 1.2,
-    moveSpeedMult: 1.07,
-    hazardResist: 0.42,
-    soulMult: 1.12,
+    cost: 315,
+    bonusHp: 85,
+    bonusStamina: 24,
+    mitigation: 0.22,
+    magicPower: 0.2,
+    staminaRegenMult: 1.08,
+    moveSpeedMult: 1.02,
+    hazardResist: 0.45,
+    soulMult: 1.16,
     steelColor: 0x3b2c32,
     brassColor: 0xff8b42,
     cloakColor: 0xb52b18,
-    desc: 'Ember-tempered carapace granting strong resistance to traps & fire.',
+    desc: 'Battlemage carapace (+20% Magic Power, +45% Trap/Ember Ward).',
   },
   {
     id: 'sovereign_aegis',
     name: 'Sovereign Winged Aegis',
     tier: 4,
     rarity: 'Mythic',
-    cost: 440,
-    bonusHp: 145,
-    bonusStamina: 35,
-    mitigation: 0.34,
-    staminaRegenMult: 1.28,
-    moveSpeedMult: 1.1,
-    hazardResist: 0.48,
-    soulMult: 1.28,
+    cost: 490,
+    bonusHp: 125,
+    bonusStamina: 32,
+    mitigation: 0.3,
+    magicPower: 0.28,
+    staminaRegenMult: 1.12,
+    moveSpeedMult: 1.03,
+    hazardResist: 0.42,
+    soulMult: 1.25,
     steelColor: 0xbec7d6,
     brassColor: 0xffd76b,
     cloakColor: 0x1e4d6b,
-    desc: 'Radiant regalia amplifying vitality, agility, and soul harvest.',
+    desc: 'Mythic sovereign regalia amplifying Vitality, DEF, Magic Power & Soul harvest.',
   },
 ];
 
@@ -222,76 +234,80 @@ export const RUNE_ENCHANTS = [
   {
     id: 'ember_rune',
     name: 'Ember Rune',
-    cost: 70,
+    cost: 75,
     colorHex: 0xff6b2b,
     cssColor: '#ff8a4d',
-    bonusDmg: 7,
-    bonusHp: 22,
+    bonusDmg: 5,
+    bonusHp: 20,
+    magicBonus: 0.06,
     staggerMult: 1.1,
     soulBonus: 0.0,
     lifesteal: 0,
-    desc: '+7 ATK (or +22 HP on armor) & +10% Stagger impact.',
+    desc: '+5 ATK (or +20 HP on armor), +6% Magic Power & +10% Stagger.',
   },
   {
     id: 'astral_rune',
     name: 'Astral Soul Rune',
-    cost: 85,
+    cost: 90,
     colorHex: 0x56e2ff,
     cssColor: '#72eeff',
-    bonusDmg: 4,
-    bonusHp: 15,
+    bonusDmg: 3,
+    bonusHp: 14,
+    magicBonus: 0.2,
     staggerMult: 1.04,
-    soulBonus: 0.22,
+    soulBonus: 0.2,
     lifesteal: 0,
-    desc: '+22% Soul Rate, +4 ATK (or +15 HP on armor).',
+    desc: '+20% Magic Power, +20% Soul Rate & +3 ATK (or +14 HP).',
   },
   {
     id: 'storm_rune',
     name: 'Stormbreaker Rune',
-    cost: 95,
+    cost: 100,
     colorHex: 0xffe066,
     cssColor: '#ffe378',
-    bonusDmg: 5,
-    bonusHp: 18,
-    staggerMult: 1.24,
+    bonusDmg: 4,
+    bonusHp: 16,
+    magicBonus: 0.1,
+    staggerMult: 1.22,
     soulBonus: 0.08,
     lifesteal: 0,
-    desc: '+24% Stagger Gauge break, +5 ATK & +8% Soul Rate.',
+    desc: '+22% Stagger Break, +10% Magic Power, +4 ATK & +8% Soul Rate.',
   },
   {
     id: 'blood_rune',
     name: 'Bloodletter Rune',
-    cost: 110,
+    cost: 115,
     colorHex: 0xff385e,
     cssColor: '#ff6682',
-    bonusDmg: 6,
-    bonusHp: 24,
+    bonusDmg: 4,
+    bonusHp: 22,
+    magicBonus: 0.08,
     staggerMult: 1.06,
     soulBonus: 0.05,
     lifesteal: 2,
-    desc: 'Drains +2 HP per melee strike (+6 ATK / +24 HP on armor).',
+    desc: 'Drains +2 HP per melee hit, +8% Magic Power (+4 ATK / +22 HP).',
   },
 ];
 
 export const WEAPON_PREFIXES = [
-  { id: 'heavy', name: 'Heavy', rarity: 'Common', weight: 22, dmgPct: 0.1, critBonus: 0.02, soulBonus: 0, staggerBonus: 0.12, reachBonus: 0, lifesteal: 0, heavyBonus: 0.08 },
-  { id: 'keen', name: 'Keen', rarity: 'Common', weight: 22, dmgPct: 0.08, critBonus: 0.14, soulBonus: 0, staggerBonus: 0.04, reachBonus: 0.06, lifesteal: 0, heavyBonus: 0 },
-  { id: 'soulbound', name: 'Soul-Reaping', rarity: 'Uncommon', weight: 16, dmgPct: 0.12, critBonus: 0.05, soulBonus: 0.22, staggerBonus: 0.05, reachBonus: 0.05, lifesteal: 0, heavyBonus: 0.08 },
-  { id: 'savage', name: 'Savage', rarity: 'Uncommon', weight: 16, dmgPct: 0.18, critBonus: 0.08, soulBonus: 0, staggerBonus: 0.1, reachBonus: 0.06, lifesteal: 0, heavyBonus: 0.12 },
-  { id: 'executioner', name: "Executioner's", rarity: 'Rare', weight: 10, dmgPct: 0.18, critBonus: 0.16, soulBonus: 0.08, staggerBonus: 0.18, reachBonus: 0.1, lifesteal: 0, heavyBonus: 0.24 },
-  { id: 'vampiric', name: 'Bloodthirsty', rarity: 'Rare', weight: 9, dmgPct: 0.16, critBonus: 0.1, soulBonus: 0.1, staggerBonus: 0.08, reachBonus: 0.06, lifesteal: 3, heavyBonus: 0.1 },
-  { id: 'astral_forged', name: 'Astral-Forged', rarity: 'Epic', weight: 6, dmgPct: 0.24, critBonus: 0.16, soulBonus: 0.28, staggerBonus: 0.15, reachBonus: 0.16, lifesteal: 1, heavyBonus: 0.18 },
-  { id: 'godslayer', name: "Godslayer's", rarity: 'Mythic', weight: 3, dmgPct: 0.34, critBonus: 0.26, soulBonus: 0.22, staggerBonus: 0.26, reachBonus: 0.22, lifesteal: 3, heavyBonus: 0.3 },
+  { id: 'heavy', name: 'Heavy', rarity: 'Common', weight: 22, dmgPct: 0.08, magicBonus: 0, critBonus: 0.02, soulBonus: 0, staggerBonus: 0.12, reachBonus: 0, lifesteal: 0, heavyBonus: 0.08 },
+  { id: 'keen', name: 'Keen', rarity: 'Common', weight: 22, dmgPct: 0.06, magicBonus: 0.04, critBonus: 0.12, soulBonus: 0, staggerBonus: 0.04, reachBonus: 0.05, lifesteal: 0, heavyBonus: 0 },
+  { id: 'soulbound', name: 'Soul-Reaping', rarity: 'Uncommon', weight: 16, dmgPct: 0.09, magicBonus: 0.14, critBonus: 0.04, soulBonus: 0.18, staggerBonus: 0.05, reachBonus: 0.05, lifesteal: 0, heavyBonus: 0.06 },
+  { id: 'savage', name: 'Savage', rarity: 'Uncommon', weight: 16, dmgPct: 0.14, magicBonus: 0.04, critBonus: 0.07, soulBonus: 0, staggerBonus: 0.1, reachBonus: 0.05, lifesteal: 0, heavyBonus: 0.1 },
+  { id: 'executioner', name: "Executioner's", rarity: 'Rare', weight: 10, dmgPct: 0.16, magicBonus: 0.08, critBonus: 0.14, soulBonus: 0.06, staggerBonus: 0.16, reachBonus: 0.08, lifesteal: 0, heavyBonus: 0.2 },
+  { id: 'vampiric', name: 'Bloodthirsty', rarity: 'Rare', weight: 9, dmgPct: 0.13, magicBonus: 0.1, critBonus: 0.08, soulBonus: 0.08, staggerBonus: 0.08, reachBonus: 0.05, lifesteal: 3, heavyBonus: 0.08 },
+  { id: 'astral_forged', name: 'Astral-Forged', rarity: 'Epic', weight: 6, dmgPct: 0.18, magicBonus: 0.22, critBonus: 0.12, soulBonus: 0.24, staggerBonus: 0.14, reachBonus: 0.14, lifesteal: 1, heavyBonus: 0.15 },
+  { id: 'godslayer', name: "Godslayer's", rarity: 'Mythic', weight: 3, dmgPct: 0.26, magicBonus: 0.18, critBonus: 0.2, soulBonus: 0.18, staggerBonus: 0.22, reachBonus: 0.18, lifesteal: 3, heavyBonus: 0.24 },
 ];
 
 export const ARMOR_PREFIXES = [
-  { id: 'sturdy', name: 'Sturdy', rarity: 'Common', weight: 22, hpBonus: 18, mitigationBonus: 0.04, regenBonus: 0.05, speedBonus: 0, soulBonus: 0, hazardBonus: 0.05 },
-  { id: 'swift', name: 'Fleet-Footed', rarity: 'Common', weight: 20, hpBonus: 12, mitigationBonus: 0.02, regenBonus: 0.12, speedBonus: 0.08, soulBonus: 0, hazardBonus: 0 },
-  { id: 'stalwart', name: 'Stalwart', rarity: 'Uncommon', weight: 16, hpBonus: 32, mitigationBonus: 0.07, regenBonus: 0.08, speedBonus: 0.02, soulBonus: 0, hazardBonus: 0.1 },
-  { id: 'anchored', name: 'Soul-Anchored', rarity: 'Uncommon', weight: 15, hpBonus: 24, mitigationBonus: 0.05, regenBonus: 0.1, speedBonus: 0.04, soulBonus: 0.2, hazardBonus: 0.08 },
-  { id: 'emberward', name: 'Cinder-Ward', rarity: 'Rare', weight: 10, hpBonus: 42, mitigationBonus: 0.09, regenBonus: 0.12, speedBonus: 0.04, soulBonus: 0.08, hazardBonus: 0.22 },
-  { id: 'winged_wind', name: 'Seraphic', rarity: 'Epic', weight: 6, hpBonus: 56, mitigationBonus: 0.12, regenBonus: 0.22, speedBonus: 0.1, soulBonus: 0.18, hazardBonus: 0.15 },
-  { id: 'immortal', name: "Immortal's", rarity: 'Mythic', weight: 3, hpBonus: 82, mitigationBonus: 0.16, regenBonus: 0.28, speedBonus: 0.12, soulBonus: 0.28, hazardBonus: 0.25 },
+  { id: 'sturdy', name: 'Sturdy', rarity: 'Common', weight: 22, hpBonus: 16, magicBonus: 0, mitigationBonus: 0.03, regenBonus: 0.04, speedBonus: 0, soulBonus: 0, hazardBonus: 0.05 },
+  { id: 'swift', name: 'Fleet-Footed', rarity: 'Common', weight: 20, hpBonus: 10, magicBonus: 0.04, mitigationBonus: 0.02, regenBonus: 0.12, speedBonus: 0.07, soulBonus: 0, hazardBonus: 0 },
+  { id: 'stalwart', name: 'Stalwart', rarity: 'Uncommon', weight: 16, hpBonus: 28, magicBonus: 0.04, mitigationBonus: 0.06, regenBonus: 0.06, speedBonus: 0.01, soulBonus: 0, hazardBonus: 0.08 },
+  { id: 'anchored', name: 'Soul-Anchored', rarity: 'Uncommon', weight: 15, hpBonus: 20, magicBonus: 0.14, mitigationBonus: 0.04, regenBonus: 0.08, speedBonus: 0.03, soulBonus: 0.18, hazardBonus: 0.08 },
+  { id: 'emberward', name: 'Cinder-Ward', rarity: 'Rare', weight: 10, hpBonus: 36, magicBonus: 0.12, mitigationBonus: 0.07, regenBonus: 0.1, speedBonus: 0.03, soulBonus: 0.08, hazardBonus: 0.2 },
+  { id: 'winged_wind', name: 'Seraphic', rarity: 'Epic', weight: 6, hpBonus: 48, magicBonus: 0.18, mitigationBonus: 0.09, regenBonus: 0.18, speedBonus: 0.08, soulBonus: 0.15, hazardBonus: 0.14 },
+  { id: 'immortal', name: "Immortal's", rarity: 'Mythic', weight: 3, hpBonus: 68, magicBonus: 0.22, mitigationBonus: 0.12, regenBonus: 0.22, speedBonus: 0.1, soulBonus: 0.24, hazardBonus: 0.22 },
 ];
 
 function getWeaponTemplate(id) {
@@ -411,9 +427,19 @@ export function createArmorySystem() {
     const tpl = getWeaponTemplate(weapon.templateId);
     const rune = getRuneById(weapon.runeId);
     const pfx = weapon.prefix;
-    const flatBase = tpl.baseDamage + weapon.enchantLevel * 4 + (weapon.mergeBonusDmg || 0) + (rune?.bonusDmg || 0);
+    const flatAttack =
+      tpl.baseDamage + weapon.enchantLevel * 3 + (weapon.mergeBonusDmg || 0) + (rune?.bonusDmg || 0);
     const dmgPct = pfx ? pfx.dmgPct : 0;
-    const totalBonusDamage = Math.round(flatBase + 24 * dmgPct);
+    const prefixFlat = Math.round((16 + flatAttack * 0.65) * dmgPct);
+    const totalBonusDamage = flatAttack + prefixFlat;
+    const magicBonus = Number(
+      (
+        (tpl.magicPower || 0) +
+        weapon.enchantLevel * 0.02 +
+        (rune?.magicBonus || 0) +
+        (pfx?.magicBonus || 0)
+      ).toFixed(2)
+    );
     const critBonus = Number((tpl.critBonus + (pfx?.critBonus || 0)).toFixed(2));
     const heavyBonus = Number(((pfx?.heavyBonus || 0) + (weapon.mergeRank || 0) * 0.04).toFixed(2));
     const reachBonus = Number((tpl.reachBonus + (pfx?.reachBonus || 0)).toFixed(2));
@@ -439,6 +465,7 @@ export function createArmorySystem() {
       fullName: `${prefixTitle}${tpl.name}${enchantTag}${mergeTag}`,
       displayRarity,
       totalBonusDamage,
+      magicBonus,
       dmgPct,
       critBonus,
       heavyBonus,
@@ -457,11 +484,19 @@ export function createArmorySystem() {
     const tpl = getArmorTemplate(armor.templateId);
     const rune = getRuneById(armor.runeId);
     const pfx = armor.prefix;
-    const bonusHp = tpl.bonusHp + armor.enchantLevel * 14 + (rune?.bonusHp || 0) + (pfx?.hpBonus || 0);
-    const bonusStamina = tpl.bonusStamina + armor.enchantLevel * 3;
+    const bonusHp = tpl.bonusHp + armor.enchantLevel * 12 + (rune?.bonusHp || 0) + (pfx?.hpBonus || 0);
+    const bonusStamina = tpl.bonusStamina + armor.enchantLevel * 4;
     const mitigation = Math.min(
-      0.58,
+      0.44,
       Number((tpl.mitigation + armor.enchantLevel * 0.02 + (pfx?.mitigationBonus || 0)).toFixed(2))
+    );
+    const magicBonus = Number(
+      (
+        (tpl.magicPower || 0) +
+        armor.enchantLevel * 0.015 +
+        (rune?.magicBonus || 0) +
+        (pfx?.magicBonus || 0)
+      ).toFixed(2)
     );
     const staminaRegenMult = Number((tpl.staminaRegenMult + (pfx?.regenBonus || 0)).toFixed(2));
     const moveSpeedMult = Number((tpl.moveSpeedMult + (pfx?.speedBonus || 0)).toFixed(2));
@@ -483,6 +518,7 @@ export function createArmorySystem() {
       bonusHp,
       bonusStamina,
       mitigation,
+      magicBonus,
       staminaRegenMult,
       moveSpeedMult,
       hazardResist,
@@ -512,12 +548,15 @@ export function createArmorySystem() {
   function getDerivedStats() {
     const w = getEquippedWeapon();
     const a = getEquippedArmor();
+    const magicPowerMult = Number((1.0 + (w.magicBonus || 0) + (a.magicBonus || 0)).toFixed(2));
     return {
       weapon: w,
       armor: a,
       soulsBalance: state.soulsBalance,
       weaponDamageBonus: w.totalBonusDamage,
-      weaponDamageMult: 1 + w.dmgPct * 0.65,
+      weaponDamageMult: 1.0,
+      magicPowerMult,
+      magicPowerPct: Math.round(magicPowerMult * 100),
       heavyDamageMult: 1 + w.heavyBonus,
       critBonus: w.critBonus,
       reachBonus: w.reachBonus,
@@ -615,7 +654,7 @@ export function createArmorySystem() {
   }
 
   function getEnchantCost(item) {
-    return 40 + item.enchantLevel * 28;
+    return 45 + item.enchantLevel * 28;
   }
 
   function getEnchantSuccessChance(item) {
@@ -717,8 +756,8 @@ export function createArmorySystem() {
       10,
       Math.max(primaryRaw.enchantLevel, sacrificeRaw.enchantLevel) + (sameTier ? 1 : 1)
     );
-    const nextMergeRank = Math.min(4, (primaryRaw.mergeRank || 0) + (sameTier ? 1 : 0) + (sameTier ? 0 : 1));
-    const mergeBonusDmg = (primaryRaw.mergeBonusDmg || 0) + (sameTier ? 4 : 6);
+    const nextMergeRank = Math.min(4, (primaryRaw.mergeRank || 0) + 1);
+    const mergeBonusDmg = (primaryRaw.mergeBonusDmg || 0) + (sameTier ? 3 : 4);
 
     // Keep whichever prefix has higher rarity
     let bestPrefix = primaryRaw.prefix ? { ...primaryRaw.prefix } : null;
@@ -729,7 +768,7 @@ export function createArmorySystem() {
     }
 
     const bestRune = primaryRaw.runeId || sacrificeRaw.runeId || null;
-    const cost = 75 + Math.max(pTpl.tier, sTpl.tier) * 35;
+    const cost = 85 + Math.max(pTpl.tier, sTpl.tier) * 40;
 
     const previewInstance = createWeaponInstance(resultTemplate.id, {
       uid: primaryRaw.uid,
