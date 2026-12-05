@@ -8,7 +8,14 @@ import {
   matchModelToAttachedObject,
   rotateModelAndBake,
 } from '../assets/AutoRigBuilder.js';
-import { autoGenerateModelTextures } from '../assets/ProceduralTextureGenerator.js';
+import {
+  autoGenerateModelTextures,
+  inspectModelTextureMaps,
+} from '../assets/ProceduralTextureGenerator.js';
+import {
+  formatIntegrityReportLogLines,
+  verifySceneGraphIntegrity,
+} from '../assets/ModelIntegrityChecker.js';
 
 function createEditableWorldTerrainProxy() {
   const group = new THREE.Group();
@@ -131,10 +138,19 @@ export function createModelAssetEditor({
   const btnImportEl = document.getElementById('me-btn-import');
   const btnProxyEl = document.getElementById('me-btn-proxy');
   const btnReloadEl = document.getElementById('me-btn-reload');
+  const btnIntegrityEl = document.getElementById('me-btn-integrity');
+  const integrityBadgeEl = document.getElementById('me-integrity-badge');
+  const integrityPanelEl = document.getElementById('me-integrity-panel');
+  const integrityStatusEl = document.getElementById('me-integrity-status');
+  const integrityMetricsEl = document.getElementById('me-integrity-metrics');
+  const integrityListEl = document.getElementById('me-integrity-list');
+  const btnIntegrityRescanEl = document.getElementById('me-btn-integrity-rescan');
+  const btnIntegrityCloseEl = document.getElementById('me-btn-integrity-close');
   const btnAutoRigHeaderEl = document.getElementById('me-btn-autorig-top');
   const btnAutoRigTabEl = document.getElementById('me-btn-autorig');
   const btnApplyEl = document.getElementById('me-btn-apply');
   const btnExportEl = document.getElementById('me-btn-export');
+  const btnBatchExportEl = document.getElementById('me-btn-batch-export');
 
   const btnToggleSkeletonEl = document.getElementById('me-btn-toggle-skeleton');
   const btnToggleWireEl = document.getElementById('me-btn-toggle-wire');
@@ -187,6 +203,15 @@ export function createModelAssetEditor({
   const btnAutoGenTexEl = document.getElementById('me-btn-autogen-tex');
   const texPickBtns = Array.from(document.querySelectorAll('[data-me-tex-upload]'));
   const texClearBtns = Array.from(document.querySelectorAll('[data-me-tex-clear]'));
+  const texValidatorEl = document.getElementById('me-tex-validator');
+  const valSummaryBadgeEl = document.getElementById('me-val-summary-badge');
+  const valDiagEl = document.getElementById('me-val-diag');
+  const btnScanMapsEl = document.getElementById('me-btn-scan-maps');
+  const btnGenMissingEl = document.getElementById('me-btn-gen-missing');
+  const valRows = Array.from(document.querySelectorAll('[data-me-val-row]'));
+  const valGenBtns = Array.from(document.querySelectorAll('[data-me-val-gen]'));
+  const texThumbCountEl = document.getElementById('me-tex-thumb-count');
+  const texThumbCards = Array.from(document.querySelectorAll('[data-me-thumb-card]'));
 
   // Skeleton & animation controls
   const rigDiagEl = document.getElementById('me-rig-diag');
@@ -216,6 +241,7 @@ export function createModelAssetEditor({
   let selectedBone = null;
   let applyMatToAll = false;
   let pendingTexSlot = 'color';
+  let editorDirty = false;
 
   let showSkeleton = true;
   let showWireframe = false;
@@ -270,7 +296,7 @@ export function createModelAssetEditor({
     const w = Math.max(320, viewportHostEl.clientWidth || 640);
     const h = Math.max(260, viewportHostEl.clientHeight || 480);
 
-    camera = new THREE.PerspectiveCamera(44, w / h, 0.05, 400);
+    camera = new THREE.PerspectiveCamera(44, w / h, 0.05, 900);
     camera.position.set(2.3, 1.85, 3.2);
 
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -287,7 +313,7 @@ export function createModelAssetEditor({
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.minDistance = 0.45;
-    controls.maxDistance = 160;
+    controls.maxDistance = 420;
     controls.target.set(0, 0.95, 0);
 
     // Studio Lighting
@@ -376,8 +402,9 @@ export function createModelAssetEditor({
     viewportHostEl.addEventListener('drop', (e) => {
       e.preventDefault();
       viewportHostEl.classList.remove('is-dragover');
-      if (e.dataTransfer?.files?.length) {
-        handleImportFiles(e.dataTransfer.files);
+      const droppedFiles = Array.from(e.dataTransfer?.files || []);
+      if (droppedFiles.length > 0) {
+        handleImportFiles(droppedFiles);
       }
     });
 
@@ -833,6 +860,236 @@ export function createModelAssetEditor({
 
     if (matDoubleSideEl) matDoubleSideEl.checked = mat.side === THREE.DoubleSide;
     if (matFlatShadeEl) matFlatShadeEl.checked = Boolean(mat.flatShading);
+    renderTextureValidator();
+  }
+
+  function renderTextureValidator() {
+    if (!texValidatorEl) return;
+    const scopeMesh = !applyMatToAll && selectedNode?.isMesh ? selectedNode : null;
+    const scan = inspectModelTextureMaps(activeModelRoot, {
+      scopeMesh,
+      glbAuditRoot: activeModelRoot,
+    });
+
+    const missingChannels = Object.values(scan.channels).filter(
+      (c) => c.status === 'missing' || c.status === 'partial'
+    );
+    const glbStarterCount = Object.values(scan.channels).filter(
+      (c) => c.status === 'procedural' && c.glbMissingOnUpload
+    ).length;
+
+    const allPresent = scan.materialCount > 0 && missingChannels.length === 0;
+    texValidatorEl.classList.toggle('is-valid', allPresent && glbStarterCount === 0);
+
+    if (valSummaryBadgeEl) {
+      valSummaryBadgeEl.classList.remove('is-warn', 'is-ok');
+      if (!activeModelRoot || scan.materialCount === 0) {
+        valSummaryBadgeEl.textContent = 'NO MESH';
+        valSummaryBadgeEl.classList.add('is-warn');
+      } else if (missingChannels.length > 0) {
+        valSummaryBadgeEl.textContent = `⚠ ${missingChannels.length} MISSING`;
+        valSummaryBadgeEl.classList.add('is-warn');
+      } else if (glbStarterCount > 0) {
+        valSummaryBadgeEl.textContent = `⚠ GLB AUTO (${glbStarterCount})`;
+        valSummaryBadgeEl.classList.add('is-warn');
+      } else {
+        valSummaryBadgeEl.textContent = '✓ ALL 4 PBR MAPS';
+        valSummaryBadgeEl.classList.add('is-ok');
+      }
+    }
+
+    if (valDiagEl) {
+      if (!activeModelRoot || scan.materialCount === 0) {
+        valDiagEl.textContent = 'No PBR material detected on active selection.';
+      } else {
+        const scopeLabel = scopeMesh ? `mesh "${scopeMesh.name || 'Part'}"` : `${scan.materialCount} material(s)`;
+        const uvNote = scan.missingUvCount > 0 ? ` · ⚠ ${scan.missingUvCount} mesh missing UVs` : ' · UVs OK';
+        const missingList = missingChannels.map((c) => c.shortLabel).join(', ');
+        if (missingChannels.length > 0) {
+          valDiagEl.textContent = `Scanned ${scopeLabel}: missing ${missingList}${uvNote}.`;
+        } else if (glbStarterCount > 0) {
+          valDiagEl.textContent = `Uploaded GLB lacked ${glbStarterCount} native map(s) (procedural active)${uvNote}.`;
+        } else {
+          valDiagEl.textContent = `Scanned ${scopeLabel}: all 4 PBR maps valid${uvNote}.`;
+        }
+      }
+    }
+
+    if (btnGenMissingEl) {
+      btnGenMissingEl.disabled =
+        !activeModelRoot || (missingChannels.length === 0 && glbStarterCount === 0);
+    }
+
+    for (const row of valRows) {
+      const chKey = row.dataset.meValRow;
+      const ch = scan.channels[chKey];
+      if (!ch) continue;
+      row.classList.remove('is-missing', 'is-partial', 'is-procedural', 'is-native');
+      const statusEl = row.querySelector(`[data-me-val-status="${chKey}"]`);
+      const genBtn = row.querySelector(`[data-me-val-gen="${chKey}"]`);
+
+      if (ch.status === 'missing') {
+        row.classList.add('is-missing');
+        if (statusEl) statusEl.textContent = `⚠ MISSING (0/${ch.totalMaterials})`;
+        if (genBtn) genBtn.textContent = 'GEN';
+      } else if (ch.status === 'partial') {
+        row.classList.add('is-partial');
+        if (statusEl) statusEl.textContent = `⚠ PARTIAL (${ch.presentCount}/${ch.totalMaterials})`;
+        if (genBtn) genBtn.textContent = 'FIX';
+      } else if (ch.status === 'procedural') {
+        row.classList.add('is-procedural');
+        if (statusEl) {
+          statusEl.textContent = ch.glbMissingOnUpload
+            ? `⚠ GLB MISS · AUTO`
+            : `✓ PROC ${ch.sampleRes || '256×256'}`;
+        }
+        if (genBtn) genBtn.textContent = 'REGEN';
+      } else {
+        row.classList.add('is-native');
+        if (statusEl) statusEl.textContent = `✓ NATIVE ${ch.sampleRes || ''}`.trim();
+        if (genBtn) genBtn.textContent = 'REGEN';
+      }
+      if (genBtn) genBtn.disabled = !activeModelRoot || scan.materialCount === 0;
+    }
+
+    renderTextureThumbnails(matsFromValidatorScope(scopeMesh));
+  }
+
+  function matsFromValidatorScope(scopeMesh) {
+    return getAllMaterials(activeModelRoot, scopeMesh).filter(
+      (mat) =>
+        mat &&
+        !mat.isShaderMaterial &&
+        !mat.isPointsMaterial &&
+        !mat.isLineBasicMaterial
+    );
+  }
+
+  function isBlankThumbTexture(tex) {
+    const img = tex?.image;
+    if (!img) return false;
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    return w > 0 && w <= 2 && h > 0 && h <= 2;
+  }
+
+  function drawTextureToCanvas(tex, canvas) {
+    if (!canvas) return '';
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+    const cw = canvas.width;
+    const ch = canvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    if (!tex || isBlankThumbTexture(tex)) return '';
+    const img = tex.image;
+    if (!img) {
+      ctx.fillStyle = 'rgba(114, 238, 255, 0.22)';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.fillStyle = '#bdefff';
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GPU TEX', cw / 2, ch / 2);
+      return 'GPU';
+    }
+
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    const resLabel = w > 0 && h > 0 ? `${w}×${h}` : '';
+
+    try {
+      if (tex.isDataTexture && img.data && w > 0 && h > 0) {
+        const tmp = document.createElement('canvas');
+        tmp.width = w;
+        tmp.height = h;
+        const tctx = tmp.getContext('2d');
+        if (tctx) {
+          const clamped = new Uint8ClampedArray(w * h * 4);
+          if (img.data.length === clamped.length) {
+            clamped.set(img.data);
+          } else {
+            for (let i = 0, j = 0; i < w * h && j < img.data.length; i++) {
+              clamped[i * 4] = img.data[j++] || 0;
+              clamped[i * 4 + 1] = img.data[j++] ?? clamped[i * 4];
+              clamped[i * 4 + 2] = img.data[j++] ?? clamped[i * 4];
+              clamped[i * 4 + 3] = 255;
+            }
+          }
+          tctx.putImageData(new ImageData(clamped, w, h), 0, 0);
+          ctx.drawImage(tmp, 0, 0, cw, ch);
+        }
+      } else if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement && !img.complete) {
+        img.addEventListener('load', () => renderTextureThumbnails(), { once: true });
+      } else {
+        ctx.drawImage(img, 0, 0, cw, ch);
+      }
+    } catch {
+      ctx.fillStyle = 'rgba(214, 166, 92, 0.22)';
+      ctx.fillRect(0, 0, cw, ch);
+    }
+    return resLabel;
+  }
+
+  function renderTextureThumbnails(explicitMats = null) {
+    if (texThumbCards.length === 0) return;
+    const scopeMesh = !applyMatToAll && selectedNode?.isMesh ? selectedNode : null;
+    const mats = explicitMats || matsFromValidatorScope(scopeMesh);
+    const channelProps = {
+      color: 'map',
+      normal: 'normalMap',
+      roughness: 'roughnessMap',
+      metalness: 'metalnessMap',
+    };
+
+    let assignedCount = 0;
+    for (const card of texThumbCards) {
+      const ch = card.dataset.meThumbCard;
+      const prop = channelProps[ch];
+      if (!prop) continue;
+
+      const canvas = card.querySelector(`[data-me-thumb-canvas="${ch}"]`);
+      const srcEl = card.querySelector(`[data-me-thumb-src="${ch}"]`);
+      const resEl = card.querySelector(`[data-me-thumb-res="${ch}"]`);
+
+      let assignedTex = null;
+      let presentMats = 0;
+      for (const m of mats) {
+        const tex = m[prop];
+        if (tex && !isBlankThumbTexture(tex)) {
+          presentMats += 1;
+          if (!assignedTex) assignedTex = tex;
+        }
+      }
+
+      card.classList.remove('is-empty', 'is-native', 'is-procedural');
+
+      if (!assignedTex) {
+        drawTextureToCanvas(null, canvas);
+        card.classList.add('is-empty');
+        if (srcEl) srcEl.textContent = 'EMPTY';
+        if (resEl) resEl.textContent = 'None';
+      } else {
+        assignedCount += 1;
+        const isProc = Boolean(assignedTex.userData?.isProceduralGenerated);
+        const partial = mats.length > 1 && presentMats < mats.length;
+        card.classList.add(isProc ? 'is-procedural' : 'is-native');
+        if (srcEl) {
+          srcEl.textContent = partial
+            ? `${presentMats}/${mats.length}`
+            : isProc
+              ? 'PROC'
+              : 'NATIVE';
+        }
+        const resLabel = drawTextureToCanvas(assignedTex, canvas);
+        if (resEl) resEl.textContent = resLabel || 'Loaded';
+      }
+    }
+
+    if (texThumbCountEl) {
+      texThumbCountEl.textContent = `${assignedCount} / 4 ASSIGNED`;
+      texThumbCountEl.classList.toggle('is-complete', assignedCount === 4);
+    }
   }
 
   function syncBoneInputs() {
@@ -891,6 +1148,21 @@ export function createModelAssetEditor({
     selectedNode = activeModelRoot;
     selectedBone = null;
 
+    const existingReport = activeModelRoot?.userData?.integrityReport;
+    if (existingReport) {
+      setIntegrityReport(existingReport, false);
+    } else if (activeModelRoot) {
+      const scanReport = verifySceneGraphIntegrity(activeModelRoot, {
+        fileName: activeSourceName,
+        target: activeTarget,
+        animations: activeAnimations,
+        phase: 'active-scene',
+      });
+      setIntegrityReport(scanReport, false);
+    } else {
+      setIntegrityReport(null, false);
+    }
+
     setupAnimationMixer();
     updateSkeletonStatusAndDiagnostics();
     rebuildHelpers();
@@ -902,6 +1174,7 @@ export function createModelAssetEditor({
 
   function loadTargetFromGameOrProxy(target) {
     activeTarget = target;
+    editorDirty = false;
     if (targetSelectEl) targetSelectEl.value = target;
 
     const existing = assetManager?.getSlotModelPayload?.(target);
@@ -958,6 +1231,16 @@ export function createModelAssetEditor({
       syncTransformInputs();
       syncMaterialInputs();
 
+      const postRigReport = verifySceneGraphIntegrity(activeModelRoot, {
+        fileName: sourceInputEl?.value || activeSourceName || 'Active_Model',
+        target: activeTarget,
+        animations: activeAnimations,
+        phase: 'post-autorig',
+      });
+      activeModelRoot.userData.integrityReport = postRigReport;
+      setIntegrityReport(postRigReport, false);
+      editorDirty = true;
+
       const msg = `Generated ${result.boneCount}-bone humanoid skeleton & ${activeAnimations.length} animation clips!`;
       showFeedback(msg, 'gold');
       onLog?.(`🦴 Editor: ${msg} (${activeSourceName})`, 'special');
@@ -980,15 +1263,192 @@ export function createModelAssetEditor({
     }
   }
 
+  let lastIntegrityReport = null;
+
+  function renderIntegrityPanel(report) {
+    if (btnIntegrityEl && integrityBadgeEl) {
+      btnIntegrityEl.classList.remove('is-error', 'is-warning');
+      integrityBadgeEl.classList.remove('is-ok', 'is-warn', 'is-err');
+      if (!report) {
+        integrityBadgeEl.textContent = '--';
+        integrityBadgeEl.classList.add('is-warn');
+      } else if (report.status === 'error') {
+        btnIntegrityEl.classList.add('is-error');
+        integrityBadgeEl.textContent = `${report.errorCount} ERR`;
+        integrityBadgeEl.classList.add('is-err');
+      } else if (report.status === 'warning') {
+        btnIntegrityEl.classList.add('is-warning');
+        integrityBadgeEl.textContent = `${report.warningCount} WARN`;
+        integrityBadgeEl.classList.add('is-warn');
+      } else {
+        integrityBadgeEl.textContent = 'OK';
+        integrityBadgeEl.classList.add('is-ok');
+      }
+    }
+
+    if (!integrityPanelEl) return;
+
+    if (integrityStatusEl) {
+      integrityStatusEl.classList.remove('is-ok', 'is-warn', 'is-err');
+      if (!report) {
+        integrityStatusEl.textContent = 'NO SCAN';
+        integrityStatusEl.classList.add('is-warn');
+      } else if (report.status === 'error') {
+        integrityStatusEl.textContent = report.summary;
+        integrityStatusEl.classList.add('is-err');
+      } else if (report.status === 'warning') {
+        integrityStatusEl.textContent = report.summary;
+        integrityStatusEl.classList.add('is-warn');
+      } else {
+        integrityStatusEl.textContent = report.summary;
+        integrityStatusEl.classList.add('is-ok');
+      }
+    }
+
+    if (integrityMetricsEl) {
+      integrityMetricsEl.innerHTML = '';
+      if (report) {
+        const rootText =
+          report.rootBoneNames?.length > 0 ? report.rootBoneNames.join(', ') : 'MISSING';
+        const chips = [
+          `File: ${report.fileName}`,
+          `Phase: ${report.phase || 'pre-process'}`,
+          `Nodes: ${report.nodeCount}`,
+          `Meshes: ${report.meshCount} (${report.skinnedMeshCount} skinned)`,
+          `Verts: ${report.totalVertices.toLocaleString()}`,
+          `Bones: ${report.boneCount}`,
+          `Skeletal Root: ${rootText}`,
+          `Clips: ${report.animationCount}`,
+        ];
+        for (const text of chips) {
+          const span = document.createElement('span');
+          span.className = 'me-integrity-chip';
+          span.textContent = text;
+          integrityMetricsEl.appendChild(span);
+        }
+      }
+    }
+
+    if (integrityListEl) {
+      integrityListEl.innerHTML = '';
+      if (!report) {
+        const row = document.createElement('div');
+        row.className = 'me-integrity-row';
+        row.textContent = 'No model scan recorded yet. Import a GLB/GLTF/OBJ/FBX or rescan the active model.';
+        integrityListEl.appendChild(row);
+        return;
+      }
+
+      if (!report.issues || report.issues.length === 0) {
+        const row = document.createElement('div');
+        row.className = 'me-integrity-row is-ok';
+        const head = document.createElement('div');
+        head.className = 'me-integrity-row-head';
+        head.textContent = 'Scene Graph & Mesh Buffers Verified Clean';
+        const detail = document.createElement('div');
+        detail.className = 'me-integrity-row-detail';
+        detail.textContent = `All ${report.meshCount} mesh(es) have valid finite positions, indices, and node bindings.`;
+        row.appendChild(head);
+        row.appendChild(detail);
+        integrityListEl.appendChild(row);
+        return;
+      }
+
+      for (const issue of report.issues) {
+        const row = document.createElement('div');
+        row.className = `me-integrity-row is-${issue.severity}`;
+        const head = document.createElement('div');
+        head.className = 'me-integrity-row-head';
+        const titleSpan = document.createElement('span');
+        titleSpan.textContent = issue.title;
+        const codeSpan = document.createElement('span');
+        codeSpan.className = 'me-integrity-row-code';
+        codeSpan.textContent = `${issue.severity.toUpperCase()} · ${issue.code}`;
+        head.appendChild(titleSpan);
+        head.appendChild(codeSpan);
+
+        const detail = document.createElement('div');
+        detail.className = 'me-integrity-row-detail';
+        detail.textContent = issue.detail;
+
+        row.appendChild(head);
+        row.appendChild(detail);
+        integrityListEl.appendChild(row);
+      }
+    }
+  }
+
+  function setIntegrityReport(report, autoReveal = false) {
+    lastIntegrityReport = report;
+    renderIntegrityPanel(report);
+    if (autoReveal && integrityPanelEl) {
+      integrityPanelEl.classList.remove('hidden');
+    }
+  }
+
+  function emitIntegrityReportToLog(report, openPanel = true) {
+    const activeReport =
+      report ||
+      (activeModelRoot
+        ? verifySceneGraphIntegrity(activeModelRoot, {
+            fileName: activeSourceName || 'Active_Model',
+            target: activeTarget,
+            animations: activeAnimations,
+            phase: 'active-scene',
+          })
+        : null);
+
+    if (activeReport && activeReport !== lastIntegrityReport) {
+      setIntegrityReport(activeReport, false);
+    }
+
+    const lines = formatIntegrityReportLogLines(activeReport);
+    for (const entry of lines) {
+      onLog?.(entry.text, entry.kind);
+    }
+    if (activeReport?.status === 'error') {
+      console.error('[ModelAssetEditor] Integrity Report:', activeReport);
+      showFeedback(
+        `Integrity Report: ${activeReport.summary}. See Integrity Report panel & event log.`,
+        'error'
+      );
+    } else if (activeReport?.status === 'warning') {
+      console.warn('[ModelAssetEditor] Integrity Report:', activeReport);
+      showFeedback(
+        `Integrity Report logged (${activeReport.warningCount} warning(s)) — ${activeReport.rootBoneNames?.length ? `Root: ${activeReport.rootBoneNames.join(', ')}` : 'Missing skeletal root node'}.`,
+        'gold'
+      );
+    } else if (activeReport) {
+      console.info('[ModelAssetEditor] Integrity Report:', activeReport);
+      showFeedback(`Integrity Report logged: ${activeReport.summary}`, 'info');
+    }
+
+    if (openPanel && integrityPanelEl) {
+      integrityPanelEl.classList.remove('hidden');
+    }
+  }
+
   async function handleImportFiles(fileList) {
-    if (!fileList || fileList.length === 0 || !assetManager?.loadRawFilesForEditor) return;
+    const files = Array.from(fileList || []);
+    if (files.length === 0 || !assetManager?.loadRawFilesForEditor) return;
     const execute = async (update) => {
       try {
-        update?.({ progress: 24, status: `Loading ${fileList.length} selected file(s)...` });
-        const loaded = await assetManager.loadRawFilesForEditor(fileList, activeTarget);
-        if (!loaded?.scene) {
+        update?.({ progress: 24, status: `Loading & verifying ${files.length} selected file(s)...` });
+        const loaded = await assetManager.loadRawFilesForEditor(files, activeTarget);
+        if (!loaded) {
           showFeedback(
             'Please select a valid 3D model (.glb, .gltf, .obj, .fbx). Textures are auto-generated if missing.',
+            'error'
+          );
+          return;
+        }
+        if (loaded.integrityReport) {
+          setIntegrityReport(loaded.integrityReport, Boolean(loaded.blocked));
+        }
+        if (loaded.blocked || !loaded.scene) {
+          emitIntegrityReportToLog(loaded.integrityReport, true);
+          showFeedback(
+            `Import blocked: ${loaded.error || 'Malformed scene graph or mesh data.'}`,
             'error'
           );
           return;
@@ -998,8 +1458,16 @@ export function createModelAssetEditor({
           status: `Building studio scene & auto-generating textures for "${loaded.sourceName}"...`,
         });
         setActiveModel(loaded.scene, loaded.animations || [], loaded.sourceName);
+        editorDirty = true;
         if (renderer && scene && camera) {
           renderer.compile(scene, camera);
+        }
+        const rep = loaded.integrityReport;
+        if (rep && (rep.errorCount > 0 || rep.warningCount > 0)) {
+          const lines = formatIntegrityReportLogLines(rep);
+          for (const entry of lines) {
+            onLog?.(entry.text, entry.kind);
+          }
         }
         const info = inspectModelSkeleton(loaded.scene);
         const texSummary =
@@ -1008,7 +1476,12 @@ export function createModelAssetEditor({
             : '';
         if (!info.hasSkeleton && activeTarget !== 'world:shape') {
           showFeedback(
-            `Imported "${loaded.sourceName}" (static mesh).${texSummary} Click Auto-Generate Skeleton or Apply to Game to auto-rig it!`,
+            `Imported "${loaded.sourceName}" (missing skeletal root node).${texSummary} Click Auto-Generate Skeleton or Apply to Game to auto-rig it!`,
+            'gold'
+          );
+        } else if (rep?.warningCount > 0) {
+          showFeedback(
+            `Imported "${loaded.sourceName}" with ${rep.warningCount} integrity warning(s).${texSummary} Click Integrity Report to inspect.`,
             'gold'
           );
         } else {
@@ -1016,6 +1489,17 @@ export function createModelAssetEditor({
         }
       } catch (err) {
         console.error('[ModelAssetEditor] Import failed:', err);
+        const modelFile = files.find((f) => /\.(glb|gltf|obj|fbx)$/i.test(f.name));
+        const failReport = verifySceneGraphIntegrity(null, {
+          fileName: modelFile?.name || files[0]?.name || 'Import_File',
+          fileExt: modelFile?.name.split('.').pop()?.toLowerCase() || '',
+          fileSize: modelFile?.size || 0,
+          target: activeTarget,
+          parseError: err,
+          phase: 'pre-process',
+        });
+        setIntegrityReport(failReport, true);
+        emitIntegrityReportToLog(failReport, true);
         showFeedback(`Import failed: ${err?.message || 'Unable to parse 3D file'}`, 'error');
       }
     };
@@ -1067,6 +1551,9 @@ export function createModelAssetEditor({
     for (const panel of tabPanels) {
       panel.classList.toggle('hidden', panel.dataset.mePanel !== tabId);
     }
+    if (tabId === 'material') {
+      renderTextureValidator();
+    }
   }
 
   // Bind UI Events
@@ -1108,8 +1595,11 @@ export function createModelAssetEditor({
 
   btnImportEl?.addEventListener('click', () => fileInputEl?.click());
   fileInputEl?.addEventListener('change', (e) => {
-    handleImportFiles(e.target.files);
+    const selectedFiles = Array.from(e.target.files || []);
     e.target.value = '';
+    if (selectedFiles.length > 0) {
+      handleImportFiles(selectedFiles);
+    }
   });
 
   btnProxyEl?.addEventListener('click', () => {
@@ -1132,6 +1622,34 @@ export function createModelAssetEditor({
 
   btnReloadEl?.addEventListener('click', () => switchTargetWithLoading(activeTarget));
 
+  btnIntegrityEl?.addEventListener('click', () => {
+    const isHidden = integrityPanelEl?.classList.contains('hidden');
+    if (isHidden) {
+      emitIntegrityReportToLog(lastIntegrityReport, true);
+    } else {
+      integrityPanelEl?.classList.add('hidden');
+    }
+  });
+
+  btnIntegrityRescanEl?.addEventListener('click', () => {
+    if (!activeModelRoot) {
+      emitIntegrityReportToLog(lastIntegrityReport, true);
+      return;
+    }
+    const fresh = verifySceneGraphIntegrity(activeModelRoot, {
+      fileName: sourceInputEl?.value || activeSourceName || 'Active_Model',
+      target: activeTarget,
+      animations: activeAnimations,
+      phase: 'active-scene',
+    });
+    setIntegrityReport(fresh, true);
+    emitIntegrityReportToLog(fresh, true);
+  });
+
+  btnIntegrityCloseEl?.addEventListener('click', () => {
+    integrityPanelEl?.classList.add('hidden');
+  });
+
   btnAutoRigHeaderEl?.addEventListener('click', () => runAutoRig(true));
   btnAutoRigTabEl?.addEventListener('click', () => runAutoRig(true));
 
@@ -1143,6 +1661,7 @@ export function createModelAssetEditor({
       update?.({ progress: 70, status: `Binding to ${formatTargetLabel(activeTarget)}...` });
       const res = assetManager?.applyEditedModel?.(activeTarget, payload);
       if (res?.ok) {
+        editorDirty = false;
         if (
           res.skeletonSummary &&
           !inspectModelSkeleton(activeModelRoot).hasSkeleton &&
@@ -1208,6 +1727,55 @@ export function createModelAssetEditor({
     }
   });
 
+  btnBatchExportEl?.addEventListener('click', async () => {
+    if (!assetManager?.exportAllModifiedSlotsZip) return;
+    btnBatchExportEl.disabled = true;
+    btnBatchExportEl.textContent = 'ARCHIVING...';
+    try {
+      const runBatch = async (update) => {
+        const activePayload = editorDirty ? cloneCleanPayloadForOutput() : null;
+        return assetManager.exportAllModifiedSlotsZip({
+          activeEditorOverride: activePayload
+            ? { target: activeTarget, payload: activePayload, isDirty: true }
+            : null,
+          onProgress: ({ current, total, label }) => {
+            const pct = Math.min(92, 14 + Math.round((current / Math.max(1, total)) * 78));
+            update?.({
+              progress: pct,
+              status: `Packing ${label} (${current}/${total})...`,
+            });
+          },
+        });
+      };
+
+      const res = loadingScreen?.runTask
+        ? await loadingScreen.runTask(
+            {
+              eyebrow: 'PROJECT BACKUP ARCHIVE',
+              title: 'BATCH EXPORTING MODIFIED SLOTS',
+              status: 'Scanning modified characters, enemies & world slots...',
+              progress: 10,
+              theme: 'gold',
+              minDurationMs: 240,
+            },
+            runBatch
+          )
+        : await runBatch();
+
+      if (res?.ok) {
+        showFeedback(
+          `Archived ${res.exportedCount} modified asset(s) into "${res.fileName}" (${Math.max(1, Math.round((res.bytes || 0) / 1024))} KB).`,
+          'gold'
+        );
+      } else {
+        showFeedback(res?.error || 'No modified slots found to batch export.', res?.empty ? 'info' : 'error');
+      }
+    } finally {
+      btnBatchExportEl.disabled = false;
+      btnBatchExportEl.textContent = 'BATCH EXPORT ALL SLOTS';
+    }
+  });
+
   // Viewport Toolbar Buttons
   btnToggleSkeletonEl?.addEventListener('click', () => {
     showSkeleton = !showSkeleton;
@@ -1264,6 +1832,7 @@ export function createModelAssetEditor({
     }
     node.updateMatrixWorld(true);
     boxHelper?.update();
+    editorDirty = true;
   }
 
   [posXEl, posYEl, posZEl, rotXEl, rotYEl, rotZEl, scaleXEl, scaleYEl, scaleZEl].forEach((el) => {
@@ -1379,6 +1948,7 @@ export function createModelAssetEditor({
       syncTransformInputs();
       syncMaterialInputs();
       frameCameraToModel();
+      editorDirty = true;
       showFeedback(res?.message || 'Matched asset to attached object & skeleton.', 'gold');
       onLog?.(`📐 Editor: ${res?.message || 'Matched asset to attached skeleton.'}`, 'special');
     };
@@ -1421,6 +1991,7 @@ export function createModelAssetEditor({
       mutator(mat);
       mat.needsUpdate = true;
     }
+    if (mats.length > 0) editorDirty = true;
   }
 
   matColorEl?.addEventListener('input', (e) => {
@@ -1515,6 +2086,7 @@ export function createModelAssetEditor({
             mat.metalnessMap = tex;
           }
         });
+        syncMaterialInputs();
         showFeedback(`Applied ${pendingTexSlot} texture "${file.name}".`, 'info');
       },
       undefined,
@@ -1534,23 +2106,86 @@ export function createModelAssetEditor({
         else if (slot === 'roughness') mat.roughnessMap = null;
         else if (slot === 'metalness') mat.metalnessMap = null;
       });
+      syncMaterialInputs();
       showFeedback(`Cleared ${slot} texture map.`, 'info');
     });
   });
 
-  btnAutoGenTexEl?.addEventListener('click', () => {
+  function clearAuditMissingFlags(channels) {
+    const audit = activeModelRoot?.userData?.glbUploadAudit;
+    if (!audit || !Array.isArray(audit.missingChannels)) return;
+    const set = new Set(channels || []);
+    audit.missingChannels = audit.missingChannels.filter((c) => !set.has(c));
+  }
+
+  function generateProceduralChannels(channels, label = 'PBR') {
     if (!activeModelRoot) return;
     const targetNode = !applyMatToAll && selectedNode?.isMesh ? selectedNode : activeModelRoot;
     const res = autoGenerateModelTextures(targetNode, {
       target: activeTarget,
       sourceName: activeSourceName || 'Model',
       overwriteExisting: true,
+      channels,
     });
+    clearAuditMissingFlags(channels);
+    editorDirty = true;
     syncMaterialInputs();
     showFeedback(
-      `Auto-generated PBR textures across ${res.updatedMaterials} material(s) (${res.generatedMaps} maps).`,
+      `Generated procedural ${label} map across ${res.updatedMaterials} material(s).`,
       'gold'
     );
+  }
+
+  btnScanMapsEl?.addEventListener('click', () => {
+    renderTextureValidator();
+    showFeedback('Rescanned GLB materials & PBR texture channels.', 'info');
+  });
+
+  btnGenMissingEl?.addEventListener('click', () => {
+    if (!activeModelRoot) return;
+    const scopeMesh = !applyMatToAll && selectedNode?.isMesh ? selectedNode : null;
+    const scan = inspectModelTextureMaps(activeModelRoot, {
+      scopeMesh,
+      glbAuditRoot: activeModelRoot,
+    });
+    const missing = Object.values(scan.channels)
+      .filter((c) => c.status === 'missing' || c.status === 'partial')
+      .map((c) => c.key);
+    const glbAuditMissing = Object.values(scan.channels)
+      .filter((c) => c.status === 'procedural' && c.glbMissingOnUpload)
+      .map((c) => c.key);
+    const targetChannels = missing.length > 0 ? missing : glbAuditMissing;
+    if (targetChannels.length === 0) {
+      renderTextureValidator();
+      showFeedback('All 4 PBR texture channels are already populated.', 'info');
+      return;
+    }
+    const targetNode = scopeMesh || activeModelRoot;
+    const res = autoGenerateModelTextures(targetNode, {
+      target: activeTarget,
+      sourceName: activeSourceName || 'Model',
+      overwriteExisting: missing.length === 0,
+      channels: targetChannels,
+    });
+    clearAuditMissingFlags(targetChannels);
+    editorDirty = true;
+    syncMaterialInputs();
+    showFeedback(
+      `Generated [${targetChannels.join(', ')}] maps across ${res.updatedMaterials} material(s).`,
+      'gold'
+    );
+  });
+
+  valGenBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ch = btn.dataset.meValGen;
+      if (!ch) return;
+      generateProceduralChannels([ch], ch.toUpperCase());
+    });
+  });
+
+  btnAutoGenTexEl?.addEventListener('click', () => {
+    generateProceduralChannels(['color', 'normal', 'roughness', 'metalness'], 'ALL 4 PBR');
   });
 
   // Bone & Animation Bindings
@@ -1624,10 +2259,18 @@ export function createModelAssetEditor({
       update?.({ progress: 25, status: 'Initializing 3D Studio WebGL renderer & lights...' });
       initViewportIfNeeded();
       openState = true;
+      lastViewportW = 0;
+      lastViewportH = 0;
       modalEl.classList.remove('hidden');
       resizeViewport();
+      scheduleViewportResize();
       update?.({ progress: 62, status: `Loading ${formatTargetLabel(resolvedTarget)}...` });
-      loadTargetFromGameOrProxy(resolvedTarget);
+      try {
+        loadTargetFromGameOrProxy(resolvedTarget);
+      } catch (err) {
+        console.error('[ModelAssetEditor] Failed loading active slot:', err);
+        showFeedback(`Loaded fallback studio view (${err?.message || 'slot reload error'}).`, 'error');
+      }
       update?.({ progress: 88, status: 'Compiling studio shaders & framing camera...' });
       if (renderer && scene && camera) {
         renderer.compile(scene, camera);

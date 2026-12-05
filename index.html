@@ -728,10 +728,34 @@
               </button>
               <button id="me-btn-proxy" class="me-mini-btn" type="button">LOAD PROXY</button>
               <button id="me-btn-reload" class="me-mini-btn" type="button">RELOAD SLOT</button>
+              <button
+                id="me-btn-integrity"
+                class="me-mini-btn me-integrity-btn"
+                type="button"
+                title="Verify scene graph integrity & log malformed meshes or missing skeletal root nodes"
+              >
+                INTEGRITY REPORT
+                <span id="me-integrity-badge" class="me-integrity-badge is-ok">OK</span>
+              </button>
             </div>
           </div>
 
           <div id="me-feedback" class="sanctuary-feedback hidden"></div>
+
+          <div id="me-integrity-panel" class="me-integrity-panel hidden" aria-live="polite">
+            <div class="me-integrity-head">
+              <div class="me-integrity-title-wrap">
+                <span class="me-integrity-title">GLB SCENE GRAPH INTEGRITY REPORT</span>
+                <span id="me-integrity-status" class="me-integrity-status is-ok">VERIFIED</span>
+              </div>
+              <div class="me-integrity-actions">
+                <button id="me-btn-integrity-rescan" class="me-mini-btn" type="button">RESCAN ACTIVE</button>
+                <button id="me-btn-integrity-close" class="me-mini-btn" type="button" aria-label="Close Integrity Report">✕</button>
+              </div>
+            </div>
+            <div id="me-integrity-metrics" class="me-integrity-metrics"></div>
+            <div id="me-integrity-list" class="me-integrity-list"></div>
+          </div>
 
           <div class="me-workspace">
             <!-- Left Inspector & Outliner -->
@@ -818,6 +842,95 @@
                   <span>Edit All Meshes Together</span>
                 </label>
 
+                <div id="me-tex-validator" class="me-tex-validator">
+                  <div class="me-val-header">
+                    <span class="me-label me-val-title">TEXTURE MAP VALIDATOR</span>
+                    <span id="me-val-summary-badge" class="me-val-badge is-warn">SCANNING</span>
+                  </div>
+                  <div id="me-val-diag" class="me-val-diag">
+                    Upload or select a GLB model to audit PBR maps.
+                  </div>
+                  <div class="me-val-actions">
+                    <button id="me-btn-scan-maps" class="me-mini-btn" type="button">RESCAN GLB</button>
+                    <button id="me-btn-gen-missing" class="me-mini-btn is-active" type="button">GEN MISSING</button>
+                  </div>
+                  <div class="me-val-list">
+                    <div class="me-val-row" data-me-val-row="color">
+                      <span class="me-val-ch">COLOR</span>
+                      <span class="me-val-status" data-me-val-status="color">⚠ MISSING</span>
+                      <button class="me-mini-btn me-val-gen-btn" type="button" data-me-val-gen="color">GEN</button>
+                    </div>
+                    <div class="me-val-row" data-me-val-row="normal">
+                      <span class="me-val-ch">NORMAL</span>
+                      <span class="me-val-status" data-me-val-status="normal">⚠ MISSING</span>
+                      <button class="me-mini-btn me-val-gen-btn" type="button" data-me-val-gen="normal">GEN</button>
+                    </div>
+                    <div class="me-val-row" data-me-val-row="roughness">
+                      <span class="me-val-ch">ROUGH</span>
+                      <span class="me-val-status" data-me-val-status="roughness">⚠ MISSING</span>
+                      <button class="me-mini-btn me-val-gen-btn" type="button" data-me-val-gen="roughness">GEN</button>
+                    </div>
+                    <div class="me-val-row" data-me-val-row="metalness">
+                      <span class="me-val-ch">METAL</span>
+                      <span class="me-val-status" data-me-val-status="metalness">⚠ MISSING</span>
+                      <button class="me-mini-btn me-val-gen-btn" type="button" data-me-val-gen="metalness">GEN</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="me-tex-thumb-wrap" class="me-tex-thumb-wrap">
+                  <div class="me-tex-thumb-header">
+                    <span class="me-label me-val-title">LOADED PBR TEXTURE PREVIEWS</span>
+                    <span id="me-tex-thumb-count" class="me-tex-thumb-count">0 / 4 ASSIGNED</span>
+                  </div>
+                  <div id="me-tex-thumb-grid" class="me-tex-thumb-grid">
+                    <div class="me-tex-thumb-card is-empty" data-me-thumb-card="color">
+                      <div class="me-tex-thumb-stage">
+                        <canvas class="me-tex-thumb-canvas" data-me-thumb-canvas="color" width="96" height="96"></canvas>
+                        <span class="me-tex-thumb-empty">NO MAP</span>
+                        <span class="me-tex-thumb-src" data-me-thumb-src="color">EMPTY</span>
+                      </div>
+                      <div class="me-tex-thumb-meta">
+                        <span class="me-tex-thumb-name">ALBEDO</span>
+                        <span class="me-tex-thumb-res" data-me-thumb-res="color">—</span>
+                      </div>
+                    </div>
+                    <div class="me-tex-thumb-card is-empty" data-me-thumb-card="normal">
+                      <div class="me-tex-thumb-stage">
+                        <canvas class="me-tex-thumb-canvas" data-me-thumb-canvas="normal" width="96" height="96"></canvas>
+                        <span class="me-tex-thumb-empty">NO MAP</span>
+                        <span class="me-tex-thumb-src" data-me-thumb-src="normal">EMPTY</span>
+                      </div>
+                      <div class="me-tex-thumb-meta">
+                        <span class="me-tex-thumb-name">NORMAL</span>
+                        <span class="me-tex-thumb-res" data-me-thumb-res="normal">—</span>
+                      </div>
+                    </div>
+                    <div class="me-tex-thumb-card is-empty" data-me-thumb-card="roughness">
+                      <div class="me-tex-thumb-stage">
+                        <canvas class="me-tex-thumb-canvas" data-me-thumb-canvas="roughness" width="96" height="96"></canvas>
+                        <span class="me-tex-thumb-empty">NO MAP</span>
+                        <span class="me-tex-thumb-src" data-me-thumb-src="roughness">EMPTY</span>
+                      </div>
+                      <div class="me-tex-thumb-meta">
+                        <span class="me-tex-thumb-name">ROUGHNESS</span>
+                        <span class="me-tex-thumb-res" data-me-thumb-res="roughness">—</span>
+                      </div>
+                    </div>
+                    <div class="me-tex-thumb-card is-empty" data-me-thumb-card="metalness">
+                      <div class="me-tex-thumb-stage">
+                        <canvas class="me-tex-thumb-canvas" data-me-thumb-canvas="metalness" width="96" height="96"></canvas>
+                        <span class="me-tex-thumb-empty">NO MAP</span>
+                        <span class="me-tex-thumb-src" data-me-thumb-src="metalness">EMPTY</span>
+                      </div>
+                      <div class="me-tex-thumb-meta">
+                        <span class="me-tex-thumb-name">METALNESS</span>
+                        <span class="me-tex-thumb-res" data-me-thumb-res="metalness">—</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div class="me-color-pair">
                   <label class="me-color-field">
                     <span class="me-label">ALBEDO</span>
@@ -877,9 +990,9 @@
                     id="me-btn-autogen-tex"
                     class="sanctuary-action-btn is-cyan me-full-btn"
                     type="button"
-                    title="Auto-generate procedural Albedo, Normal, and Roughness textures onto the model"
+                    title="Auto-generate procedural Albedo, Normal, Roughness, and Metalness textures onto the model"
                   >
-                    AUTO-GENERATE PBR TEXTURES
+                    AUTO-GENERATE ALL PBR TEXTURES
                   </button>
                   <div class="me-tex-row">
                     <span class="me-label">COLOR MAP</span>
@@ -993,6 +1106,14 @@
               Static characters without a skeleton are automatically rigged with a 17-bone humanoid hierarchy on Apply.
             </span>
             <div class="me-footer-actions">
+              <button
+                id="me-btn-batch-export"
+                class="sanctuary-action-btn"
+                type="button"
+                title="Compile every modified character, enemy, and world slot into a single .zip project archive"
+              >
+                BATCH EXPORT ALL SLOTS
+              </button>
               <button id="me-btn-export" class="sanctuary-action-btn is-cyan" type="button">
                 EXPORT .GLB
               </button>

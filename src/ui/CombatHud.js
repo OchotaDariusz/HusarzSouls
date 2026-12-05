@@ -360,11 +360,12 @@ export function createCombatHud({
   }
 
   async function handleIncomingAssetFiles(fileList) {
-    if (!fileList || fileList.length === 0 || !onAttachAssetFiles) return;
+    const files = Array.from(fileList || []);
+    if (files.length === 0 || !onAttachAssetFiles) return;
     const target = assetTargetSelectEl?.value || 'auto';
     const runAttach = async (update) => {
-      update?.({ progress: 25, status: `Parsing ${fileList.length} file(s)...` });
-      const results = await onAttachAssetFiles(fileList, target);
+      update?.({ progress: 25, status: `Parsing ${files.length} file(s)...` });
+      const results = await onAttachAssetFiles(files, target);
       update?.({ progress: 85, status: 'Refreshing asset slots & rig summaries...' });
       renderAssetSlots();
       if (assetMatchLogEl && Array.isArray(results) && results.length > 0) {
@@ -426,8 +427,11 @@ export function createCombatHud({
   });
   btnBrowseAssets?.addEventListener('click', () => assetFileInputEl?.click());
   assetFileInputEl?.addEventListener('change', (e) => {
-    handleIncomingAssetFiles(e.target.files);
+    const selectedFiles = Array.from(e.target.files || []);
     e.target.value = '';
+    if (selectedFiles.length > 0) {
+      handleIncomingAssetFiles(selectedFiles);
+    }
   });
   assetDropzoneEl?.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -439,8 +443,9 @@ export function createCombatHud({
   assetDropzoneEl?.addEventListener('drop', (e) => {
     e.preventDefault();
     assetDropzoneEl.classList.remove('is-dragover');
-    if (e.dataTransfer?.files?.length) {
-      handleIncomingAssetFiles(e.dataTransfer.files);
+    const droppedFiles = Array.from(e.dataTransfer?.files || []);
+    if (droppedFiles.length > 0) {
+      handleIncomingAssetFiles(droppedFiles);
     }
   });
 
@@ -2370,6 +2375,9 @@ export function createCombatHud({
     }
   }
 
+  let activeSoulEchoTrailKey = null;
+  const soulEchoReturnBreadcrumbs = [];
+
   function updateMinimap({
     playerPos,
     playerYaw = 0,
@@ -2594,21 +2602,152 @@ export function createCombatHud({
       minimapCtx.fillRect(sx - 2.5, sy - 2.5, 5, 5);
     }
 
-    // 8. Soul Echo Beacon (if active)
+    const px = cx - playerPos.x * scale;
+    const py = cy - playerPos.z * scale;
+
+    // 8. Soul Echo Beacon & Glowing Persistent Navigation Trail (last death -> player position)
     if (soulEcho && soulEcho.active) {
+      const echoKey = `${Number(soulEcho.x).toFixed(2)},${Number(soulEcho.z).toFixed(2)},${soulEcho.wave || 1},${soulEcho.soul || 0}`;
+      if (activeSoulEchoTrailKey !== echoKey) {
+        activeSoulEchoTrailKey = echoKey;
+        soulEchoReturnBreadcrumbs.length = 0;
+        soulEchoReturnBreadcrumbs.push({ x: playerPos.x, z: playerPos.z });
+      } else {
+        const lastCrumb = soulEchoReturnBreadcrumbs[soulEchoReturnBreadcrumbs.length - 1];
+        if (!lastCrumb || Math.hypot(playerPos.x - lastCrumb.x, playerPos.z - lastCrumb.z) >= 2.0) {
+          soulEchoReturnBreadcrumbs.push({ x: playerPos.x, z: playerPos.z });
+          if (soulEchoReturnBreadcrumbs.length > 90) {
+            soulEchoReturnBreadcrumbs.shift();
+          }
+        }
+      }
+
       const ex = cx - soulEcho.x * scale;
       const ey = cy - soulEcho.z * scale;
-      const pulse = 5 + Math.sin(elapsed * 5) * 1.5;
-      minimapCtx.strokeStyle = 'rgba(98, 232, 255, 0.85)';
-      minimapCtx.lineWidth = 1.6;
+      const trailDx = px - ex;
+      const trailDy = py - ey;
+      const trailPxDist = Math.hypot(trailDx, trailDy);
+      const worldDist = Math.hypot(playerPos.x - soulEcho.x, playerPos.z - soulEcho.z);
+
+      // Subtle persistent wake along the player's return steps while hunting Soul Echo
+      if (soulEchoReturnBreadcrumbs.length >= 2) {
+        minimapCtx.save();
+        minimapCtx.lineCap = 'round';
+        minimapCtx.lineJoin = 'round';
+        minimapCtx.shadowColor = 'rgba(78, 224, 255, 0.55)';
+        minimapCtx.shadowBlur = 7;
+        minimapCtx.strokeStyle = 'rgba(92, 226, 255, 0.24)';
+        minimapCtx.lineWidth = 2.4;
+        minimapCtx.beginPath();
+        for (let i = 0; i < soulEchoReturnBreadcrumbs.length; i++) {
+          const pt = soulEchoReturnBreadcrumbs[i];
+          const bx = cx - pt.x * scale;
+          const by = cy - pt.z * scale;
+          if (i === 0) minimapCtx.moveTo(bx, by);
+          else minimapCtx.lineTo(bx, by);
+        }
+        minimapCtx.lineTo(px, py);
+        minimapCtx.stroke();
+        minimapCtx.restore();
+      }
+
+      // Glowing persistent navigational path linking last death location -> current player position
+      if (trailPxDist > 2.5) {
+        const breath = 0.78 + 0.22 * Math.sin(elapsed * 3.8);
+        const pathGrad = minimapCtx.createLinearGradient(ex, ey, px, py);
+        pathGrad.addColorStop(0, `rgba(176, 252, 255, ${(0.95 * breath).toFixed(3)})`);
+        pathGrad.addColorStop(0.5, `rgba(88, 232, 255, ${(0.82 * breath).toFixed(3)})`);
+        pathGrad.addColorStop(1, `rgba(110, 240, 255, ${(0.55 * breath).toFixed(3)})`);
+
+        minimapCtx.save();
+        minimapCtx.lineCap = 'round';
+
+        // Outer soft luminous spectral aura
+        minimapCtx.shadowColor = 'rgba(72, 228, 255, 0.9)';
+        minimapCtx.shadowBlur = 13;
+        minimapCtx.strokeStyle = `rgba(62, 218, 255, ${(0.24 * breath).toFixed(3)})`;
+        minimapCtx.lineWidth = 6.5;
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(ex, ey);
+        minimapCtx.lineTo(px, py);
+        minimapCtx.stroke();
+
+        // Crisp glowing core path
+        minimapCtx.shadowBlur = 7;
+        minimapCtx.strokeStyle = pathGrad;
+        minimapCtx.lineWidth = 2.4;
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(ex, ey);
+        minimapCtx.lineTo(px, py);
+        minimapCtx.stroke();
+
+        // Flowing directional energy stream scrolling from player -> death location
+        minimapCtx.shadowBlur = 4;
+        minimapCtx.strokeStyle = 'rgba(220, 254, 255, 0.88)';
+        minimapCtx.lineWidth = 1.6;
+        minimapCtx.setLineDash([5, 9]);
+        minimapCtx.lineDashOffset = elapsed * 24;
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(ex, ey);
+        minimapCtx.lineTo(px, py);
+        minimapCtx.stroke();
+        minimapCtx.setLineDash([]);
+
+        // Traveling luminous spirit motes moving along the trail toward the Soul Echo
+        const moteCount = Math.max(2, Math.min(5, Math.floor(trailPxDist / 22)));
+        for (let m = 0; m < moteCount; m++) {
+          const u = ((elapsed * 0.55 + m / moteCount) % 1 + 1) % 1;
+          const mx = px + (ex - px) * u;
+          const my = py + (ey - py) * u;
+          const moteAlpha = Math.sin(u * Math.PI) * 0.92;
+          minimapCtx.fillStyle = `rgba(218, 255, 255, ${moteAlpha.toFixed(3)})`;
+          minimapCtx.beginPath();
+          minimapCtx.arc(mx, my, 1.9, 0, Math.PI * 2);
+          minimapCtx.fill();
+        }
+        minimapCtx.restore();
+      }
+
+      // Glowing Death Beacon & Distance Label (clamped inside rim if outside zoom range)
+      const relEx = ex - cx;
+      const relEy = ey - cy;
+      const centerDist = Math.hypot(relEx, relEy);
+      const maxBeaconR = radiusPx - 11;
+      const isOffRim = centerDist > maxBeaconR;
+      const bxDraw = isOffRim ? cx + (relEx / centerDist) * maxBeaconR : ex;
+      const byDraw = isOffRim ? cy + (relEy / centerDist) * maxBeaconR : ey;
+
+      const pulse = 5.4 + Math.sin(elapsed * 5) * 1.6;
+      minimapCtx.save();
+      minimapCtx.shadowColor = 'rgba(98, 238, 255, 0.95)';
+      minimapCtx.shadowBlur = 10;
+      minimapCtx.strokeStyle = 'rgba(116, 240, 255, 0.9)';
+      minimapCtx.lineWidth = 1.7;
       minimapCtx.beginPath();
-      minimapCtx.arc(ex, ey, pulse, 0, Math.PI * 2);
+      minimapCtx.arc(bxDraw, byDraw, pulse, 0, Math.PI * 2);
       minimapCtx.stroke();
 
-      minimapCtx.fillStyle = '#8ef4ff';
+      minimapCtx.fillStyle = '#c4fbff';
       minimapCtx.beginPath();
-      minimapCtx.arc(ex, ey, 3.2, 0, Math.PI * 2);
+      minimapCtx.moveTo(bxDraw, byDraw - 4.4);
+      minimapCtx.lineTo(bxDraw + 3.8, byDraw);
+      minimapCtx.lineTo(bxDraw, byDraw + 4.4);
+      minimapCtx.lineTo(bxDraw - 3.8, byDraw);
+      minimapCtx.closePath();
       minimapCtx.fill();
+
+      if (worldDist >= 3.5) {
+        minimapCtx.shadowBlur = 4;
+        minimapCtx.font = 'bold 8.5px "JetBrains Mono", monospace';
+        minimapCtx.textAlign = 'center';
+        minimapCtx.fillStyle = '#bff8ff';
+        const labelY = byDraw < cy - radiusPx * 0.65 ? byDraw + pulse + 10 : byDraw - pulse - 3.5;
+        minimapCtx.fillText(`${Math.round(worldDist)}m`, bxDraw, labelY);
+      }
+      minimapCtx.restore();
+    } else if (activeSoulEchoTrailKey !== null) {
+      activeSoulEchoTrailKey = null;
+      soulEchoReturnBreadcrumbs.length = 0;
     }
 
     // 9. Alive Enemies
@@ -2633,8 +2772,6 @@ export function createCombatHud({
     }
 
     // 10. Player Position, Camera Look Cone & Facing Chevron
-    const px = cx - playerPos.x * scale;
-    const py = cy - playerPos.z * scale;
 
     // Camera view cone
     const camAngle = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));

@@ -222,27 +222,38 @@
     return wrapper;
   }
 
+  const SAFE_NEUTRAL_PNG_DATA_URL =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mP8////fwYGBgYABf4C/9y8l/8AAAAASUVORK5CYII=';
+
   async function loadModelFromUrl(url, ext, companionMap) {
     const { THREE, LoaderClasses } = state.ctx;
     const manager = new THREE.LoadingManager();
 
-    if (companionMap && companionMap.size > 0) {
-      manager.setURLModifier((requestedUrl) => {
-        const clean = decodeURIComponent(requestedUrl.split('?')[0]);
-        const base = clean.split('/').pop().toLowerCase();
-        if (companionMap.has(base)) {
-          return companionMap.get(base);
-        }
+    manager.setURLModifier((requestedUrl) => {
+      if (!requestedUrl || requestedUrl.startsWith('blob:') || requestedUrl.startsWith('data:')) {
         return requestedUrl;
-      });
-    }
+      }
+      const clean = decodeURIComponent(requestedUrl.split('?')[0]);
+      const base = clean.split('/').pop().toLowerCase();
+      if (companionMap && companionMap.has(base)) {
+        return companionMap.get(base);
+      }
+      if (
+        companionMap &&
+        /\.(png|jpe?g|webp|bmp|tga|gif|tif|tiff)$/i.test(base)
+      ) {
+        return SAFE_NEUTRAL_PNG_DATA_URL;
+      }
+      return requestedUrl;
+    });
 
     if (ext === 'glb' || ext === 'gltf') {
       const gltfLoader = new LoaderClasses.GLTFLoader(manager);
       const gltf = await new Promise((resolve, reject) => {
         gltfLoader.load(url, resolve, undefined, reject);
       });
-      return { scene: gltf.scene, animations: gltf.animations || [] };
+      const rootScene = gltf.scene || (Array.isArray(gltf.scenes) ? gltf.scenes[0] : null);
+      return { scene: rootScene, animations: gltf.animations || [] };
     }
 
     if (ext === 'obj') {

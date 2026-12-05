@@ -54,6 +54,8 @@ function getBiomePalette(target, preserveTint) {
       accent: [250, 244, 232],
       roughMin: 118,
       roughMax: 205,
+      metalMin: 24,
+      metalMax: 168,
       defaultRoughness: 0.58,
       defaultMetalness: target === 'world:shape' ? 0.06 : 0.22,
     };
@@ -65,6 +67,8 @@ function getBiomePalette(target, preserveTint) {
       accent: [108, 114, 88],
       roughMin: 178,
       roughMax: 238,
+      metalMin: 8,
+      metalMax: 64,
       defaultRoughness: 0.86,
       defaultMetalness: 0.06,
     };
@@ -76,6 +80,8 @@ function getBiomePalette(target, preserveTint) {
       accent: [186, 146, 76],
       roughMin: 86,
       roughMax: 185,
+      metalMin: 50,
+      metalMax: 226,
       defaultRoughness: 0.48,
       defaultMetalness: 0.42,
     };
@@ -87,6 +93,8 @@ function getBiomePalette(target, preserveTint) {
       accent: [176, 152, 126],
       roughMin: 138,
       roughMax: 222,
+      metalMin: 16,
+      metalMax: 148,
       defaultRoughness: 0.72,
       defaultMetalness: 0.14,
     };
@@ -98,6 +106,8 @@ function getBiomePalette(target, preserveTint) {
     accent: [188, 152, 92],
     roughMin: 82,
     roughMax: 176,
+    metalMin: 58,
+    metalMax: 234,
     defaultRoughness: 0.46,
     defaultMetalness: 0.45,
   };
@@ -124,6 +134,12 @@ function buildProceduralTextureSet(target, preserveTint, seedBase = 17) {
   roughCanvas.height = size;
   const roughCtx = roughCanvas.getContext('2d');
   const roughImg = roughCtx.createImageData(size, size);
+
+  const metalCanvas = document.createElement('canvas');
+  metalCanvas.width = size;
+  metalCanvas.height = size;
+  const metalCtx = metalCanvas.getContext('2d');
+  const metalImg = metalCtx.createImageData(size, size);
 
   const heights = new Float32Array(size * size);
 
@@ -172,6 +188,15 @@ function buildProceduralTextureSet(target, preserveTint, seedBase = 17) {
       roughImg.data[p4 + 1] = roughByte;
       roughImg.data[p4 + 2] = roughByte;
       roughImg.data[p4 + 3] = 255;
+
+      const metalFactor = Math.max(0, Math.min(1, Math.pow(h, 1.15) * 0.85 + micro * 0.25));
+      const metalByte = Math.round(
+        palette.metalMin + metalFactor * (palette.metalMax - palette.metalMin)
+      );
+      metalImg.data[p4] = metalByte;
+      metalImg.data[p4 + 1] = metalByte;
+      metalImg.data[p4 + 2] = metalByte;
+      metalImg.data[p4 + 3] = 255;
     }
   }
 
@@ -201,21 +226,27 @@ function buildProceduralTextureSet(target, preserveTint, seedBase = 17) {
   albedoCtx.putImageData(albedoImg, 0, 0);
   normalCtx.putImageData(normalImg, 0, 0);
   roughCtx.putImageData(roughImg, 0, 0);
+  metalCtx.putImageData(metalImg, 0, 0);
 
-  const configureTex = (canvas, isSrgb) => {
+  const configureTex = (canvas, isSrgb, channel) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(target === 'world:shape' ? 6 : 2, target === 'world:shape' ? 6 : 2);
+    tex.userData = {
+      isProceduralGenerated: true,
+      proceduralChannel: channel,
+    };
     tex.needsUpdate = true;
     return tex;
   };
 
   return {
-    map: configureTex(albedoCanvas, true),
-    normalMap: configureTex(normalCanvas, false),
-    roughnessMap: configureTex(roughCanvas, false),
+    map: configureTex(albedoCanvas, true, 'color'),
+    normalMap: configureTex(normalCanvas, false, 'normal'),
+    roughnessMap: configureTex(roughCanvas, false, 'roughness'),
+    metalnessMap: configureTex(metalCanvas, false, 'metalness'),
     defaultRoughness: palette.defaultRoughness,
     defaultMetalness: palette.defaultMetalness,
   };
@@ -272,17 +303,166 @@ function isBlankFallbackTexture(tex) {
   return w > 0 && w <= 2 && h > 0 && h <= 2;
 }
 
+function getTextureSizeLabel(tex) {
+  const img = tex?.image;
+  if (!img) return '';
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  return w > 0 && h > 0 ? `${w}×${h}` : '';
+}
+
+const PBR_CHANNEL_DEFS = [
+  { key: 'color', prop: 'map', label: 'Color', shortLabel: 'COLOR' },
+  { key: 'normal', prop: 'normalMap', label: 'Normal', shortLabel: 'NORMAL' },
+  { key: 'roughness', prop: 'roughnessMap', label: 'Roughness', shortLabel: 'ROUGH' },
+  { key: 'metalness', prop: 'metalnessMap', label: 'Metalness', shortLabel: 'METAL' },
+];
+
 /**
- * Automatically generates procedural PBR textures (Albedo, Normal, Roughness)
- * and missing UVs for any imported 3D model that lacks companion texture maps.
+ * Scans a 3D model hierarchy (or single mesh) and audits all 4 core PBR texture channels
+ * (color, normal, roughness, metalness) plus UV readiness.
+ */
+export function inspectModelTextureMaps(root, { scopeMesh = null, glbAuditRoot = null } = {}) {
+  const channelStats = {};
+  for (const def of PBR_CHANNEL_DEFS) {
+    channelStats[def.key] = {
+      key: def.key,
+      prop: def.prop,
+      label: def.label,
+      shortLabel: def.shortLabel,
+      totalMaterials: 0,
+      presentCount: 0,
+      nativeCount: 0,
+      proceduralCount: 0,
+      missingCount: 0,
+      status: 'missing',
+      glbMissingOnUpload: false,
+      sampleRes: '',
+    };
+  }
+
+  if (!root && !scopeMesh) {
+    return {
+      meshCount: 0,
+      materialCount: 0,
+      missingUvCount: 0,
+      missingChannelCount: 4,
+      warningCount: 4,
+      channels: channelStats,
+      uploadAudit: null,
+    };
+  }
+
+  const uploadAudit = (glbAuditRoot || root)?.userData?.glbUploadAudit || null;
+  const seenMats = new Set();
+  let meshCount = 0;
+  let missingUvCount = 0;
+
+  const inspectMesh = (obj) => {
+    if (!obj?.isMesh) return;
+    meshCount += 1;
+    const pos = obj.geometry?.attributes?.position;
+    const uv = obj.geometry?.attributes?.uv;
+    if (pos && (!uv || uv.count !== pos.count)) {
+      missingUvCount += 1;
+    }
+    if (!obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (
+        !mat ||
+        seenMats.has(mat) ||
+        mat.isShaderMaterial ||
+        mat.isPointsMaterial ||
+        mat.isLineBasicMaterial
+      ) {
+        continue;
+      }
+      seenMats.add(mat);
+      for (const def of PBR_CHANNEL_DEFS) {
+        const entry = channelStats[def.key];
+        entry.totalMaterials += 1;
+        const tex = mat[def.prop];
+        const valid = Boolean(tex) && !isBlankFallbackTexture(tex);
+        if (valid) {
+          entry.presentCount += 1;
+          if (tex.userData?.isProceduralGenerated) {
+            entry.proceduralCount += 1;
+          } else {
+            entry.nativeCount += 1;
+          }
+          if (!entry.sampleRes) {
+            entry.sampleRes = getTextureSizeLabel(tex);
+          }
+        } else {
+          entry.missingCount += 1;
+        }
+      }
+    }
+  };
+
+  if (scopeMesh?.isMesh) {
+    inspectMesh(scopeMesh);
+  } else if (root) {
+    root.traverse(inspectMesh);
+  }
+
+  let missingChannelCount = 0;
+  let warningCount = 0;
+  for (const def of PBR_CHANNEL_DEFS) {
+    const entry = channelStats[def.key];
+    const glbMissing = Boolean(uploadAudit?.missingChannels?.includes(def.key));
+    entry.glbMissingOnUpload = glbMissing;
+    if (entry.totalMaterials === 0 || entry.presentCount === 0) {
+      entry.status = 'missing';
+      missingChannelCount += 1;
+      warningCount += 1;
+    } else if (entry.missingCount > 0) {
+      entry.status = 'partial';
+      missingChannelCount += 1;
+      warningCount += 1;
+    } else if (entry.proceduralCount === entry.totalMaterials) {
+      entry.status = 'procedural';
+      if (glbMissing) warningCount += 1;
+    } else {
+      entry.status = 'native';
+    }
+  }
+  if (missingUvCount > 0) {
+    warningCount += 1;
+  }
+
+  return {
+    meshCount,
+    materialCount: seenMats.size,
+    missingUvCount,
+    missingChannelCount,
+    warningCount,
+    channels: channelStats,
+    uploadAudit,
+  };
+}
+
+/**
+ * Automatically generates procedural PBR textures (Albedo, Normal, Roughness, Metalness)
+ * and missing UVs for any imported 3D model that lacks companion texture maps, or for
+ * specific requested channels.
  */
 export function autoGenerateModelTextures(
   root,
-  { target = 'player', sourceName = 'model', overwriteExisting = false } = {}
+  { target = 'player', sourceName = 'model', overwriteExisting = false, channels = null } = {}
 ) {
   if (!root) {
     return { updatedMaterials: 0, generatedMaps: 0, generatedUVs: 0 };
   }
+
+  const activeChannels = new Set(
+    Array.isArray(channels) && channels.length > 0
+      ? channels
+      : overwriteExisting
+        ? ['color', 'normal', 'roughness', 'metalness']
+        : ['color', 'normal', 'roughness']
+  );
 
   let seedBase = 19;
   for (let i = 0; i < sourceName.length; i++) {
@@ -313,22 +493,35 @@ export function autoGenerateModelTextures(
     }
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
-      if (!mat || processedMats.has(mat)) continue;
+      if (
+        !mat ||
+        processedMats.has(mat) ||
+        mat.isShaderMaterial ||
+        mat.isPointsMaterial ||
+        mat.isLineBasicMaterial
+      ) {
+        continue;
+      }
       processedMats.add(mat);
 
       const hasValidColorMap = Boolean(mat.map) && !isBlankFallbackTexture(mat.map);
       const hasValidNormalMap = Boolean(mat.normalMap) && !isBlankFallbackTexture(mat.normalMap);
       const hasValidRoughnessMap =
         Boolean(mat.roughnessMap) && !isBlankFallbackTexture(mat.roughnessMap);
+      const hasValidMetalnessMap =
+        Boolean(mat.metalnessMap) && !isBlankFallbackTexture(mat.metalnessMap);
 
-      const needsColor = overwriteExisting || !hasValidColorMap;
-      const needsNormal = overwriteExisting || !hasValidNormalMap;
-      const needsRough = overwriteExisting || !hasValidRoughnessMap;
-      if (!needsColor && !needsNormal && !needsRough) continue;
+      const needsColor = activeChannels.has('color') && (overwriteExisting || !hasValidColorMap);
+      const needsNormal = activeChannels.has('normal') && (overwriteExisting || !hasValidNormalMap);
+      const needsRough =
+        activeChannels.has('roughness') && (overwriteExisting || !hasValidRoughnessMap);
+      const needsMetal =
+        activeChannels.has('metalness') && (overwriteExisting || !hasValidMetalnessMap);
+      if (!needsColor && !needsNormal && !needsRough && !needsMetal) continue;
 
       const c = mat.color;
       const hasDistinctTint =
-        Boolean(c) && !(c.r > 0.94 && c.g > 0.94 && c.b > 0.94);
+        Boolean(mat.vertexColors) || (Boolean(c) && !(c.r > 0.94 && c.g > 0.94 && c.b > 0.94));
       const texSet = getSet(hasDistinctTint);
 
       if (needsColor) {
@@ -346,7 +539,13 @@ export function autoGenerateModelTextures(
         }
         generatedMaps += 1;
       }
-      if ('metalness' in mat && typeof mat.metalness === 'number' && mat.metalness === 0) {
+      if (needsMetal && 'metalnessMap' in mat) {
+        mat.metalnessMap = texSet.metalnessMap;
+        if (typeof mat.metalness === 'number' && mat.metalness < 0.55) {
+          mat.metalness = Math.max(0.75, texSet.defaultMetalness);
+        }
+        generatedMaps += 1;
+      } else if ('metalness' in mat && typeof mat.metalness === 'number' && mat.metalness === 0) {
         mat.metalness = texSet.defaultMetalness;
       }
 
