@@ -1,4 +1,25 @@
 import * as THREE from 'three';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
+
+function createSwordSoulSpriteTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    grad.addColorStop(0.28, 'rgba(145, 244, 255, 0.92)');
+    grad.addColorStop(0.62, 'rgba(56, 200, 255, 0.38)');
+    grad.addColorStop(1, 'rgba(56, 200, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 export const COMBO_STRIKES = [
   {
@@ -346,6 +367,71 @@ varying float vGhostWorldY;`
   blade.castShadow = true;
   swordPivot.add(blade);
 
+  // Astral blade sheath glow for Soul Consumption / Soul Cleave
+  const bladeAuraMat = new THREE.MeshBasicMaterial({
+    color: 0x62ebff,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const bladeAuraMesh = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.116, 1.2), bladeAuraMat);
+  blade.add(bladeAuraMesh);
+
+  // 3D Particle Emitter attached directly to the player's sword for Soul Consumption
+  const SWORD_SOUL_COUNT = 64;
+  const swordSoulPositions = new Float32Array(SWORD_SOUL_COUNT * 3);
+  const swordSoulColors = new Float32Array(SWORD_SOUL_COUNT * 3);
+  const swordSoulData = [];
+  for (let i = 0; i < SWORD_SOUL_COUNT; i++) {
+    swordSoulPositions[i * 3 + 1] = -999;
+    swordSoulData.push({
+      active: false,
+      mode: 0, // 0 = spiral inward into blade, 1 = cleave burst/trail off blade
+      age: 0,
+      life: 0.4,
+      delay: 0,
+      angle: 0,
+      startRadius: 0.8,
+      startZ: 0.5,
+      targetZ: 0.7,
+      spinRate: 6,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      baseR: 0.35,
+      baseG: 0.9,
+      baseB: 1.0,
+    });
+  }
+  const swordSoulGeo = new THREE.BufferGeometry();
+  swordSoulGeo.setAttribute('position', new THREE.BufferAttribute(swordSoulPositions, 3));
+  swordSoulGeo.setAttribute('color', new THREE.BufferAttribute(swordSoulColors, 3));
+  const swordSoulTex = createSwordSoulSpriteTexture();
+  const swordSoulMat = new THREE.PointsMaterial({
+    size: 0.19,
+    map: swordSoulTex,
+    transparent: true,
+    opacity: 0.96,
+    vertexColors: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    sizeAttenuation: true,
+  });
+  const swordSoulPoints = new THREE.Points(swordSoulGeo, swordSoulMat);
+  swordSoulPoints.frustumCulled = false;
+  swordPivot.add(swordSoulPoints);
+
+  let currentBladeScale = 1.0;
+  let baseBladeEmissiveHex = 0x1a2230;
+  let baseBladeEmissiveIntensity = 0.25;
+  let soulConsumeTimer = 0;
+  let soulConsumeDuration = 0.55;
+  let soulConsumeBurstDone = false;
+  const _consumeTargetColor = new THREE.Color(0x52e8ff);
+  const _baseBladeColorTmp = new THREE.Color();
+  const _swordWorldFallbackOffset = new THREE.Vector3();
+
   // Left Arm + Kite Shield (Off-hand Block)
   const leftShoulder = new THREE.Group();
   leftShoulder.position.set(-0.31, 0.48, 0.02);
@@ -520,6 +606,11 @@ varying float vGhostWorldY;`
     clearCustomModel();
     if (!modelScene) return;
 
+    const rigInfo = inspectModelSkeleton(modelScene).hasSkeleton
+      ? { animations: animations || [] }
+      : ensureSkeletonForModel(modelScene, { target: 'player', animations: animations || [] });
+    const resolvedAnimations = rigInfo.animations || animations || [];
+
     modelScene.traverse((child) => {
       if (child.isMesh) {
         child.castShadow = true;
@@ -540,17 +631,26 @@ varying float vGhostWorldY;`
     customModelPivot.add(modelScene);
     customModelPivot.visible = true;
     bodyPivot.visible = false;
+    swordSoulPoints.position.set(0.32, 1.06, 0.45);
+    customModelPivot.add(swordSoulPoints);
 
     let mixer = null;
     let actions = null;
     let activeAction = null;
-    if (animations.length > 0) {
+    if (resolvedAnimations.length > 0) {
       mixer = new THREE.AnimationMixer(modelScene);
-      const idleClip = findClipByKeywords(animations, ['idle', 'stand', 'breath']) || animations[0];
-      const runClip = findClipByKeywords(animations, ['run', 'walk', 'move', 'loco']);
-      const attackClip = findClipByKeywords(animations, ['attack', 'slash', 'swing', 'hit', 'strike']);
-      const rollClip = findClipByKeywords(animations, ['roll', 'dodge', 'dash', 'evade']);
-      const blockClip = findClipByKeywords(animations, ['block', 'guard', 'shield', 'defend']);
+      const idleClip =
+        findClipByKeywords(resolvedAnimations, ['idle', 'stand', 'breath']) || resolvedAnimations[0];
+      const runClip = findClipByKeywords(resolvedAnimations, ['run', 'walk', 'move', 'loco']);
+      const attackClip = findClipByKeywords(resolvedAnimations, [
+        'attack',
+        'slash',
+        'swing',
+        'hit',
+        'strike',
+      ]);
+      const rollClip = findClipByKeywords(resolvedAnimations, ['roll', 'dodge', 'dash', 'evade']);
+      const blockClip = findClipByKeywords(resolvedAnimations, ['block', 'guard', 'shield', 'defend']);
 
       actions = {
         idle: idleClip ? mixer.clipAction(idleClip) : null,
@@ -567,9 +667,64 @@ varying float vGhostWorldY;`
 
     customModelState = {
       modelScene,
+      animations: resolvedAnimations,
       mixer,
       actions,
       activeAction,
+    };
+  }
+
+  function getEditableModelSnapshot() {
+    if (customModelState?.modelScene) {
+      return {
+        scene: SkeletonUtils.clone(customModelState.modelScene),
+        animations: (customModelState.animations || []).map((c) => c.clone()),
+        isCustom: true,
+      };
+    }
+
+    const snapshot = new THREE.Group();
+    snapshot.name = 'HusarKnight_Default';
+    const bodyClone = bodyPivot.clone(true);
+    bodyClone.position.set(0, 0.92, 0);
+    bodyClone.rotation.set(0, 0, 0);
+    bodyClone.visible = true;
+
+    const toRemove = [];
+    bodyClone.traverse((child) => {
+      if (child.isPoints) {
+        toRemove.push(child);
+        return;
+      }
+      if (child.isMesh) {
+        if (child.material?.blending === THREE.AdditiveBlending) {
+          toRemove.push(child);
+          return;
+        }
+        if (child.material) {
+          const cloneCleanMat = (m) => {
+            const c = m.clone();
+            delete c.onBeforeCompile;
+            delete c.customProgramCacheKey;
+            c.transparent = false;
+            c.needsUpdate = true;
+            return c;
+          };
+          child.material = Array.isArray(child.material)
+            ? child.material.map(cloneCleanMat)
+            : cloneCleanMat(child.material);
+        }
+      }
+    });
+    for (const rem of toRemove) {
+      rem.parent?.remove(rem);
+    }
+
+    snapshot.add(bodyClone);
+    return {
+      scene: snapshot,
+      animations: [],
+      isCustom: false,
     };
   }
 
@@ -612,6 +767,8 @@ varying float vGhostWorldY;`
     customModelState = null;
     customModelPivot.visible = false;
     bodyPivot.visible = true;
+    swordSoulPoints.position.set(0, 0, 0);
+    swordPivot.add(swordSoulPoints);
   }
 
   function clearCustomTextures() {
@@ -627,6 +784,70 @@ varying float vGhostWorldY;`
     crimsonClothMat.color.setHex(0x7b1822);
   }
 
+  function setEquipmentVisuals({
+    bladeColor = 0xd8e0ec,
+    bladeEmissive = 0x1a2230,
+    bladeScale = 1.0,
+    steelColor = 0x525866,
+    brassColor = 0xc99a45,
+    cloakColor = 0x7b1822,
+    enchantGlow = 0.25,
+  } = {}) {
+    currentBladeScale = bladeScale;
+    baseBladeEmissiveHex = bladeEmissive;
+    baseBladeEmissiveIntensity = enchantGlow;
+    bladeMat.color.setHex(bladeColor);
+    bladeMat.emissive.setHex(bladeEmissive);
+    bladeMat.emissiveIntensity = enchantGlow;
+    blade.scale.set(1, 1, bladeScale);
+    blade.position.z = 0.72 + (bladeScale - 1) * 0.48;
+    steelMat.color.setHex(steelColor);
+    brassMat.color.setHex(brassColor);
+    crimsonClothMat.color.setHex(cloakColor);
+  }
+
+  function triggerSoulConsumption(duration = 0.55) {
+    soulConsumeDuration = Math.max(0.25, duration);
+    soulConsumeTimer = soulConsumeDuration;
+    soulConsumeBurstDone = false;
+
+    const bladeMinZ = 0.18;
+    const bladeMaxZ = 0.72 + (currentBladeScale - 1) * 0.48 + 0.56 * currentBladeScale;
+    for (let i = 0; i < SWORD_SOUL_COUNT; i++) {
+      const p = swordSoulData[i];
+      p.active = true;
+      p.mode = 0;
+      p.age = 0;
+      p.delay = (i / SWORD_SOUL_COUNT) * soulConsumeDuration * 0.2;
+      p.life = soulConsumeDuration * (0.26 + Math.random() * 0.16);
+      p.angle = Math.random() * Math.PI * 2;
+      p.startRadius = 0.45 + Math.random() * 0.85;
+      p.startZ = (Math.random() - 0.35) * 0.75;
+      p.targetZ = bladeMinZ + Math.random() * Math.max(0.4, bladeMaxZ - bladeMinZ);
+      p.spinRate = (Math.random() > 0.5 ? 1 : -1) * (5.5 + Math.random() * 6.5);
+      const isViolet = i % 5 === 0;
+      const isBrightWhite = i % 4 === 0;
+      p.baseR = isBrightWhite ? 0.86 : isViolet ? 0.62 : 0.28;
+      p.baseG = isBrightWhite ? 0.99 : isViolet ? 0.52 : 0.88;
+      p.baseB = 1.0;
+      swordSoulPositions[i * 3 + 1] = -999;
+    }
+    swordSoulGeo.attributes.position.needsUpdate = true;
+  }
+
+  function getBladeWorldPosition(targetVec) {
+    const out = targetVec || new THREE.Vector3();
+    if (customModelState) {
+      root.updateMatrixWorld(true);
+      _swordWorldFallbackOffset.set(0.32, 1.12, 0.55);
+      return out.copy(_swordWorldFallbackOffset).applyMatrix4(root.matrixWorld);
+    }
+    blade.updateWorldMatrix(true, false);
+    return blade.getWorldPosition(out);
+  }
+
+  const _rollAxisTmp = new THREE.Vector3();
+
   function updateAnimation(dt, animState) {
     const {
       moveSpeed = 0,
@@ -634,6 +855,8 @@ varying float vGhostWorldY;`
       isParryWindow = false,
       isRolling = false,
       rollProgress = 0,
+      rollLocalFwd = 1,
+      rollLocalRight = 0,
       iFrameIntensity = 0,
       isAttacking = false,
       comboStep = 1,
@@ -766,13 +989,20 @@ varying float vGhostWorldY;`
       lFaX = -0.28;
       capePivot.rotation.x = 0.35;
     } else if (isRolling) {
-      bodyPivot.position.y = 0.68 + Math.sin(rollProgress * Math.PI) * 0.22;
-      bodyPivot.rotation.x = rollProgress * Math.PI * 2;
+      const spinAngle = rollProgress * Math.PI * 2;
+      _rollAxisTmp.set(rollLocalFwd, 0, rollLocalRight);
+      if (_rollAxisTmp.lengthSq() < 0.0001) {
+        _rollAxisTmp.set(1, 0, 0);
+      } else {
+        _rollAxisTmp.normalize();
+      }
+      bodyPivot.position.y = 0.68 + Math.sin(rollProgress * Math.PI) * 0.24;
+      bodyPivot.quaternion.setFromAxisAngle(_rollAxisTmp, spinAngle);
       leftLeg.rotation.x = -0.9;
       rightLeg.rotation.x = -0.9;
       rShX = -1.1;
       lShX = -1.1;
-      capePivot.rotation.x = 0.75;
+      capePivot.rotation.x = 0.72 + Math.abs(rollLocalRight) * 0.14;
     } else if (isSpecial) {
       // Soul Cleave Special Attack
       const p = specialProgress;
@@ -875,7 +1105,8 @@ varying float vGhostWorldY;`
       customModelPivot.position.set(0, 0, 0);
       customModelPivot.rotation.set(0, 0, 0);
 
-      if (customModelState.mixer && customModelState.actions) {
+      const hasMixer = Boolean(customModelState.mixer && customModelState.actions);
+      if (hasMixer) {
         const { actions, mixer } = customModelState;
         let nextAction = actions.idle;
         if (isRolling && actions.roll) nextAction = actions.roll;
@@ -893,25 +1124,163 @@ varying float vGhostWorldY;`
         mixer.update(dt);
       }
 
-      // Procedural fallback motion for static or unrigged custom character models
+      // Procedural fallback motion for unrigged models, plus 8-directional roll flip & whirlwind spin
       if (isRolling) {
+        _rollAxisTmp.set(rollLocalFwd, 0, rollLocalRight);
+        if (_rollAxisTmp.lengthSq() < 0.0001) {
+          _rollAxisTmp.set(1, 0, 0);
+        } else {
+          _rollAxisTmp.normalize();
+        }
         customModelPivot.position.y = Math.sin(rollProgress * Math.PI) * 0.45;
-        customModelPivot.rotation.x = rollProgress * Math.PI * 2;
-      } else if (isAttacking) {
-        customModelPivot.rotation.x = Math.sin(attackProgress * Math.PI) * 0.22;
-        if (comboStep === 4) {
-          customModelPivot.rotation.y = attackProgress * Math.PI * 2;
+        customModelPivot.quaternion.setFromAxisAngle(_rollAxisTmp, rollProgress * Math.PI * 2);
+      } else if (isAttacking && comboStep === 4) {
+        customModelPivot.rotation.y = attackProgress * Math.PI * 2;
+      } else if (!hasMixer) {
+        if (isAttacking) {
+          customModelPivot.rotation.x = Math.sin(attackProgress * Math.PI) * 0.22;
+        } else if (isResting) {
+          customModelPivot.position.y = -0.25;
+          customModelPivot.rotation.x = 0.25;
+        } else if (moveSpeed > 0.25) {
+          customModelPivot.position.y = Math.abs(Math.cos(walkPhase)) * 0.05;
+          customModelPivot.rotation.x = 0.08;
         }
       } else if (isResting) {
         customModelPivot.position.y = -0.25;
-        customModelPivot.rotation.x = 0.25;
-      } else if (moveSpeed > 0.25) {
-        customModelPivot.position.y = Math.abs(Math.cos(walkPhase)) * 0.05;
-        customModelPivot.rotation.x = 0.08;
       }
       if (hurtTimer > 0) {
-        customModelPivot.rotation.z = Math.sin(hurtTimer * 24) * 0.14;
+        customModelPivot.rotation.z = Math.sin(hurtTimer * 24) * 0.12;
       }
+    }
+
+    // Update Sword-Attached Soul Consumption Particle Emitter & Blade Charge Glow
+    if (soulConsumeTimer > 0) {
+      soulConsumeTimer = Math.max(0, soulConsumeTimer - dt);
+      const cp = 1 - soulConsumeTimer / soulConsumeDuration;
+      const chargeIntensity = cp < 0.38
+        ? THREE.MathUtils.smoothstep(cp, 0.0, 0.38)
+        : Math.max(0, 1 - (cp - 0.38) / 0.62);
+
+      _baseBladeColorTmp.setHex(baseBladeEmissiveHex);
+      bladeMat.emissive.copy(_baseBladeColorTmp).lerp(_consumeTargetColor, chargeIntensity * 0.92);
+      bladeMat.emissiveIntensity = baseBladeEmissiveIntensity + chargeIntensity * 2.15;
+      bladeAuraMat.opacity = chargeIntensity * 0.68;
+
+      if (!soulConsumeBurstDone && cp >= 0.36) {
+        soulConsumeBurstDone = true;
+        const bladeMinZ = 0.2;
+        const bladeMaxZ = 0.72 + (currentBladeScale - 1) * 0.48 + 0.56 * currentBladeScale;
+        for (let i = 0; i < SWORD_SOUL_COUNT; i++) {
+          const p = swordSoulData[i];
+          p.active = true;
+          p.mode = 1;
+          p.age = 0;
+          p.delay = (i % 8) * 0.018;
+          p.life = 0.38 + Math.random() * 0.28;
+          p.startZ = bladeMinZ + Math.random() * Math.max(0.4, bladeMaxZ - bladeMinZ);
+          const outAngle = Math.random() * Math.PI * 2;
+          const outSpd = 0.8 + Math.random() * 1.9;
+          p.vx = Math.cos(outAngle) * outSpd;
+          p.vy = Math.sin(outAngle) * outSpd * 0.7 + 0.35;
+          p.vz = (Math.random() - 0.3) * 0.9;
+          swordSoulPositions[i * 3] = 0;
+          swordSoulPositions[i * 3 + 1] = 0.01;
+          swordSoulPositions[i * 3 + 2] = p.startZ;
+        }
+      }
+    } else if (bladeAuraMat.opacity > 0.002) {
+      bladeMat.emissive.setHex(baseBladeEmissiveHex);
+      bladeMat.emissiveIntensity = baseBladeEmissiveIntensity;
+      bladeAuraMat.opacity = 0;
+    }
+
+    let hasActiveSwordParticles = false;
+    for (let i = 0; i < SWORD_SOUL_COUNT; i++) {
+      const p = swordSoulData[i];
+      if (!p.active) continue;
+      hasActiveSwordParticles = true;
+
+      if (p.delay > 0) {
+        p.delay -= dt;
+        continue;
+      }
+
+      p.age += dt;
+      const t = Math.min(1, p.age / p.life);
+      if (t >= 1) {
+        p.active = false;
+        swordSoulPositions[i * 3 + 1] = -999;
+        swordSoulColors[i * 3] = 0;
+        swordSoulColors[i * 3 + 1] = 0;
+        swordSoulColors[i * 3 + 2] = 0;
+        continue;
+      }
+
+      if (p.mode === 0) {
+        // Spiral inward onto the blade edge/core
+        const pull = t * t * (3 - 2 * t);
+        const r = p.startRadius * (1 - pull);
+        const theta = p.angle + p.age * p.spinRate;
+        const zPos = THREE.MathUtils.lerp(p.startZ, p.targetZ, pull);
+        swordSoulPositions[i * 3] = Math.cos(theta) * r;
+        swordSoulPositions[i * 3 + 1] = 0.01 + Math.sin(theta) * r;
+        swordSoulPositions[i * 3 + 2] = zPos;
+
+        const fade = t < 0.2 ? t / 0.2 : 1.0 - (t - 0.2) * 0.25;
+        const coreHeat = pull * 0.35;
+        swordSoulColors[i * 3] = Math.min(1, (p.baseR + coreHeat) * fade);
+        swordSoulColors[i * 3 + 1] = Math.min(1, (p.baseG + coreHeat * 0.2) * fade);
+        swordSoulColors[i * 3 + 2] = Math.min(1, p.baseB * fade);
+      } else {
+        // Burst & trail outward off the energized blade during the cleave
+        const drag = Math.pow(0.18, dt);
+        p.vx *= drag;
+        p.vy *= drag;
+        p.vz *= drag;
+        swordSoulPositions[i * 3] += p.vx * dt;
+        swordSoulPositions[i * 3 + 1] += p.vy * dt;
+        swordSoulPositions[i * 3 + 2] += p.vz * dt;
+
+        const fade = Math.pow(1 - t, 1.35);
+        swordSoulColors[i * 3] = p.baseR * fade;
+        swordSoulColors[i * 3 + 1] = p.baseG * fade;
+        swordSoulColors[i * 3 + 2] = p.baseB * fade;
+      }
+    }
+    if (hasActiveSwordParticles) {
+      swordSoulGeo.attributes.position.needsUpdate = true;
+      swordSoulGeo.attributes.color.needsUpdate = true;
+    }
+  }
+
+  function setVfxWarmupState(active, transparentGhost = false) {
+    if (active) {
+      slashArcMat.opacity = 0.05;
+      shockwaveMat.opacity = 0.05;
+      soulWaveMat.opacity = 0.05;
+      soulAuraMat.opacity = 0.05;
+      blockWardMesh.material.opacity = 0.05;
+      bladeAuraMat.opacity = 0.05;
+      ghostUniforms.uIFrameActive.value = transparentGhost ? 0.5 : 0.0;
+      for (const m of knightMaterials) {
+        m.transparent = Boolean(transparentGhost);
+        m.needsUpdate = true;
+      }
+      lastGhostTransparent = Boolean(transparentGhost);
+    } else {
+      slashArcMat.opacity = 0;
+      shockwaveMat.opacity = 0;
+      soulWaveMat.opacity = 0;
+      soulAuraMat.opacity = 0;
+      blockWardMesh.material.opacity = 0;
+      bladeAuraMat.opacity = 0;
+      ghostUniforms.uIFrameActive.value = 0.0;
+      for (const m of knightMaterials) {
+        m.transparent = false;
+        m.needsUpdate = true;
+      }
+      lastGhostTransparent = false;
     }
   }
 
@@ -920,7 +1289,16 @@ varying float vGhostWorldY;`
     bodyPivot,
     updateAnimation,
     triggerShockwave,
+    triggerSoulConsumption,
+    getBladeWorldPosition,
+    setEquipmentVisuals,
+    setVfxWarmupState,
     setCustomModel,
+    getCustomModel: () =>
+      customModelState?.modelScene
+        ? { scene: customModelState.modelScene, animations: customModelState.animations || [] }
+        : null,
+    getEditableModelSnapshot,
     applyCustomTextures,
     clearCustomModel,
     clearCustomTextures,

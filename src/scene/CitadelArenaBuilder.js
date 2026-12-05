@@ -349,12 +349,27 @@ function createFullWorldSurfaceGeometry(maxRadius, radialRings = 28, angularSegs
   return geo;
 }
 
+export const WORLD_MAPS = {
+  citadel: {
+    id: 'citadel',
+    name: 'Ash Citadel',
+    subtitle: 'Moonlit Gothic courtyard, ruined battlements & crypt expansions',
+  },
+  highlands: {
+    id: 'highlands',
+    name: 'Highland Wilds',
+    subtitle: 'Open alpine valley with craggy mountains, pine forests & lush meadows',
+  },
+};
+
 export function buildCitadelArena(scene) {
   const BASE_ARENA_RADIUS = 21.5;
   const RADIUS_STEP_PER_WAVE = 7.5;
   const FULL_MAP_RADIUS = 68.0;
-  const BASE_FOG_DENSITY = 0.024;
+  const BASE_FOG_DENSITY_CITADEL = 0.024;
+  const BASE_FOG_DENSITY_HIGHLANDS = 0.0082;
 
+  let activeWorldMap = 'citadel';
   let currentExpandedWave = 1;
   let currentVisualRadius = BASE_ARENA_RADIUS;
   let targetVisualRadius = BASE_ARENA_RADIUS;
@@ -362,9 +377,9 @@ export function buildCitadelArena(scene) {
   const root = new THREE.Group();
   root.name = 'CitadelArena';
 
-  // Atmospheric Dark-Fantasy Lighting
+  // Atmospheric Dark-Fantasy / Alpine Lighting (dynamically updated by setWorldMap)
   scene.background = new THREE.Color(0x0b0c14);
-  scene.fog = new THREE.FogExp2(0x0b0c14, BASE_FOG_DENSITY);
+  scene.fog = new THREE.FogExp2(0x0b0c14, BASE_FOG_DENSITY_CITADEL);
 
   const hemiLight = new THREE.HemisphereLight(0x6b82b8, 0x1c1412, 0.65);
   scene.add(hemiLight);
@@ -388,13 +403,22 @@ export function buildCitadelArena(scene) {
   rimLight.position.set(-16, 10, 14);
   scene.add(rimLight);
 
-  // Full Moon disc in night sky
+  // Full Moon disc in night sky (Citadel)
   const moonMesh = new THREE.Mesh(
     new THREE.SphereGeometry(2.6, 24, 24),
     new THREE.MeshBasicMaterial({ color: 0xdce8ff })
   );
   moonMesh.position.set(42, 54, -44);
   root.add(moonMesh);
+
+  // Alpine Dusk Sun Glow Disc (Highlands)
+  const sunDiscMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(4.8, 24, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffe4ad })
+  );
+  sunDiscMesh.position.set(62, 42, -96);
+  sunDiscMesh.visible = false;
+  root.add(sunDiscMesh);
 
   // Procedural Biome Textures (Rock, Grass, Wood, Tree) — overridable via External Asset Loader
   const { map: defaultRockMap, bumpMap: defaultRockBump } = createCobblestoneTextures();
@@ -408,6 +432,7 @@ export function buildCitadelArena(scene) {
     uRevealRadius: { value: BASE_ARENA_RADIUS + 0.8 },
     uTime: { value: 0 },
     uGrassMap: { value: defaultGrassMap },
+    uHighlandMode: { value: 0 },
   };
 
   function injectWorldRevealShader(mat, blendBiomeGrass = false) {
@@ -415,6 +440,7 @@ export function buildCitadelArena(scene) {
       shader.uniforms.uRevealRadius = revealUniforms.uRevealRadius;
       shader.uniforms.uTime = revealUniforms.uTime;
       shader.uniforms.uGrassMap = revealUniforms.uGrassMap;
+      shader.uniforms.uHighlandMode = revealUniforms.uHighlandMode;
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -434,10 +460,16 @@ vArenaWorldPos = arenaWp.xyz;`
 float rDist = length(vArenaWorldPos.xz);
 float angleRad = atan(vArenaWorldPos.z, vArenaWorldPos.x);
 float routeTrack = pow(abs(cos(angleRad * 4.0)), 8.0);
-float outerBiome = smoothstep(20.0, 24.5, rDist) * (1.0 - routeTrack * 0.78);
+float citadelGrass = smoothstep(20.0, 24.5, rDist) * (1.0 - routeTrack * 0.78) * 0.86;
+float highlandSanctDist = length(vArenaWorldPos.xz - vec2(0.0, -15.2));
+float highlandClear = smoothstep(3.8, 6.2, rDist) * smoothstep(4.6, 7.0, highlandSanctDist);
+float trailBlend = 1.0 - routeTrack * 0.42;
+float highlandGrass = highlandClear * trailBlend * 0.94;
+float grassMix = mix(citadelGrass, highlandGrass, uHighlandMode);
 vec2 grassUv = vArenaWorldPos.xz * 0.16;
 vec4 grassTex = texture2D(uGrassMap, grassUv);
-diffuseColor.rgb = mix(diffuseColor.rgb, grassTex.rgb, outerBiome * 0.86);`
+vec3 meadowBoost = mix(grassTex.rgb, grassTex.rgb * vec3(1.22, 1.48, 1.08) + vec3(0.02, 0.055, 0.015), uHighlandMode);
+diffuseColor.rgb = mix(diffuseColor.rgb, meadowBoost, grassMix);`
         : `
 float rDist = length(vArenaWorldPos.xz);`;
 
@@ -448,6 +480,7 @@ float rDist = length(vArenaWorldPos.xz);`;
 uniform float uRevealRadius;
 uniform float uTime;
 uniform sampler2D uGrassMap;
+uniform float uHighlandMode;
 varying vec3 vArenaWorldPos;`
         )
         .replace(
@@ -456,11 +489,13 @@ varying vec3 vArenaWorldPos;`
 ${biomeMixSnippet}
 float shroudMask = smoothstep(uRevealRadius - 0.5, uRevealRadius + 2.6, rDist);
 float frontierRim = exp(-pow((rDist - uRevealRadius) * 0.95, 2.0)) * (0.25 + 0.1 * sin(uTime * 3.2));
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.038, 0.062), shroudMask * 0.93);
-diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
+vec3 shroudColor = mix(vec3(0.035, 0.038, 0.062), vec3(0.11, 0.16, 0.13), uHighlandMode);
+vec3 rimColor = mix(vec3(0.92, 0.54, 0.22), vec3(0.45, 0.88, 0.58), uHighlandMode);
+diffuseColor.rgb = mix(diffuseColor.rgb, shroudColor, shroudMask * mix(0.93, 0.58, uHighlandMode));
+diffuseColor.rgb += rimColor * frontierRim;`
         );
     };
-    mat.customProgramCacheKey = () => (blendBiomeGrass ? 'world-reveal-biome-v1' : 'world-reveal-v1');
+    mat.customProgramCacheKey = () => (blendBiomeGrass ? 'world-reveal-biome-v2' : 'world-reveal-v2');
   }
 
   // Full-size World Terrain Surface (built at full radius up front and progressively revealed wave-by-wave)
@@ -651,13 +686,53 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
   restZoneRing.position.y = -0.13;
   bonfireGroup.add(restZoneRing);
 
+  // Bonfire Respawn Safe Area Sanctum Boundary (covers bonfire & player respawn at z = -3.2)
+  const SAFE_AREA_RADIUS = 4.6;
+  const safeAreaRingMat = new THREE.MeshBasicMaterial({
+    color: 0x62f2b4,
+    transparent: true,
+    opacity: 0.24,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const safeAreaRing = new THREE.Mesh(
+    new THREE.RingGeometry(SAFE_AREA_RADIUS - 0.16, SAFE_AREA_RADIUS, 64),
+    safeAreaRingMat
+  );
+  safeAreaRing.rotation.x = -Math.PI / 2;
+  safeAreaRing.position.y = -0.135;
+  bonfireGroup.add(safeAreaRing);
+
+  const safeAreaFillMat = new THREE.MeshBasicMaterial({
+    color: 0x45d89c,
+    transparent: true,
+    opacity: 0.045,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const safeAreaFill = new THREE.Mesh(
+    new THREE.RingGeometry(2.74, SAFE_AREA_RADIUS - 0.16, 64),
+    safeAreaFillMat
+  );
+  safeAreaFill.rotation.x = -Math.PI / 2;
+  safeAreaFill.position.y = -0.14;
+  bonfireGroup.add(safeAreaFill);
+
   root.add(bonfireGroup);
 
   // Obstacles & lights lists (mutated in-place so external references stay valid)
-  const baseObstacles = [{ x: bonfirePos.x, z: bonfirePos.z, radius: 0.62, kind: 'bonfire' }];
+  const sharedBaseObstacles = [{ x: bonfirePos.x, z: bonfirePos.z, radius: 0.62, kind: 'bonfire' }];
+  const citadelPillarObstacles = [];
+  const highlandBaseObstacles = [];
   const baseTorchLights = [{ light: bonfireLight, baseIntensity: 5.2, phase: 0 }];
 
-  // 8 Ruined Gothic Pillars with Torch Braziers
+  // 8 Ruined Gothic Pillars with Torch Braziers (Ash Citadel inner ring)
+  const citadelPillarGroup = new THREE.Group();
+  citadelPillarGroup.name = 'CitadelInnerPillars';
+  root.add(citadelPillarGroup);
+
   const pillarCount = 8;
   const innerRingR = 11.5;
   for (let i = 0; i < pillarCount; i++) {
@@ -698,12 +773,622 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
       baseTorchLights.push({ light: tLight, baseIntensity: 3.6, phase: i * 1.37 });
     }
 
-    root.add(pillarGroup);
-    baseObstacles.push({ x: px, z: pz, radius: 0.82, kind: 'pillar' });
+    citadelPillarGroup.add(pillarGroup);
+    citadelPillarObstacles.push({ x: px, z: pz, radius: 0.82, kind: 'pillar' });
   }
 
-  const obstacles = baseObstacles.map((o) => ({ ...o }));
+  // -------------------------------------------------------------------------
+  // HIGHLAND WILDS OPEN BIOME (Mountains, Pine/Oak Forest & 3D Grass Tufts)
+  // -------------------------------------------------------------------------
+  const highlandsGroup = new THREE.Group();
+  highlandsGroup.name = 'HighlandWildsBiome';
+  highlandsGroup.visible = false;
+  root.add(highlandsGroup);
+
+  const outerMeadowSkirt = new THREE.Mesh(
+    new THREE.RingGeometry(FULL_MAP_RADIUS - 0.5, 240, 72),
+    new THREE.MeshStandardMaterial({ color: 0x223820, roughness: 0.95, metalness: 0.02, side: THREE.DoubleSide })
+  );
+  outerMeadowSkirt.rotation.x = -Math.PI / 2;
+  outerMeadowSkirt.position.y = -0.14;
+  outerMeadowSkirt.receiveShadow = true;
+  highlandsGroup.add(outerMeadowSkirt);
+
+  // 1. Towering 3D Jagged Mountain Peaks & Alpine Ridges ringing the distant horizon
+  const mountainRockMat = new THREE.MeshStandardMaterial({
+    color: 0x3b444f,
+    roughness: 0.94,
+    metalness: 0.04,
+    flatShading: true,
+  });
+  const mountainSnowMat = new THREE.MeshStandardMaterial({
+    color: 0xdce7f2,
+    roughness: 0.72,
+    metalness: 0.05,
+    flatShading: true,
+  });
+  const mountainFoothillMat = new THREE.MeshStandardMaterial({
+    color: 0x273f28,
+    roughness: 0.96,
+    metalness: 0.02,
+    flatShading: true,
+  });
+
+  const mountainCount = 34;
+  for (let m = 0; m < mountainCount; m++) {
+    const theta = (m / mountainCount) * Math.PI * 2 + (m % 2 === 0 ? 0.04 : -0.05);
+    const ringLayer = m % 3;
+    const dist = 84 + ringLayer * 24 + ((m * 17) % 14);
+    const mx = Math.cos(theta) * dist;
+    const mz = Math.sin(theta) * dist;
+    const peakH = 22 + ringLayer * 11 + ((m * 29) % 16);
+    const baseR = 16 + ringLayer * 5 + ((m * 13) % 7);
+
+    const mGroup = new THREE.Group();
+    mGroup.position.set(mx, -0.5, mz);
+    mGroup.rotation.y = theta + m * 0.7;
+
+    const peakMesh = new THREE.Mesh(
+      new THREE.ConeGeometry(baseR, peakH, 6 + (m % 3)),
+      mountainRockMat
+    );
+    peakMesh.position.y = peakH * 0.5;
+    peakMesh.scale.set(1.15, 1.0, 0.85);
+    mGroup.add(peakMesh);
+
+    if (peakH > 26) {
+      const capH = peakH * 0.34;
+      const snowCap = new THREE.Mesh(
+        new THREE.ConeGeometry(baseR * 0.355, capH, 6 + (m % 3)),
+        mountainSnowMat
+      );
+      snowCap.position.y = peakH - capH * 0.5 + 0.15;
+      snowCap.scale.set(1.15, 1.0, 0.85);
+      mGroup.add(snowCap);
+    }
+
+    const shoulder = new THREE.Mesh(
+      new THREE.ConeGeometry(baseR * 0.75, peakH * 0.52, 6),
+      mountainFoothillMat
+    );
+    shoulder.position.set(baseR * 0.42, peakH * 0.24, baseR * 0.16);
+    mGroup.add(shoulder);
+
+    highlandsGroup.add(mGroup);
+  }
+
+  // 2. Dense Forest Clusters (InstancedMesh trunks + layered foliage tiers for zero frame stutter)
+  const forestLocations = [];
+  const forestRings = [
+    { count: 16, rMin: 18.5, rMax: 24.5, isPlayable: true },
+    { count: 28, rMin: 27.5, rMax: 42.0, isPlayable: true },
+    { count: 44, rMin: 44.0, rMax: 66.0, isPlayable: true },
+    { count: 52, rMin: 70.0, rMax: 108.0, isPlayable: false },
+  ];
+  let seedVal = 4219;
+  const nextRand = () => {
+    seedVal = (seedVal * 16807) % 2147483647;
+    return (seedVal - 1) / 2147483646;
+  };
+
+  for (const ring of forestRings) {
+    for (let i = 0; i < ring.count; i++) {
+      const angle = (i / ring.count) * Math.PI * 2 + (nextRand() - 0.5) * 0.22;
+      const dist = ring.rMin + nextRand() * (ring.rMax - ring.rMin);
+      const tx = Math.cos(angle) * dist;
+      const tz = Math.sin(angle) * dist;
+      // Keep north Sanctuary corridor & bonfire spawn clear
+      if (Math.hypot(tx, tz) < 15.5 || Math.hypot(tx - 0, tz + 15.2) < 8.5) continue;
+      // Keep the 8 main radial exploration trails unobstructed
+      const sectorMod = Math.abs((((angle % (Math.PI / 4)) + Math.PI / 4) % (Math.PI / 4)) - Math.PI / 8);
+      if (ring.isPlayable && sectorMod > Math.PI / 8 - 0.12) continue;
+
+      const scale = 0.85 + nextRand() * 0.72;
+      forestLocations.push({ x: tx, z: tz, scale, yaw: nextRand() * Math.PI * 2, isPlayable: ring.isPlayable });
+      if (ring.isPlayable && dist <= 63) {
+        highlandBaseObstacles.push({ x: tx, z: tz, radius: 0.78 * scale, kind: 'tree' });
+      }
+    }
+  }
+
+  // Scattered scenic meadow boulders in inner open field
+  for (let b = 0; b < 6; b++) {
+    const ba = (b / 6) * Math.PI * 2 + 0.52;
+    const br = 13.8 + (b % 2) * 2.2;
+    const bx = Math.cos(ba) * br;
+    const bz = Math.sin(ba) * br;
+    if (Math.hypot(bx, bz + 15.2) < 6.4) continue;
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.88, 0), rockMat);
+    rock.position.set(bx, 0.48, bz);
+    rock.scale.set(1.25, 0.85, 1.05);
+    rock.rotation.set(0.2, ba, 0.1);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    highlandsGroup.add(rock);
+    highlandBaseObstacles.push({ x: bx, z: bz, radius: 0.92, kind: 'rock' });
+  }
+
+  const totalTrees = forestLocations.length;
+  const trunkInst = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.18, 0.34, 2.5, 7),
+    woodMat,
+    totalTrees
+  );
+  trunkInst.castShadow = true;
+  trunkInst.receiveShadow = true;
+
+  const lushPineMat = new THREE.MeshStandardMaterial({
+    map: defaultTreeMap,
+    color: 0x3b6e3c,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const canopyLowInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.48, 2.35, 8), lushPineMat, totalTrees);
+  const canopyMidInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.12, 2.05, 8), lushPineMat, totalTrees);
+  const canopyTopInst = new THREE.InstancedMesh(new THREE.ConeGeometry(0.72, 1.65, 8), lushPineMat, totalTrees);
+  canopyLowInst.castShadow = true;
+  canopyMidInst.castShadow = true;
+  canopyTopInst.castShadow = true;
+  canopyLowInst.receiveShadow = true;
+
+  const dummyObj = new THREE.Object3D();
+  forestLocations.forEach((t, idx) => {
+    dummyObj.rotation.set(0, t.yaw, 0);
+    dummyObj.scale.setScalar(t.scale);
+    dummyObj.position.set(t.x, 1.22 * t.scale, t.z);
+    dummyObj.updateMatrix();
+    trunkInst.setMatrixAt(idx, dummyObj.matrix);
+
+    dummyObj.position.set(t.x, 2.65 * t.scale, t.z);
+    dummyObj.updateMatrix();
+    canopyLowInst.setMatrixAt(idx, dummyObj.matrix);
+
+    dummyObj.position.set(t.x, 3.85 * t.scale, t.z);
+    dummyObj.rotation.y = t.yaw + 0.55;
+    dummyObj.updateMatrix();
+    canopyMidInst.setMatrixAt(idx, dummyObj.matrix);
+
+    dummyObj.position.set(t.x, 4.95 * t.scale, t.z);
+    dummyObj.rotation.y = t.yaw + 1.1;
+    dummyObj.updateMatrix();
+    canopyTopInst.setMatrixAt(idx, dummyObj.matrix);
+  });
+  trunkInst.instanceMatrix.needsUpdate = true;
+  canopyLowInst.instanceMatrix.needsUpdate = true;
+  canopyMidInst.instanceMatrix.needsUpdate = true;
+  canopyTopInst.instanceMatrix.needsUpdate = true;
+  highlandsGroup.add(trunkInst, canopyLowInst, canopyMidInst, canopyTopInst);
+
+  // 3. Instanced 3D Swaying Grass Meadow Tufts across open field
+  const grassBladeGeo = new THREE.ConeGeometry(0.085, 0.62, 3);
+  grassBladeGeo.translate(0, 0.31, 0);
+  const grassBladeMat = new THREE.MeshStandardMaterial({
+    color: 0x4b873b,
+    roughness: 0.9,
+    metalness: 0.02,
+    flatShading: true,
+  });
+  const grassTuftCount = 1500;
+  const grassInst = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, grassTuftCount);
+  grassInst.receiveShadow = true;
+  let grassPlaced = 0;
+  for (let g = 0; g < grassTuftCount * 2 && grassPlaced < grassTuftCount; g++) {
+    const ga = nextRand() * Math.PI * 2;
+    const gr = 5.4 + Math.sqrt(nextRand()) * 58.0;
+    const gx = Math.cos(ga) * gr;
+    const gz = Math.sin(ga) * gr;
+    if (Math.hypot(gx, gz + 15.2) < 5.3) continue;
+    dummyObj.position.set(gx, 0, gz);
+    dummyObj.rotation.set(
+      (nextRand() - 0.5) * 0.28,
+      nextRand() * Math.PI * 2,
+      (nextRand() - 0.5) * 0.28
+    );
+    const gs = 0.72 + nextRand() * 0.88;
+    dummyObj.scale.set(gs * 1.15, gs, gs * 1.15);
+    dummyObj.updateMatrix();
+    grassInst.setMatrixAt(grassPlaced, dummyObj.matrix);
+    grassPlaced += 1;
+  }
+  grassInst.count = grassPlaced;
+  grassInst.instanceMatrix.needsUpdate = true;
+  highlandsGroup.add(grassInst);
+
+  // Open Frontier Trail Stone Cairns (mark playable boundary gently in Highland Wilds instead of tall walls)
+  const highlandBoundaryGroup = new THREE.Group();
+  highlandsGroup.add(highlandBoundaryGroup);
+  const boundaryPostItems = [];
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x564636, roughness: 0.88, metalness: 0.05 });
+  const postCapMat = new THREE.MeshStandardMaterial({
+    color: 0x62f2b4,
+    emissive: 0x2ca87a,
+    emissiveIntensity: 1.1,
+    roughness: 0.4,
+  });
+
+  function rebuildHighlandBoundaryPosts(forRadius) {
+    while (highlandBoundaryGroup.children.length > 0) {
+      highlandBoundaryGroup.remove(highlandBoundaryGroup.children[0]);
+    }
+    boundaryPostItems.length = 0;
+    const postCount = Math.max(18, Math.round((forRadius / BASE_ARENA_RADIUS) * 18));
+    for (let i = 0; i < postCount; i++) {
+      const a = (i / postCount) * Math.PI * 2;
+      const g = new THREE.Group();
+      const cairn = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.44, 0.55, 6), rockMat);
+      cairn.position.y = 0.275;
+      cairn.castShadow = true;
+      g.add(cairn);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 1.35, 6), postMat);
+      post.position.y = 0.92;
+      post.castShadow = true;
+      g.add(post);
+      if (i % 2 === 0) {
+        const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), postCapMat);
+        marker.position.y = 1.65;
+        g.add(marker);
+      }
+      highlandBoundaryGroup.add(g);
+      boundaryPostItems.push({ angle: a, group: g });
+    }
+    syncHighlandBoundaryPositions(currentVisualRadius);
+  }
+
+  function syncHighlandBoundaryPositions(radius) {
+    const r = radius + 0.5;
+    for (const item of boundaryPostItems) {
+      item.group.position.set(Math.cos(item.angle) * r, 0, Math.sin(item.angle) * r);
+    }
+  }
+  rebuildHighlandBoundaryPosts(BASE_ARENA_RADIUS);
+
+  function getActiveBaseObstacles() {
+    return activeWorldMap === 'highlands'
+      ? [...sharedBaseObstacles, ...highlandBaseObstacles]
+      : [...sharedBaseObstacles, ...citadelPillarObstacles];
+  }
+
+  const obstacles = getActiveBaseObstacles().map((o) => ({ ...o }));
   const torchLights = [...baseTorchLights];
+
+  // -------------------------------------------------------------------------
+  // CITADEL SANCTUARY WARD (North Bastion at z = -15.2 with 3 Interactive NPCs)
+  // -------------------------------------------------------------------------
+  const sanctuaryPos = new THREE.Vector3(0, 0, -15.2);
+  const sanctuaryRadius = 4.65;
+  const sanctuaryGroup = new THREE.Group();
+  sanctuaryGroup.name = 'CitadelSanctuaryWard';
+  sanctuaryGroup.position.copy(sanctuaryPos);
+  root.add(sanctuaryGroup);
+
+  const sanctuaryDais = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.55, 4.95, 0.12, 8),
+    stoneMat
+  );
+  sanctuaryDais.position.y = 0.06;
+  sanctuaryDais.receiveShadow = true;
+  sanctuaryGroup.add(sanctuaryDais);
+
+  const sanctuaryTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xc99642,
+    metalness: 0.78,
+    roughness: 0.34,
+  });
+  const sanctuaryWardMat = new THREE.MeshBasicMaterial({
+    color: 0xf4bd5c,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const sanctuaryWardRing = new THREE.Mesh(
+    new THREE.RingGeometry(4.48, 4.7, 48),
+    sanctuaryWardMat
+  );
+  sanctuaryWardRing.rotation.x = -Math.PI / 2;
+  sanctuaryWardRing.position.y = 0.03;
+  sanctuaryGroup.add(sanctuaryWardRing);
+
+  // Twin lantern pillars framing the Sanctuary entrance facing the Bonfire
+  for (const side of [-1, 1]) {
+    const gx = side * 2.55;
+    const gz = 3.65;
+    const gPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.45, 0.85), stoneMat);
+    gPlinth.position.set(gx, 0.225, gz);
+    gPlinth.castShadow = true;
+    gPlinth.receiveShadow = true;
+    sanctuaryGroup.add(gPlinth);
+
+    const gPost = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 2.35, 8), woodMat);
+    gPost.position.set(gx, 1.55, gz);
+    gPost.castShadow = true;
+    sanctuaryGroup.add(gPost);
+
+    const lantern = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.18, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffc66e })
+    );
+    lantern.position.set(gx, 2.75, gz);
+    sanctuaryGroup.add(lantern);
+
+    const sLight = new THREE.PointLight(0xffae4a, 2.8, 12, 1.6);
+    sLight.position.set(gx, 2.75, gz);
+    sanctuaryGroup.add(sLight);
+    baseTorchLights.push({ light: sLight, baseIntensity: 2.8, phase: side * 1.1 + 4.2 });
+    sharedBaseObstacles.push({ x: sanctuaryPos.x + gx, z: sanctuaryPos.z + gz, radius: 0.56, kind: 'pillar' });
+  }
+
+  // Station 1 (West): Halvar's Armory Stall & Weapon Rack
+  const armoryStall = new THREE.Group();
+  armoryStall.position.set(-3.1, 0.12, -0.35);
+  armoryStall.rotation.y = 0.48;
+  sanctuaryGroup.add(armoryStall);
+
+  for (const px of [-0.95, 0.95]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.25, 0.16), woodMat);
+    post.position.set(px, 1.12, -0.35);
+    post.castShadow = true;
+    armoryStall.add(post);
+  }
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.12, 1.25), new THREE.MeshStandardMaterial({ color: 0x6b1b24, roughness: 0.85 }));
+  awning.position.set(0, 2.24, 0);
+  awning.rotation.x = 0.16;
+  awning.castShadow = true;
+  armoryStall.add(awning);
+
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.82, 0.62), woodMat);
+  counter.position.set(0, 0.41, 0.05);
+  counter.castShadow = true;
+  counter.receiveShadow = true;
+  armoryStall.add(counter);
+
+  const rackSword = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.92, 0.08), new THREE.MeshStandardMaterial({ color: 0xd9e4f2, metalness: 0.92, roughness: 0.18 }));
+  rackSword.position.set(-0.48, 1.15, -0.1);
+  rackSword.rotation.z = 0.14;
+  armoryStall.add(rackSword);
+  const rackShield = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.07, 8), sanctuaryTrimMat);
+  rackShield.rotation.x = Math.PI / 2;
+  rackShield.position.set(0.45, 1.05, -0.05);
+  armoryStall.add(rackShield);
+  sharedBaseObstacles.push({ x: sanctuaryPos.x - 3.1, z: sanctuaryPos.z - 0.35, radius: 0.85, kind: 'barricade' });
+
+  // Station 2 (Center-North): Vespera's Arcane Enchanting Lectern & Soul Crystal
+  const lecternGroup = new THREE.Group();
+  lecternGroup.position.set(0, 0.12, -2.05);
+  sanctuaryGroup.add(lecternGroup);
+
+  const lecternBase = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.66, 1.12, 8), stoneMat);
+  lecternBase.position.y = 0.56;
+  lecternBase.castShadow = true;
+  lecternGroup.add(lecternBase);
+
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: 0x68eeff,
+    emissive: 0x2ec8ff,
+    emissiveIntensity: 2.2,
+    roughness: 0.18,
+    metalness: 0.35,
+  });
+  const arcaneCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), crystalMat);
+  arcaneCrystal.position.y = 1.62;
+  lecternGroup.add(arcaneCrystal);
+
+  const crystalHalo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.42, 0.03, 8, 24),
+    new THREE.MeshBasicMaterial({ color: 0x8ef5ff })
+  );
+  crystalHalo.position.y = 1.62;
+  lecternGroup.add(crystalHalo);
+
+  const arcaneLight = new THREE.PointLight(0x52e0ff, 2.8, 10, 1.6);
+  arcaneLight.position.set(0, 1.75, 0);
+  lecternGroup.add(arcaneLight);
+  baseTorchLights.push({ light: arcaneLight, baseIntensity: 2.8, phase: 7.4 });
+  sharedBaseObstacles.push({ x: sanctuaryPos.x, z: sanctuaryPos.z - 2.05, radius: 0.68, kind: 'monolith' });
+
+  // Station 3 (East): Torin's Forge Hearth & Iron Anvil
+  const forgeGroup = new THREE.Group();
+  forgeGroup.position.set(3.1, 0.12, -0.35);
+  forgeGroup.rotation.y = -0.48;
+  sanctuaryGroup.add(forgeGroup);
+
+  const hearth = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.05, 0.95), stoneMat);
+  hearth.position.set(0.2, 0.525, -0.15);
+  hearth.castShadow = true;
+  hearth.receiveShadow = true;
+  forgeGroup.add(hearth);
+
+  const forgeCoals = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.14, 10), glowingCoalMat);
+  forgeCoals.position.set(0.2, 1.08, -0.15);
+  forgeGroup.add(forgeCoals);
+
+  const anvilBase = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.56, 0.42), darkIronMat);
+  anvilBase.position.set(-0.68, 0.28, 0.35);
+  anvilBase.castShadow = true;
+  forgeGroup.add(anvilBase);
+  const anvilHorn = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.22, 0.34), darkIronMat);
+  anvilHorn.position.set(-0.68, 0.66, 0.35);
+  anvilHorn.castShadow = true;
+  forgeGroup.add(anvilHorn);
+
+  const forgeLight = new THREE.PointLight(0xff6b24, 3.4, 11, 1.5);
+  forgeLight.position.set(0.2, 1.45, -0.1);
+  forgeGroup.add(forgeLight);
+  baseTorchLights.push({ light: forgeLight, baseIntensity: 3.4, phase: 9.1 });
+  sharedBaseObstacles.push({ x: sanctuaryPos.x + 3.1, z: sanctuaryPos.z - 0.35, radius: 0.88, kind: 'brazier' });
+
+  // Composite 3D NPC Builder (7–10 distinct geometric parts per NPC + interactive ward ring)
+  function createSanctuaryNpc({ id, name, title, role, defaultTab, localX, localZ, yaw, palette, propKind }) {
+    const npcGroup = new THREE.Group();
+    npcGroup.position.set(localX, 0.12, localZ);
+    npcGroup.rotation.y = yaw;
+    sanctuaryGroup.add(npcGroup);
+
+    const robeMat = new THREE.MeshStandardMaterial({ color: palette.robe, roughness: 0.82, metalness: 0.08 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: palette.trim, roughness: 0.32, metalness: 0.84 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: palette.skin, roughness: 0.68, metalness: 0.04 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d1c22, roughness: 0.62, metalness: 0.45 });
+
+    // 1. Ground interactive indicator ring
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: palette.ring,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.88, 1.04, 28), ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.y = 0.02;
+    npcGroup.add(ringMesh);
+
+    const body = new THREE.Group();
+    npcGroup.add(body);
+
+    // 2. Boots & Lower Robe/Skirt
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 0.82, 10), robeMat);
+    skirt.position.y = 0.41;
+    skirt.castShadow = true;
+    body.add(skirt);
+
+    // 3. Chest / Torso
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.23, 0.56, 10), robeMat);
+    chest.position.y = 1.08;
+    chest.scale.set(1.15, 1.0, 0.82);
+    chest.castShadow = true;
+    body.add(chest);
+
+    // 4. Belt / Shoulder Mantle
+    const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.16, 10), trimMat);
+    mantle.position.y = 1.32;
+    mantle.scale.set(1.15, 1.0, 0.88);
+    body.add(mantle);
+
+    // 5. Head & Hood/Helm
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 10), skinMat);
+    head.position.y = 1.56;
+    head.castShadow = true;
+    body.add(head);
+
+    const helmOrHood = new THREE.Mesh(
+      propKind === 'staff'
+        ? new THREE.ConeGeometry(0.22, 0.36, 9)
+        : new THREE.SphereGeometry(0.175, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      propKind === 'staff' ? robeMat : trimMat
+    );
+    helmOrHood.position.set(0, propKind === 'staff' ? 1.66 : 1.58, -0.02);
+    body.add(helmOrHood);
+
+    // 6-7. Left & Right Arms
+    for (const s of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.46, 8), darkMat);
+      arm.position.set(s * 0.31, 1.1, 0.06);
+      arm.rotation.z = s * 0.18;
+      arm.rotation.x = -0.35;
+      arm.castShadow = true;
+      body.add(arm);
+    }
+
+    // 8. Signature Prop (Hammer, Runestaff, or Forge Maul)
+    const propGroup = new THREE.Group();
+    propGroup.position.set(0.36, 0.96, 0.24);
+    body.add(propGroup);
+
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.025, 0.028, propKind === 'staff' ? 1.65 : 0.95, 8),
+      woodMat
+    );
+    shaft.position.y = propKind === 'staff' ? 0.15 : -0.05;
+    propGroup.add(shaft);
+
+    if (propKind === 'staff') {
+      const orb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.11, 0),
+        new THREE.MeshBasicMaterial({ color: 0x72f0ff })
+      );
+      orb.position.y = 1.05;
+      propGroup.add(orb);
+    } else {
+      const headSize = propKind === 'maul' ? [0.24, 0.16, 0.16] : [0.18, 0.12, 0.12];
+      const hammerHead = new THREE.Mesh(new THREE.BoxGeometry(...headSize), trimMat);
+      hammerHead.position.y = 0.42;
+      hammerHead.castShadow = true;
+      propGroup.add(hammerHead);
+    }
+
+    const worldX = sanctuaryPos.x + localX;
+    const worldZ = sanctuaryPos.z + localZ;
+    sharedBaseObstacles.push({ x: worldX, z: worldZ, radius: 0.52, kind: 'pillar' });
+
+    return {
+      id,
+      name,
+      title,
+      role,
+      defaultTab,
+      x: worldX,
+      z: worldZ,
+      interactRadius: 2.95,
+      group: npcGroup,
+      body,
+      propGroup,
+      ringMesh,
+      ringMat,
+      phase: Math.abs(localX) + Math.abs(localZ),
+    };
+  }
+
+  const npcs = [
+    createSanctuaryNpc({
+      id: 'halvar',
+      name: 'Halvar the Armorer',
+      title: 'ARMORY & BLADESMITH',
+      role: 'Sells Weapons & Armor Sets',
+      defaultTab: 'shop',
+      localX: -2.1,
+      localZ: 0.75,
+      yaw: 0.55,
+      palette: { robe: 0x3a2a24, trim: 0xc99642, skin: 0xc8a388, ring: 0xffc668 },
+      propKind: 'hammer',
+    }),
+    createSanctuaryNpc({
+      id: 'vespera',
+      name: 'Vespera the Runesmith',
+      title: 'ENCHANTER & FATE-WEAVER',
+      role: 'Enchants Items & Gambles Prefixes',
+      defaultTab: 'enchant',
+      localX: 0,
+      localZ: -0.95,
+      yaw: 0,
+      palette: { robe: 0x242848, trim: 0x62d9ff, skin: 0xd4c2b8, ring: 0x68ebff },
+      propKind: 'staff',
+    }),
+    createSanctuaryNpc({
+      id: 'torin',
+      name: 'Torin the Forgemaster',
+      title: 'PATRIARCH OF THE ANVIL',
+      role: 'Merges Weapons Into Higher Tiers',
+      defaultTab: 'merge',
+      localX: 2.1,
+      localZ: 0.75,
+      yaw: -0.55,
+      palette: { robe: 0x451c1c, trim: 0xff8c42, skin: 0xb88b72, ring: 0xff8a3b },
+      propKind: 'maul',
+    }),
+  ];
+
+  // Refresh obstacles / torchLights copies after adding Sanctuary items
+  obstacles.length = 0;
+  for (const o of getActiveBaseObstacles()) obstacles.push({ ...o });
+  torchLights.length = 0;
+  for (const tl of baseTorchLights) torchLights.push(tl);
+
+  let activeNpcId = null;
+  function setActiveNpcHighlight(npcId) {
+    activeNpcId = npcId;
+  }
 
   // Dynamic Perimeter Gothic Battlement Walls (rebuilt to fit expanding circumference & pushed radially)
   const perimeterWallGroup = new THREE.Group();
@@ -1150,8 +1835,71 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
     moonLight.shadow.camera.far = Math.max(110, radius * 2.5 + 30);
     moonLight.shadow.camera.updateProjectionMatrix();
 
-    // Slightly ease exponential fog as arena widens so distant outer ruins remain legible
-    scene.fog.density = Math.max(0.012, BASE_FOG_DENSITY - (waveNum - 1) * 0.0024);
+    if (activeWorldMap === 'highlands') {
+      scene.fog.density = Math.max(0.0046, BASE_FOG_DENSITY_HIGHLANDS - (waveNum - 1) * 0.0007);
+    } else {
+      // Slightly ease exponential fog as arena widens so distant outer ruins remain legible
+      scene.fog.density = Math.max(0.012, BASE_FOG_DENSITY_CITADEL - (waveNum - 1) * 0.0024);
+    }
+  }
+
+  function applyWorldMapAtmosphere() {
+    const isHighlands = activeWorldMap === 'highlands';
+    revealUniforms.uHighlandMode.value = isHighlands ? 1.0 : 0.0;
+
+    citadelPillarGroup.visible = !isHighlands;
+    perimeterWallGroup.visible = !isHighlands;
+    outerAbyss.visible = !isHighlands;
+    moonMesh.visible = !isHighlands;
+
+    highlandsGroup.visible = isHighlands;
+    sunDiscMesh.visible = isHighlands;
+
+    if (isHighlands) {
+      scene.background.setHex(0x1b2b38);
+      scene.fog.color.setHex(0x1e303a);
+      hemiLight.color.setHex(0xa8d4ff);
+      hemiLight.groundColor.setHex(0x284220);
+      hemiLight.intensity = 1.05;
+      moonLight.color.setHex(0xffe1b0);
+      moonLight.intensity = 1.85;
+      moonLight.position.set(28, 32, -26);
+      rimLight.color.setHex(0x88c9a8);
+      rimLight.intensity = 0.55;
+      moteMat.color.setHex(0xd4ff9c);
+    } else {
+      scene.background.setHex(0x0b0c14);
+      scene.fog.color.setHex(0x0b0c14);
+      hemiLight.color.setHex(0x6b82b8);
+      hemiLight.groundColor.setHex(0x1c1412);
+      hemiLight.intensity = 0.65;
+      moonLight.color.setHex(0xa6c4ff);
+      moonLight.intensity = 1.55;
+      moonLight.position.set(14, 24, -12);
+      rimLight.color.setHex(0xff9b54);
+      rimLight.intensity = 0.45;
+      moteMat.color.setHex(0xffb36b);
+    }
+    updateAtmosphereForRadius(currentVisualRadius, currentExpandedWave);
+  }
+
+  function setWorldMap(mapId) {
+    const next = mapId === 'highlands' ? 'highlands' : 'citadel';
+    if (next === activeWorldMap) return next;
+    activeWorldMap = next;
+    applyWorldMapAtmosphere();
+
+    // Rebuild base obstacles cleanly while preserving any dynamic wave ring obstacles
+    const prevWave = currentExpandedWave;
+    setWaveExpansion(1);
+    if (prevWave > 1) {
+      setWaveExpansion(prevWave);
+    }
+    return activeWorldMap;
+  }
+
+  function getWorldMap() {
+    return activeWorldMap;
   }
 
   function syncFloorAndAbyssScales(radius) {
@@ -1299,7 +2047,7 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
       hazards.length = 0;
 
       obstacles.length = 0;
-      for (const o of baseObstacles) obstacles.push({ ...o });
+      for (const o of getActiveBaseObstacles()) obstacles.push({ ...o });
 
       torchLights.length = 0;
       for (const tl of baseTorchLights) torchLights.push(tl);
@@ -1310,6 +2058,7 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
       arenaObj.arenaRadius = BASE_ARENA_RADIUS - 0.85;
 
       rebuildPerimeterWalls(BASE_ARENA_RADIUS);
+      rebuildHighlandBoundaryPosts(BASE_ARENA_RADIUS);
       syncFloorAndAbyssScales(BASE_ARENA_RADIUS);
       updateAtmosphereForRadius(BASE_ARENA_RADIUS, 1);
       return didReset;
@@ -1326,6 +2075,7 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
     currentExpandedWave = clampedWave;
     targetVisualRadius = BASE_ARENA_RADIUS + (clampedWave - 1) * RADIUS_STEP_PER_WAVE;
     rebuildPerimeterWalls(targetVisualRadius);
+    rebuildHighlandBoundaryPosts(targetVisualRadius);
     updateAtmosphereForRadius(targetVisualRadius, clampedWave);
     return true;
   }
@@ -1358,9 +2108,14 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
   scene.add(root);
 
   let bonfireZonePulse = 0;
+  let safeAreaActive = false;
 
   function setBonfireZoneActive(inZone, isResting) {
     bonfireZonePulse = isResting ? 2 : inZone ? 1 : 0;
+  }
+
+  function setSafeAreaActive(isInside) {
+    safeAreaActive = Boolean(isInside);
   }
 
   function update(elapsed, dt) {
@@ -1379,6 +2134,7 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
       arenaObj.arenaRadius = currentVisualRadius - 0.85;
       syncFloorAndAbyssScales(currentVisualRadius);
       syncPerimeterWallPositions(currentVisualRadius);
+      syncHighlandBoundaryPositions(currentVisualRadius);
     }
 
     // Animate newly revealed outer ruins rising out of the ash floor
@@ -1399,6 +2155,27 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
 
     const baseRingAlpha = bonfireZonePulse === 2 ? 0.78 : bonfireZonePulse === 1 ? 0.52 : 0.22;
     restZoneMat.opacity = baseRingAlpha + Math.sin(elapsed * (bonfireZonePulse === 2 ? 9.0 : 3.2)) * 0.1;
+
+    const safeTargetAlpha = safeAreaActive ? 0.44 : 0.22;
+    safeAreaRingMat.opacity = safeTargetAlpha + Math.sin(elapsed * 2.6) * 0.06;
+    safeAreaFillMat.opacity = (safeAreaActive ? 0.095 : 0.038) + Math.sin(elapsed * 2.0) * 0.012;
+
+    // Animate Sanctuary Crystal & NPCs
+    arcaneCrystal.rotation.y += dt * 1.45;
+    arcaneCrystal.position.y = 1.62 + Math.sin(elapsed * 2.3) * 0.08;
+    crystalHalo.rotation.x = elapsed * 1.1;
+    crystalHalo.rotation.y = elapsed * 0.7;
+    sanctuaryWardMat.opacity = 0.22 + Math.sin(elapsed * 2.1) * 0.06;
+
+    for (const npc of npcs) {
+      npc.body.position.y = Math.sin(elapsed * 2.0 + npc.phase) * 0.022;
+      npc.propGroup.rotation.x = Math.sin(elapsed * 1.8 + npc.phase) * 0.04;
+      const isHighlighted = npc.id === activeNpcId;
+      npc.ringMat.opacity = isHighlighted
+        ? 0.72 + Math.sin(elapsed * 6.5) * 0.18
+        : 0.18 + Math.sin(elapsed * 2.4 + npc.phase) * 0.05;
+      npc.ringMesh.scale.setScalar(isHighlighted ? 1.14 : 1.0);
+    }
 
     // Animate hazard zones (ember sparks rising & spike traps pulsing/snapping)
     emberBedMat.emissiveIntensity = 1.9 + Math.sin(elapsed * 5.2) * 0.35;
@@ -1453,6 +2230,19 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
     posAttr.needsUpdate = true;
   }
 
+  function setVfxWarmupState(active) {
+    // Expose both biome groups & additive safe-area / sanctuary rings cleanly during startup compile
+    safeAreaRingMat.opacity = active ? 0.45 : 0.24;
+    safeAreaFillMat.opacity = active ? 0.1 : 0.045;
+    if (active) {
+      citadelPillarGroup.visible = true;
+      perimeterWallGroup.visible = true;
+      highlandsGroup.visible = true;
+    } else {
+      applyWorldMapAtmosphere();
+    }
+  }
+
   const arenaObj = {
     root,
     arenaRadius: BASE_ARENA_RADIUS - 0.85,
@@ -1463,16 +2253,28 @@ diffuseColor.rgb += vec3(0.92, 0.54, 0.22) * frontierRim;`
     hazards,
     bonfirePos,
     bonfireRestRadius: 3.1,
+    safeAreaPos: bonfirePos,
+    safeAreaRadius: SAFE_AREA_RADIUS,
+    sanctuaryPos,
+    sanctuaryRadius,
+    npcs,
+    setActiveNpcHighlight,
     getVisualRadius: () => currentVisualRadius,
     getWaveRadius: (wave = currentExpandedWave) =>
       BASE_ARENA_RADIUS + (Math.max(1, wave) - 1) * RADIUS_STEP_PER_WAVE - 0.85,
     getCurrentWaveExpansion: () => currentExpandedWave,
     setWaveExpansion,
+    setWorldMap,
+    getWorldMap,
     setWorldShapeModel,
+    getWorldShapeModel: () =>
+      customWorldShapeGroup ? { scene: customWorldShapeGroup, animations: [] } : null,
     setBiomeTexture,
     resetWorldAsset,
     triggerHazardVisual,
     setBonfireZoneActive,
+    setSafeAreaActive,
+    setVfxWarmupState,
     update,
   };
 

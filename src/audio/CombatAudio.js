@@ -9,6 +9,8 @@ export function createCombatAudio() {
 
   const windEmitters = [];
   const fireEmitters = [];
+  const npcAudioStates = new Map();
+  let globalNpcVoiceCooldown = 0;
   let groanTimer = 2.6;
   let sharedCrackleNoiseBuf = null;
 
@@ -317,6 +319,161 @@ export function createCombatAudio() {
     }, Math.ceil((dur + 0.25) * 1000));
   }
 
+  function playNpcVoiceAmbient(npc, isEntryGreeting = false) {
+    if (!ctx || muted || !npc) return;
+    const now = ctx.currentTime;
+    const id = npc.id || 'halvar';
+
+    const panner = createSpatialPanner(1.8, 12.5, 1.45);
+    setPannerPosition(panner, npc.x || 0, 1.55, npc.z || 0, now);
+
+    // Distinct vocal timbre & formant profile per Sanctuary NPC
+    let baseHz = 126;
+    let f1Start = 420;
+    let f1End = 510;
+    let f2Start = 920;
+    let f2End = 1040;
+    let breathCenter = 1350;
+    let breathWeight = 0.08;
+    let voiceWeight = 0.14;
+    let vibRate = 4.8;
+    let vibDepth = 3.0;
+    let dur = isEntryGreeting ? 0.98 + Math.random() * 0.22 : 0.72 + Math.random() * 0.2;
+
+    if (id === 'vespera') {
+      // Ethereal female alto whisper & crystalline arcane cadence
+      baseHz = 248 + Math.random() * 20;
+      f1Start = 580;
+      f1End = 740;
+      f2Start = 1340;
+      f2End = 1660;
+      breathCenter = 1850;
+      breathWeight = 0.145;
+      voiceWeight = 0.095;
+      vibRate = 5.6;
+      vibDepth = 4.2;
+      dur = isEntryGreeting ? 1.12 + Math.random() * 0.25 : 0.8 + Math.random() * 0.22;
+    } else if (id === 'torin') {
+      // Deep elder bass hum & warm anvil-hearth sigh
+      baseHz = 92 + Math.random() * 10;
+      f1Start = 310;
+      f1End = 390;
+      f2Start = 680;
+      f2End = 760;
+      breathCenter = 980;
+      breathWeight = 0.07;
+      voiceWeight = 0.16;
+      vibRate = 4.1;
+      vibDepth = 2.4;
+      dur = isEntryGreeting ? 1.08 + Math.random() * 0.22 : 0.78 + Math.random() * 0.2;
+    } else {
+      // Halvar: steady warm forge-armorer baritone murmur
+      baseHz = 124 + Math.random() * 14;
+      f1Start = 430;
+      f1End = 520;
+      f2Start = 900;
+      f2End = 1020;
+      breathCenter = 1280;
+      breathWeight = 0.08;
+      voiceWeight = 0.145;
+    }
+
+    const levelScale = isEntryGreeting ? 1.0 : 0.68;
+
+    // Vibrato LFO for organic human warmth (contrast with rigid hollow groans)
+    const vibLfo = ctx.createOscillator();
+    vibLfo.type = 'sine';
+    vibLfo.frequency.setValueAtTime(vibRate, now);
+    const vibGain = ctx.createGain();
+    vibGain.gain.setValueAtTime(vibDepth, now);
+    vibLfo.connect(vibGain);
+
+    // Glottal pitch carriers (warm triangle fundamental + soft fifth/octave harmonic)
+    const glottalPrimary = ctx.createOscillator();
+    glottalPrimary.type = 'triangle';
+    glottalPrimary.frequency.setValueAtTime(baseHz * 0.96, now);
+    glottalPrimary.frequency.linearRampToValueAtTime(baseHz * 1.04, now + dur * 0.35);
+    glottalPrimary.frequency.linearRampToValueAtTime(baseHz * 0.92, now + dur);
+    vibGain.connect(glottalPrimary.frequency);
+
+    const glottalHarmonic = ctx.createOscillator();
+    glottalHarmonic.type = 'sine';
+    const harmRatio = id === 'vespera' ? 2.0 : 1.5;
+    glottalHarmonic.frequency.setValueAtTime(baseHz * harmRatio * 0.97, now);
+    glottalHarmonic.frequency.linearRampToValueAtTime(baseHz * harmRatio * 1.03, now + dur * 0.38);
+    glottalHarmonic.frequency.linearRampToValueAtTime(baseHz * harmRatio * 0.93, now + dur);
+
+    // Parallel vocal tract vowel formants (F1 + F2)
+    const formant1 = ctx.createBiquadFilter();
+    formant1.type = 'bandpass';
+    formant1.frequency.setValueAtTime(f1Start, now);
+    formant1.frequency.linearRampToValueAtTime(f1End, now + dur * 0.45);
+    formant1.frequency.linearRampToValueAtTime(f1Start * 0.94, now + dur);
+    formant1.Q.value = 3.8;
+
+    const formant2 = ctx.createBiquadFilter();
+    formant2.type = 'bandpass';
+    formant2.frequency.setValueAtTime(f2Start, now);
+    formant2.frequency.linearRampToValueAtTime(f2End, now + dur * 0.45);
+    formant2.frequency.linearRampToValueAtTime(f2Start * 0.92, now + dur);
+    formant2.Q.value = 3.2;
+
+    // Gentle two-syllable prosody envelope ("hum-hmm" / soft whispered cadence)
+    const voiceEnv = ctx.createGain();
+    voiceEnv.gain.setValueAtTime(0.001, now);
+    voiceEnv.gain.linearRampToValueAtTime(voiceWeight * levelScale, now + dur * 0.14);
+    voiceEnv.gain.linearRampToValueAtTime(voiceWeight * levelScale * 0.48, now + dur * 0.42);
+    voiceEnv.gain.linearRampToValueAtTime(voiceWeight * levelScale * 0.92, now + dur * 0.62);
+    voiceEnv.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    glottalPrimary.connect(formant1);
+    glottalPrimary.connect(formant2);
+    glottalHarmonic.connect(formant2);
+    formant1.connect(voiceEnv);
+    formant2.connect(voiceEnv);
+    voiceEnv.connect(panner);
+
+    // Airy sibilant whisper / breath layer modulated in syllable swells
+    const whisperSrc = ctx.createBufferSource();
+    whisperSrc.buffer = createNoiseBuffer(dur + 0.08);
+    const whisperBp = ctx.createBiquadFilter();
+    whisperBp.type = 'bandpass';
+    whisperBp.frequency.setValueAtTime(breathCenter * 0.88, now);
+    whisperBp.frequency.linearRampToValueAtTime(breathCenter * 1.18, now + dur * 0.48);
+    whisperBp.frequency.linearRampToValueAtTime(breathCenter * 0.82, now + dur);
+    whisperBp.Q.value = id === 'vespera' ? 2.8 : 2.1;
+
+    const whisperEnv = ctx.createGain();
+    whisperEnv.gain.setValueAtTime(0.001, now);
+    whisperEnv.gain.linearRampToValueAtTime(breathWeight * levelScale, now + dur * 0.12);
+    whisperEnv.gain.linearRampToValueAtTime(breathWeight * levelScale * 0.35, now + dur * 0.4);
+    whisperEnv.gain.linearRampToValueAtTime(breathWeight * levelScale * 0.95, now + dur * 0.62);
+    whisperEnv.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    whisperSrc.connect(whisperBp);
+    whisperBp.connect(whisperEnv);
+    whisperEnv.connect(panner);
+
+    vibLfo.start(now);
+    glottalPrimary.start(now);
+    glottalHarmonic.start(now);
+    whisperSrc.start(now);
+
+    const stopAt = now + dur + 0.04;
+    vibLfo.stop(stopAt);
+    glottalPrimary.stop(stopAt);
+    glottalHarmonic.stop(stopAt);
+    whisperSrc.stop(stopAt);
+
+    setTimeout(() => {
+      try {
+        panner.disconnect();
+      } catch (_err) {
+        // Ignore cleanup
+      }
+    }, Math.ceil((dur + 0.25) * 1000));
+  }
+
   function updateSpatialAudio(dt, elapsed, { playerPos, camYaw, arena, enemies = [], paused = false } = {}) {
     if (!ctx || !initialized || !playerPos) return;
     const now = ctx.currentTime;
@@ -474,6 +631,51 @@ export function createCombatAudio() {
         playSpatialHollowGroan(pick.x, 1.4, pick.z, pick.dist);
       }
     }
+
+    // 4. Sanctuary NPC Proximity Voice-Like Hums & Whispers
+    globalNpcVoiceCooldown = Math.max(0, globalNpcVoiceCooldown - dt);
+    if (arena?.npcs && arena.npcs.length > 0) {
+      const npcEntries = [];
+      for (const npc of arena.npcs) {
+        const dx = (npc.x || 0) - playerPos.x;
+        const dz = (npc.z || 0) - playerPos.z;
+        npcEntries.push({ npc, dist: Math.hypot(dx, dz) });
+      }
+      npcEntries.sort((a, b) => a.dist - b.dist);
+
+      for (const { npc, dist } of npcEntries) {
+        const enterRadius = (npc.interactRadius || 2.95) + 0.65;
+        const exitRadius = enterRadius + 0.55;
+        let state = npcAudioStates.get(npc.id);
+        if (!state) {
+          state = { inside: false, cooldown: 0 };
+          npcAudioStates.set(npc.id, state);
+        }
+
+        if (dist <= enterRadius) {
+          if (!state.inside) {
+            state.inside = true;
+            if (globalNpcVoiceCooldown <= 0) {
+              playNpcVoiceAmbient(npc, true);
+              globalNpcVoiceCooldown = 0.72;
+              state.cooldown = 4.6 + Math.random() * 3.2;
+            } else {
+              // Stagger slightly behind another NPC who just greeted
+              state.cooldown = 0.75 + Math.random() * 0.45;
+            }
+          } else {
+            state.cooldown -= dt;
+            if (state.cooldown <= 0 && globalNpcVoiceCooldown <= 0) {
+              playNpcVoiceAmbient(npc, false);
+              globalNpcVoiceCooldown = 1.45;
+              state.cooldown = 4.8 + Math.random() * 3.8;
+            }
+          }
+        } else if (dist > exitRadius && state.inside) {
+          state.inside = false;
+        }
+      }
+    }
   }
 
   function setMuted(nextMuted) {
@@ -582,54 +784,95 @@ export function createCombatAudio() {
   }
 
   function playParryClang() {
-    if (muted || !ctx) return;
+    if (muted || !ctx || !masterGain) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
     const now = ctx.currentTime;
+    const pitchJitter = 0.985 + Math.random() * 0.03;
 
-    // 1. Sharp steel-on-steel impact transient
+    // 1. Immediate crisp high-frequency steel spark transient (0 - 42ms)
     const sparkNoise = ctx.createBufferSource();
-    sparkNoise.buffer = createWhiteNoiseBuffer(0.08);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(1900, now);
-    const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.45, now);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-    sparkNoise.connect(hp);
-    hp.connect(ng);
-    ng.connect(masterGain);
+    sparkNoise.buffer = createWhiteNoiseBuffer(0.06);
+    const sparkHp = ctx.createBiquadFilter();
+    sparkHp.type = 'highpass';
+    sparkHp.frequency.setValueAtTime(3600, now);
+    const sparkBp = ctx.createBiquadFilter();
+    sparkBp.type = 'bandpass';
+    sparkBp.frequency.setValueAtTime(5600 * pitchJitter, now);
+    sparkBp.Q.setValueAtTime(2.4, now);
+    const sparkGain = ctx.createGain();
+    sparkGain.gain.setValueAtTime(0.001, now);
+    sparkGain.gain.linearRampToValueAtTime(0.68, now + 0.0012);
+    sparkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.044);
+    sparkNoise.connect(sparkHp);
+    sparkHp.connect(sparkBp);
+    sparkBp.connect(sparkGain);
+    sparkGain.connect(masterGain);
     sparkNoise.start(now);
-    sparkNoise.stop(now + 0.075);
+    sparkNoise.stop(now + 0.055);
 
-    // 2. Heavy shield kinetic thud
-    const sub = ctx.createOscillator();
-    sub.type = 'triangle';
-    sub.frequency.setValueAtTime(185, now);
-    sub.frequency.exponentialRampToValueAtTime(56, now + 0.16);
-    const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.42, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
-    sub.connect(subGain);
-    subGain.connect(masterGain);
-    sub.start(now);
-    sub.stop(now + 0.18);
+    // 2. Crisp FM metallic edge-clash transient ("SHING" bite)
+    const fmCarrier = ctx.createOscillator();
+    fmCarrier.type = 'sine';
+    fmCarrier.frequency.setValueAtTime(4280 * pitchJitter, now);
+    fmCarrier.frequency.exponentialRampToValueAtTime(3720 * pitchJitter, now + 0.14);
 
-    // 3. Inharmonic metallic clang ring-out partials
+    const fmMod = ctx.createOscillator();
+    fmMod.type = 'sine';
+    fmMod.frequency.setValueAtTime(2940 * pitchJitter, now);
+
+    const fmModGain = ctx.createGain();
+    fmModGain.gain.setValueAtTime(2600, now);
+    fmModGain.gain.exponentialRampToValueAtTime(40, now + 0.095);
+
+    const fmOut = ctx.createGain();
+    fmOut.gain.setValueAtTime(0.001, now);
+    fmOut.gain.linearRampToValueAtTime(0.28, now + 0.0015);
+    fmOut.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    fmMod.connect(fmModGain);
+    fmModGain.connect(fmCarrier.frequency);
+    fmCarrier.connect(fmOut);
+    fmOut.connect(masterGain);
+    fmMod.start(now);
+    fmCarrier.start(now);
+    fmMod.stop(now + 0.17);
+    fmCarrier.stop(now + 0.17);
+
+    // 3. Tight tactile guard punch (keeps impact solid without muddying highs)
+    const punch = ctx.createOscillator();
+    punch.type = 'triangle';
+    punch.frequency.setValueAtTime(290, now);
+    punch.frequency.exponentialRampToValueAtTime(92, now + 0.065);
+    const punchGain = ctx.createGain();
+    punchGain.gain.setValueAtTime(0.26, now);
+    punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
+    punch.connect(punchGain);
+    punchGain.connect(masterGain);
+    punch.start(now);
+    punch.stop(now + 0.08);
+
+    // 4. High-frequency crystalline steel clash partials (2.1 kHz - 9.1 kHz)
     const partials = [
-      { freq: 685, type: 'square', gain: 0.13, dur: 0.52 },
-      { freq: 1140, type: 'triangle', gain: 0.2, dur: 0.64 },
-      { freq: 1765, type: 'sine', gain: 0.22, dur: 0.72 },
-      { freq: 2510, type: 'sine', gain: 0.15, dur: 0.62 },
-      { freq: 3490, type: 'sine', gain: 0.09, dur: 0.45 },
+      { freq: 2150, type: 'triangle', gain: 0.15, dur: 0.34 },
+      { freq: 3180, type: 'sine', gain: 0.24, dur: 0.46 },
+      { freq: 4460, type: 'sine', gain: 0.26, dur: 0.54 },
+      { freq: 5920, type: 'sine', gain: 0.2, dur: 0.48 },
+      { freq: 7480, type: 'sine', gain: 0.14, dur: 0.36 },
+      { freq: 9120, type: 'sine', gain: 0.09, dur: 0.22 },
     ];
     for (const p of partials) {
+      const f = p.freq * pitchJitter;
       const osc = ctx.createOscillator();
       osc.type = p.type;
-      osc.frequency.setValueAtTime(p.freq * 1.035, now);
-      osc.frequency.exponentialRampToValueAtTime(p.freq * 0.985, now + p.dur);
+      osc.frequency.setValueAtTime(f * 1.045, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.992, now + 0.035);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.985, now + p.dur);
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(p.gain, now + 0.006);
+      g.gain.linearRampToValueAtTime(p.gain, now + 0.0012);
       g.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
 
       osc.connect(g);
@@ -637,6 +880,36 @@ export function createCombatAudio() {
       osc.start(now);
       osc.stop(now + p.dur + 0.02);
     }
+
+    // 5. Micro-ricochet blade scrape (+15ms) for double-edge clash realism
+    const scrapeAt = now + 0.015;
+    const scrapeNoise = ctx.createBufferSource();
+    scrapeNoise.buffer = createWhiteNoiseBuffer(0.035);
+    const scrapeHp = ctx.createBiquadFilter();
+    scrapeHp.type = 'highpass';
+    scrapeHp.frequency.setValueAtTime(4800, scrapeAt);
+    const scrapeGain = ctx.createGain();
+    scrapeGain.gain.setValueAtTime(0.001, scrapeAt);
+    scrapeGain.gain.linearRampToValueAtTime(0.24, scrapeAt + 0.001);
+    scrapeGain.gain.exponentialRampToValueAtTime(0.001, scrapeAt + 0.028);
+    scrapeNoise.connect(scrapeHp);
+    scrapeHp.connect(scrapeGain);
+    scrapeGain.connect(masterGain);
+    scrapeNoise.start(scrapeAt);
+    scrapeNoise.stop(scrapeAt + 0.034);
+
+    const scrapeOsc = ctx.createOscillator();
+    scrapeOsc.type = 'sine';
+    scrapeOsc.frequency.setValueAtTime(5240 * pitchJitter, scrapeAt);
+    scrapeOsc.frequency.exponentialRampToValueAtTime(6180 * pitchJitter, scrapeAt + 0.075);
+    const scrapeOscGain = ctx.createGain();
+    scrapeOscGain.gain.setValueAtTime(0.001, scrapeAt);
+    scrapeOscGain.gain.linearRampToValueAtTime(0.14, scrapeAt + 0.0015);
+    scrapeOscGain.gain.exponentialRampToValueAtTime(0.001, scrapeAt + 0.14);
+    scrapeOsc.connect(scrapeOscGain);
+    scrapeOscGain.connect(masterGain);
+    scrapeOsc.start(scrapeAt);
+    scrapeOsc.stop(scrapeAt + 0.15);
   }
 
   function playBlock(isParry = false) {
@@ -1238,6 +1511,180 @@ export function createCombatAudio() {
     }
   }
 
+  function playSoulShatter() {
+    if (!ctx || muted) return;
+    playShatter();
+    const now = ctx.currentTime;
+
+    // Deep resonant soul shockwave + ascending astral shimmer chord
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(160, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.52);
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(0.45, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    sub.connect(subG);
+    subG.connect(masterGain);
+    sub.start(now);
+    sub.stop(now + 0.56);
+
+    [440, 659.25, 880, 1318.5].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      const t0 = now + idx * 0.04;
+      osc.frequency.setValueAtTime(freq * 0.92, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, t0 + 0.48);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.14 - idx * 0.015, t0 + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.58);
+    });
+  }
+
+  function playSanctuaryPurchase() {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const t0 = now + idx * 0.045;
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.14, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.3);
+    });
+  }
+
+  function playEnchantSuccess() {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    [392, 587.33, 880, 1174.66].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const t0 = now + idx * 0.05;
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.15, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.45);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.48);
+    });
+  }
+
+  function playEnchantFail() {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    [220, 164.8].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      const t0 = now + idx * 0.09;
+      osc.frequency.setValueAtTime(f, t0);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, t0 + 0.22);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 520;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.14, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.25);
+    });
+  }
+
+  function playGambleRoll(rarity = 'Common') {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    const notes =
+      rarity === 'Mythic' || rarity === 'Epic'
+        ? [440, 554.37, 659.25, 880, 1108.73]
+        : [392, 493.88, 587.33];
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      const t0 = now + idx * 0.055;
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.15, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.36);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.38);
+    });
+  }
+
+  function playForgeMerge() {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    // Heavy anvil hammer clangs + quench hiss
+    [0, 0.14].forEach((offset, idx) => {
+      const t0 = now + offset;
+      const clang = ctx.createOscillator();
+      clang.type = 'triangle';
+      clang.frequency.setValueAtTime(idx === 0 ? 1120 : 1480, t0);
+      clang.frequency.exponentialRampToValueAtTime(760, t0 + 0.35);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.28, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.36);
+      clang.connect(g);
+      g.connect(masterGain);
+      clang.start(t0);
+      clang.stop(t0 + 0.38);
+
+      const thud = ctx.createOscillator();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(160, t0);
+      thud.frequency.exponentialRampToValueAtTime(48, t0 + 0.22);
+      const tg = ctx.createGain();
+      tg.gain.setValueAtTime(0.32, t0);
+      tg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+      thud.connect(tg);
+      tg.connect(masterGain);
+      thud.start(t0);
+      thud.stop(t0 + 0.25);
+    });
+  }
+
+  function playSafeAreaReset() {
+    if (!ctx || muted || !masterGain) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const notes = [329.63, 493.88, 659.25, 987.77];
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      const t0 = now + idx * 0.065;
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11 / (1 + idx * 0.18), t0 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.72);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.75);
+    });
+  }
+
   return {
     unlock,
     setMuted,
@@ -1246,6 +1693,12 @@ export function createCombatAudio() {
     playHit,
     playCriticalHit,
     playShatter,
+    playSoulShatter,
+    playSanctuaryPurchase,
+    playEnchantSuccess,
+    playEnchantFail,
+    playGambleRoll,
+    playForgeMerge,
     playBlock,
     playParryClang,
     playRoll,
@@ -1257,6 +1710,7 @@ export function createCombatAudio() {
     playPlayerHurt,
     playSoulSpecial,
     playBonfireRest,
+    playSafeAreaReset,
     playBossPhase2,
     playEnemyDeath,
     playArenaExpand,

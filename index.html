@@ -85,22 +85,55 @@
                     <!-- Threshold tick at 35% (cost of Soul Cleave special attack) -->
                     <div class="soul-threshold-tick" style="left: 35%" title="Special Attack Cost (35)"></div>
                   </div>
+                  <div
+                    id="soul-absorption-badge"
+                    class="soul-absorption-badge"
+                    title="Passive Trait: Landing light attack combos restores Soul Meter energy (4%–9%)"
+                  >
+                    <span class="soul-absorption-label">✦ SOUL ABSORPTION</span>
+                    <span id="soul-absorption-value" class="soul-absorption-value">LIGHT COMBO +4–9%</span>
+                  </div>
+                  <div id="soul-shatter-buff" class="soul-shatter-buff hidden">
+                    <span class="soul-shatter-label">✦ SOUL SHATTER ×1.75</span>
+                    <span id="soul-shatter-timer" class="soul-shatter-timer">10.0s</span>
+                  </div>
                 </div>
 
                 <!-- Stamina Bar (for Rolling & Blocking) -->
-                <div class="bar-row stamina-row">
-                  <div class="souls-bar-track stamina-track">
+                <div class="bar-row stamina-row" id="stamina-meter-container">
+                  <div class="bar-label-row stamina-label-row">
+                    <span class="bar-tag stamina-tag">STAMINA</span>
+                    <span class="stamina-meta-right">
+                      <span id="stamina-roll-alert" class="stamina-roll-alert hidden">! LOW STAMINA · NO ROLL</span>
+                      <span id="hud-stamina-text" class="bar-value stamina-value">100 / 100</span>
+                    </span>
+                  </div>
+                  <div class="souls-bar-track stamina-track" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
                     <div id="hud-stamina-fill" class="souls-bar-fill stamina-fill" style="width: 100%"></div>
+                    <div
+                      id="stamina-threshold-tick"
+                      class="stamina-threshold-tick"
+                      style="left: 12%"
+                      title="Minimum Stamina for Dodge Roll (12)"
+                    ></div>
                   </div>
                 </div>
               </div>
 
-              <!-- Wave / Kills & Brand Chip -->
+              <!-- Wave / Kills, Souls Currency & Brand Chip -->
               <div class="hud-sub-pills">
                 <button id="btn-open-menu" class="hud-brand-pill" type="button" title="Controls &amp; Pause (Esc)">
                   HUSAR SOULS
                 </button>
                 <div id="hud-wave-pill" class="hud-wave-pill">WAVE 1 · SLAIN 0</div>
+                <button id="hud-souls-pill" class="hud-souls-pill" type="button" title="Souls Purse — Visit Sanctuary NPCs [B]">
+                  ◈ <span id="hud-souls-balance">120</span> SOULS
+                </button>
+              </div>
+
+              <!-- Bonfire Respawn Safe Area Ward Indicator -->
+              <div id="safe-area-badge" class="safe-area-badge hidden">
+                ✦ BONFIRE SAFE AREA · WAVE PROTECTED
               </div>
             </div>
           </div>
@@ -109,10 +142,23 @@
         <!-- TOP-RIGHT: Transparent Fading Combat Text Overlay + Utility Buttons -->
         <div class="hud-top-right-cluster">
           <div class="hud-utility-row">
-            <div id="hud-deaths-pill" class="hud-deaths-pill" title="Total Deaths (Persisted)">
+            <button
+              id="hud-deaths-pill"
+              class="hud-deaths-pill"
+              type="button"
+              title="View Recent Deaths &amp; Bestiary Summary"
+            >
               <span class="deaths-skull" aria-hidden="true">☠</span> DEATHS <span id="hud-deaths-count">0</span>
-            </div>
+            </button>
             <div id="hud-lock-hint" class="hud-mini-hint">CLICK ARENA TO LOCK MOUSE · [Q] TARGET</div>
+            <button
+              id="btn-open-sanctuary"
+              class="hud-asset-btn hud-sanctuary-btn"
+              type="button"
+              title="Open Citadel Sanctuary NPCs (Press B or F near NPC)"
+            >
+              SANCTUARY
+            </button>
             <button
               id="btn-open-assets"
               class="hud-asset-btn"
@@ -120,6 +166,22 @@
               title="Attach External 3D Models &amp; Textures"
             >
               ASSETS
+            </button>
+            <button
+              id="btn-open-model-editor"
+              class="hud-asset-btn hud-editor-btn"
+              type="button"
+              title="Open 3D Model Asset Editor &amp; Auto-Rigger"
+            >
+              3D EDITOR
+            </button>
+            <button
+              id="btn-open-settings"
+              class="hud-asset-btn hud-settings-btn"
+              type="button"
+              title="Game Settings &amp; World Map Selection"
+            >
+              SETTINGS
             </button>
             <button
               id="btn-mute-sound"
@@ -163,6 +225,15 @@
           <span class="bestiary-card-label">LORE</span>
           <p id="bestiary-card-lore" class="bestiary-card-lore"></p>
         </div>
+        <div class="bestiary-card-section bestiary-progress-section">
+          <div class="bestiary-progress-header">
+            <span class="bestiary-card-label">COMBAT LOG MASTERY</span>
+            <span id="bestiary-card-progress-text" class="bestiary-progress-text">0 / 25 SLAIN · 0%</span>
+          </div>
+          <div class="bestiary-progress-track">
+            <div id="bestiary-card-progress-fill" class="bestiary-progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
       </div>
 
       <!-- Middle Area: Combo Counter / Guard Status / Boss Banner -->
@@ -198,6 +269,14 @@
             <kbd>F</kbd> <span id="soul-echo-prompt-text">RETRIEVE SOUL ECHO</span>
           </button>
         </div>
+
+        <!-- Sanctuary NPC Interaction Prompt (appears near Halvar, Vespera, or Torin) -->
+        <div id="npc-interact-widget" class="npc-interact-widget hidden">
+          <button id="btn-interact-npc" class="npc-prompt-btn" type="button">
+            <kbd>F</kbd> <span id="npc-interact-label">SPEAK TO HALVAR</span>
+          </button>
+          <div id="npc-interact-role" class="npc-interact-role">Armory &amp; Weapons</div>
+        </div>
       </div>
 
       <!-- Bottom Area: Boss Health Bar + Subtle Action Prompt Strip -->
@@ -224,11 +303,12 @@
 
         <div class="hud-controls-strip">
           <span><kbd>WASD</kbd> Move</span>
-          <span><kbd>SPACE</kbd> Roll</span>
+          <span><kbd>SPACE</kbd> 8-Way Roll</span>
           <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Shield Block</span>
           <span><kbd>R-SHIFT</kbd> / <kbd>LMB</kbd> 5-Hit Combo</span>
           <span><kbd>E</kbd> Soul Cleave</span>
-          <span><kbd>F</kbd> Bonfire Rest</span>
+          <span><kbd>F</kbd> Bonfire / NPC</span>
+          <span><kbd>B</kbd> Sanctuary</span>
           <span><kbd>Q</kbd> Lock-On</span>
         </div>
       </footer>
@@ -256,7 +336,7 @@
                   <div class="control-kbd-pair">
                     <kbd class="welcome-key">SPACE</kbd>
                   </div>
-                  <span>DODGE ROLL (I-FRAMES)</span>
+                  <span>8-WAY DODGE ROLL (I-FRAMES)</span>
                 </div>
                 <div class="control-key-row">
                   <div class="control-kbd-pair">
@@ -294,14 +374,134 @@
             </div>
           </div>
 
+          <!-- World Map Choice Strip on Start Screen -->
+          <div class="welcome-map-row" role="radiogroup" aria-label="Choose World Map">
+            <button
+              type="button"
+              class="welcome-map-card is-active"
+              data-map-choice="citadel"
+            >
+              <span class="welcome-map-name">ASH CITADEL</span>
+              <span class="welcome-map-sub">Moonlit Gothic Ruins &amp; Battlements</span>
+            </button>
+            <button
+              type="button"
+              class="welcome-map-card"
+              data-map-choice="highlands"
+            >
+              <span class="welcome-map-name">HIGHLAND WILDS</span>
+              <span class="welcome-map-sub">Open Valley · Mountains, Forest &amp; Grass</span>
+            </button>
+          </div>
+
+          <!-- Startup Asset & VFX Shader Preloader Progress -->
+          <div id="preloader-status-box" class="preloader-status-box">
+            <div class="preloader-status-head">
+              <span id="preloader-status-text" class="preloader-status-text">Initializing VFX &amp; World Assets...</span>
+              <span id="preloader-pct" class="preloader-pct">0%</span>
+            </div>
+            <div class="preloader-bar-track">
+              <div id="preloader-bar-fill" class="preloader-bar-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
           <div class="welcome-footer-row">
             <button id="btn-welcome-start" class="welcome-start-btn" type="button">
               <span id="welcome-start-text" class="welcome-start-text">ENTER THE CITADEL</span>
               <kbd class="welcome-enter-kbd">ENTER ↵</kbd>
             </button>
+            <button id="btn-welcome-settings" class="asset-secondary-btn" type="button">
+              SETTINGS &amp; MAP
+            </button>
+            <button id="btn-welcome-sanctuary" class="asset-secondary-btn" type="button">
+              SANCTUARY &amp; FORGE
+            </button>
             <button id="btn-welcome-assets" class="asset-secondary-btn" type="button">
               ATTACH MODELS &amp; TEXTURES
             </button>
+            <button id="btn-welcome-model-editor" class="asset-secondary-btn" type="button">
+              3D MODEL EDITOR
+            </button>
+            <button id="btn-welcome-deaths" class="asset-secondary-btn" type="button">
+              DEATH SUMMARY
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Settings & World Map Selection Modal -->
+      <div id="settings-modal" class="asset-modal-overlay hidden" role="dialog" aria-labelledby="settings-modal-title">
+        <div class="asset-modal-card settings-modal-card">
+          <div class="asset-modal-header">
+            <div>
+              <div class="welcome-eyebrow">CITADEL OPTIONS &amp; BIOME</div>
+              <h2 id="settings-modal-title" class="asset-modal-title">GAME SETTINGS</h2>
+            </div>
+            <button id="btn-close-settings" class="asset-close-btn" type="button" aria-label="Close Settings">✕</button>
+          </div>
+
+          <div class="asset-panel">
+            <div class="asset-panel-title">WORLD MAP REALM</div>
+            <div class="settings-map-grid">
+              <button
+                type="button"
+                id="settings-map-citadel"
+                class="settings-map-card is-active"
+                data-settings-map="citadel"
+              >
+                <div class="settings-map-badge">DARK FANTASY</div>
+                <div class="settings-map-title">Ash Citadel</div>
+                <div class="settings-map-desc">
+                  Enclosed Gothic stone courtyard, glowing rune monoliths, ember pits, and expanding crypt rings.
+                </div>
+              </button>
+              <button
+                type="button"
+                id="settings-map-highlands"
+                class="settings-map-card"
+                data-settings-map="highlands"
+              >
+                <div class="settings-map-badge is-emerald">OPEN BIOME</div>
+                <div class="settings-map-title">Highland Wilds</div>
+                <div class="settings-map-desc">
+                  Expansive open valley framed by snow-capped mountains, pine forests, and swaying 3D grass meadows.
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div class="asset-panel settings-toggles-panel">
+            <div class="asset-panel-title">AUDIO &amp; GRAPHICS</div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">Combat &amp; Sanctuary Audio</div>
+                <div class="settings-row-sub">Procedural steel parries, Soul Cleave resonances &amp; NPC whispers</div>
+              </div>
+              <label class="settings-switch">
+                <input id="setting-audio-enabled" type="checkbox" />
+                <span class="settings-switch-label" id="setting-audio-label">MUTED</span>
+              </label>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">Bloom Post-Processing</div>
+                <div class="settings-row-sub">Additive glow on Bonfire flames, parry sparks &amp; Soul arts</div>
+              </div>
+              <label class="settings-switch">
+                <input id="setting-bloom-enabled" type="checkbox" checked />
+                <span class="settings-switch-label" id="setting-bloom-label">ENABLED</span>
+              </label>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">Shadow Quality</div>
+                <div class="settings-row-sub">Toggle crisp dynamic directional shadows across terrain</div>
+              </div>
+              <select id="setting-shadow-quality" class="me-select-sm settings-select-sm">
+                <option value="high">High (PCF Soft Shadows)</option>
+                <option value="balanced">Balanced (Fast Performance)</option>
+              </select>
+            </div>
           </div>
         </div>
       </div>
@@ -314,7 +514,12 @@
               <div class="welcome-eyebrow">EXTERNAL ASSET LOADER</div>
               <h2 id="asset-modal-title" class="asset-modal-title">MODELS &amp; WORLD TEXTURES</h2>
             </div>
-            <button id="btn-close-assets" class="asset-close-btn" type="button" aria-label="Close Asset Loader">✕</button>
+            <div class="sanctuary-header-right">
+              <button id="btn-assets-open-editor" class="asset-slot-edit" type="button">
+                OPEN 3D MODEL EDITOR
+              </button>
+              <button id="btn-close-assets" class="asset-close-btn" type="button" aria-label="Close Asset Loader">✕</button>
+            </div>
           </div>
 
           <div class="asset-target-row">
@@ -364,20 +569,465 @@
         </div>
       </div>
 
+      <!-- Citadel Sanctuary NPCs: Armory, Weapons, Enchanting, Prefix Gamble & Weapon Merge Modal -->
+      <div id="sanctuary-modal" class="asset-modal-overlay hidden" role="dialog" aria-labelledby="sanctuary-modal-title">
+        <div class="asset-modal-card sanctuary-card">
+          <div class="asset-modal-header">
+            <div>
+              <div id="sanctuary-npc-eyebrow" class="welcome-eyebrow">CITADEL SANCTUARY BAZAAR</div>
+              <h2 id="sanctuary-modal-title" class="asset-modal-title">ARMORY, ENCHANTING &amp; FORGE</h2>
+            </div>
+            <div class="sanctuary-header-right">
+              <div class="sanctuary-purse-badge">◈ <span id="sanctuary-souls-value">120</span> SOULS</div>
+              <button id="btn-close-sanctuary" class="asset-close-btn" type="button" aria-label="Close Sanctuary">✕</button>
+            </div>
+          </div>
+
+          <!-- Equipped Summary & Live Combat Stats Strip -->
+          <div id="sanctuary-stats-strip" class="sanctuary-stats-strip"></div>
+
+          <!-- NPC Service Tabs -->
+          <div class="sanctuary-tabs" role="tablist">
+            <button class="sanctuary-tab is-active" type="button" data-tab="shop">HALVAR · ARMORY &amp; WEAPONS</button>
+            <button class="sanctuary-tab" type="button" data-tab="enchant">VESPERA · ENCHANTING</button>
+            <button class="sanctuary-tab" type="button" data-tab="gamble">VESPERA · GAMBLE PREFIX</button>
+            <button class="sanctuary-tab" type="button" data-tab="merge">TORIN · MERGE WEAPONS</button>
+          </div>
+
+          <!-- Action Feedback Banner inside Modal -->
+          <div id="sanctuary-feedback" class="sanctuary-feedback hidden"></div>
+
+          <!-- Dynamic Tab Body -->
+          <div id="sanctuary-body" class="sanctuary-body"></div>
+        </div>
+      </div>
+
+      <!-- Recent Deaths Summary & Bestiary Mastery Modal -->
+      <div id="death-summary-modal" class="asset-modal-overlay hidden" role="dialog" aria-labelledby="death-summary-title">
+        <div class="asset-modal-card death-summary-card">
+          <div class="asset-modal-header">
+            <div>
+              <div class="welcome-eyebrow">FALLEN HOLLOW LEDGER</div>
+              <h2 id="death-summary-title" class="asset-modal-title">RECENT DEATHS &amp; BESTIARY</h2>
+            </div>
+            <button id="btn-close-death-summary" class="asset-close-btn" type="button" aria-label="Close Death Summary">✕</button>
+          </div>
+
+          <div class="death-summary-kpis">
+            <div class="death-kpi-box">
+              <div class="death-kpi-label">TOTAL DEATHS</div>
+              <div id="summary-total-deaths" class="death-kpi-value">0</div>
+            </div>
+            <div class="death-kpi-box">
+              <div class="death-kpi-label">HIGHEST WAVE</div>
+              <div id="summary-highest-wave" class="death-kpi-value">—</div>
+            </div>
+            <div class="death-kpi-box">
+              <div class="death-kpi-label">AVG WAVE REACHED</div>
+              <div id="summary-avg-wave" class="death-kpi-value">—</div>
+            </div>
+            <div class="death-kpi-box">
+              <div class="death-kpi-label">BEST RUN SLAIN</div>
+              <div id="summary-best-kills" class="death-kpi-value">—</div>
+            </div>
+          </div>
+
+          <div class="asset-columns">
+            <div class="asset-panel">
+              <div class="asset-panel-title">TOP 3 ENEMY TYPES CAUSING DEMISE</div>
+              <div id="summary-top-causes" class="death-summary-list">
+                <div class="asset-log-empty">No recent deaths recorded yet.</div>
+              </div>
+            </div>
+            <div class="asset-panel">
+              <div class="asset-panel-title">RECENT DEATHS (WAVE REACHED)</div>
+              <div id="summary-recent-list" class="death-summary-list">
+                <div class="asset-log-empty">Stand fast, Husar — no demises logged.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="asset-panel">
+            <div class="asset-panel-title">BESTIARY PROGRESS (COMBAT LOG DEFEATS)</div>
+            <div id="summary-bestiary-list" class="summary-bestiary-grid"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- You Died / Respawn Overlay -->
       <div id="death-overlay" class="death-overlay hidden" role="dialog" aria-labelledby="death-title">
         <div class="death-banner">
           <h2 id="death-title" class="death-title">YOU DIED</h2>
           <p id="death-stats" class="death-stats">WAVE 1 · 0 HOLLOWS SLAIN</p>
-          <button id="btn-respawn" class="welcome-start-btn respawn-btn" type="button">
-            <span class="welcome-start-text">RISE AT BONFIRE</span>
-            <kbd class="welcome-enter-kbd">ENTER ↵</kbd>
-          </button>
+          <div class="welcome-footer-row">
+            <button id="btn-respawn" class="welcome-start-btn respawn-btn" type="button">
+              <span class="welcome-start-text">RISE AT BONFIRE</span>
+              <kbd class="welcome-enter-kbd">ENTER ↵</kbd>
+            </button>
+            <button id="btn-death-summary" class="asset-secondary-btn" type="button">
+              DEATH SUMMARY
+            </button>
+          </div>
         </div>
       </div>
     </div>
 
-    <script src="./assets/external-asset-loader.js"></script>
+      <!-- 3D Model Asset Editor & Auto-Skeleton Studio Modal -->
+      <div id="model-editor-modal" class="asset-modal-overlay hidden" role="dialog" aria-labelledby="model-editor-title">
+        <div class="asset-modal-card me-modal-card">
+          <div class="asset-modal-header">
+            <div>
+              <div class="welcome-eyebrow">3D ASSET STUDIO &amp; HUMANOID AUTO-RIGGER</div>
+              <h2 id="model-editor-title" class="asset-modal-title">3D MODEL ASSET EDITOR</h2>
+            </div>
+            <div class="me-header-actions">
+              <span id="me-rig-badge" class="me-rig-badge is-none">UNRIGGED</span>
+              <span id="me-stats-badge" class="me-stats-badge">0 MESHES</span>
+              <button id="me-btn-autorig-top" class="sanctuary-action-btn is-cyan" type="button">
+                AUTO-GENERATE SKELETON
+              </button>
+              <button id="btn-close-model-editor" class="asset-close-btn" type="button" aria-label="Close 3D Model Editor">✕</button>
+            </div>
+          </div>
+
+          <div class="me-top-bar">
+            <div class="me-field-inline">
+              <label for="me-target-select" class="asset-target-label">TARGET SLOT</label>
+              <select id="me-target-select" class="asset-target-select me-target-select">
+                <option value="player">Main Character (Husar)</option>
+                <option value="enemy:cultist">Enemy: Hollow Cultist</option>
+                <option value="enemy:boss">Boss: Arch-Hollow Prelate</option>
+                <option value="world:shape">World Map Shape / Surface</option>
+              </select>
+            </div>
+            <div class="me-field-inline">
+              <label for="me-source-name" class="asset-target-label">ASSET NAME</label>
+              <input id="me-source-name" class="me-text-input" type="text" value="HusarKnight_Edited.glb" />
+            </div>
+            <div class="me-top-btns">
+              <input
+                id="me-file-input"
+                type="file"
+                multiple
+                accept=".glb,.gltf,.obj,.fbx,.bin,.mtl"
+                hidden
+              />
+              <input
+                id="me-tex-file-input"
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,.bmp"
+                hidden
+              />
+              <button
+                id="me-btn-import"
+                class="me-mini-btn"
+                type="button"
+                title="Import 3D model (.glb, .gltf, .obj, .fbx) — missing textures are auto-generated"
+              >
+                IMPORT 3D FILE
+              </button>
+              <button id="me-btn-proxy" class="me-mini-btn" type="button">LOAD PROXY</button>
+              <button id="me-btn-reload" class="me-mini-btn" type="button">RELOAD SLOT</button>
+            </div>
+          </div>
+
+          <div id="me-feedback" class="sanctuary-feedback hidden"></div>
+
+          <div class="me-workspace">
+            <!-- Left Inspector & Outliner -->
+            <div class="me-sidebar">
+              <div class="asset-panel me-outliner-panel">
+                <div class="asset-panel-title">PARTS &amp; BONES OUTLINER</div>
+                <div id="me-outliner-list" class="me-outliner-list"></div>
+              </div>
+
+              <div class="me-tabs" role="tablist">
+                <button class="me-tab-btn is-active" type="button" data-me-tab="transform">TRANSFORM</button>
+                <button class="me-tab-btn" type="button" data-me-tab="material">MATERIAL</button>
+                <button class="me-tab-btn" type="button" data-me-tab="skeleton">SKELETON &amp; ANIM</button>
+              </div>
+
+              <!-- Transform Panel -->
+              <div class="me-tab-panel" data-me-panel="transform">
+                <div class="me-control-row">
+                  <span class="me-label">EDIT NODE</span>
+                  <select id="me-transform-scope" class="me-select-sm">
+                    <option value="root">Whole Model Root</option>
+                    <option value="selected">Selected Mesh Part</option>
+                  </select>
+                </div>
+
+                <div class="me-vec-group">
+                  <div class="me-label">POSITION (X / Y / Z)</div>
+                  <div class="me-vec3">
+                    <input id="me-pos-x" class="me-num-input" type="number" step="0.05" value="0" aria-label="Position X" />
+                    <input id="me-pos-y" class="me-num-input" type="number" step="0.05" value="0" aria-label="Position Y" />
+                    <input id="me-pos-z" class="me-num-input" type="number" step="0.05" value="0" aria-label="Position Z" />
+                  </div>
+                </div>
+
+                <div class="me-vec-group">
+                  <div class="me-label">ROTATION DEG (X / Y / Z)</div>
+                  <div class="me-vec3">
+                    <input id="me-rot-x" class="me-num-input" type="number" step="5" value="0" aria-label="Rotation X" />
+                    <input id="me-rot-y" class="me-num-input" type="number" step="5" value="0" aria-label="Rotation Y" />
+                    <input id="me-rot-z" class="me-num-input" type="number" step="5" value="0" aria-label="Rotation Z" />
+                  </div>
+                </div>
+
+                <div class="me-vec-group">
+                  <div class="me-label">UNIFORM SCALE &amp; AXES</div>
+                  <input id="me-scale-uniform" class="me-range" type="range" min="0.1" max="4" step="0.05" value="1" aria-label="Uniform Scale" />
+                  <div class="me-vec3">
+                    <input id="me-scale-x" class="me-num-input" type="number" step="0.05" min="0.05" value="1" aria-label="Scale X" />
+                    <input id="me-scale-y" class="me-num-input" type="number" step="0.05" min="0.05" value="1" aria-label="Scale Y" />
+                    <input id="me-scale-z" class="me-num-input" type="number" step="0.05" min="0.05" value="1" aria-label="Scale Z" />
+                  </div>
+                </div>
+
+                <div class="me-btn-grid">
+                  <button id="me-btn-ground" class="me-mini-btn" type="button">GROUND Y=0</button>
+                  <button id="me-btn-center" class="me-mini-btn" type="button">CENTER X/Z</button>
+                  <button id="me-btn-fit-height" class="me-mini-btn" type="button">FIT GAME SCALE</button>
+                  <button id="me-btn-reset-transform" class="me-mini-btn" type="button">RESET XFORM</button>
+                </div>
+
+                <div class="me-match-box">
+                  <div class="me-label">MATCH ASSET TO ATTACHED OBJECT / SKELETON</div>
+                  <div class="me-rot-quick-row">
+                    <button id="me-rot-y-minus90" class="me-mini-btn" type="button" title="Rotate -90° around Y">↺ Y -90°</button>
+                    <button id="me-rot-y-plus90" class="me-mini-btn" type="button" title="Rotate +90° around Y">↻ Y +90°</button>
+                    <button id="me-rot-y-180" class="me-mini-btn" type="button" title="Flip 180° around Y">⇄ FLIP 180°</button>
+                    <button id="me-rot-x-upright" class="me-mini-btn" type="button" title="Tilt -90° on X (Z-up to Y-up)">⬆ X -90°</button>
+                  </div>
+                  <div class="me-btn-grid">
+                    <button id="me-btn-match-attached" class="sanctuary-action-btn is-cyan" type="button" title="Auto-orient, scale &amp; align to attached character/skeleton bounds">
+                      MATCH ATTACHED / RIG
+                    </button>
+                    <button id="me-btn-match-refit" class="sanctuary-action-btn" type="button" title="Align orientation &amp; scale then refit 17-bone skeleton">
+                      MATCH + REFIT BONES
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Material & PBR Maps Panel -->
+              <div class="me-tab-panel hidden" data-me-panel="material">
+                <label class="me-check-row">
+                  <input id="me-mat-scope-all" type="checkbox" />
+                  <span>Edit All Meshes Together</span>
+                </label>
+
+                <div class="me-color-pair">
+                  <label class="me-color-field">
+                    <span class="me-label">ALBEDO</span>
+                    <input id="me-mat-color" type="color" value="#888888" />
+                  </label>
+                  <label class="me-color-field">
+                    <span class="me-label">EMISSIVE</span>
+                    <input id="me-mat-emissive" type="color" value="#000000" />
+                  </label>
+                </div>
+
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">EMISSIVE INTENSITY</span>
+                    <span id="me-mat-emissive-val" class="me-val">0.00</span>
+                  </div>
+                  <input id="me-mat-emissive-int" class="me-range" type="range" min="0" max="3" step="0.05" value="0" />
+                </div>
+
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">ROUGHNESS</span>
+                    <span id="me-mat-roughness-val" class="me-val">0.50</span>
+                  </div>
+                  <input id="me-mat-roughness" class="me-range" type="range" min="0" max="1" step="0.02" value="0.5" />
+                </div>
+
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">METALNESS</span>
+                    <span id="me-mat-metalness-val" class="me-val">0.30</span>
+                  </div>
+                  <input id="me-mat-metalness" class="me-range" type="range" min="0" max="1" step="0.02" value="0.3" />
+                </div>
+
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">OPACITY</span>
+                    <span id="me-mat-opacity-val" class="me-val">1.00</span>
+                  </div>
+                  <input id="me-mat-opacity" class="me-range" type="range" min="0.1" max="1" step="0.05" value="1" />
+                </div>
+
+                <div class="me-check-grid">
+                  <label class="me-check-row">
+                    <input id="me-mat-doubleside" type="checkbox" />
+                    <span>Double-Sided</span>
+                  </label>
+                  <label class="me-check-row">
+                    <input id="me-mat-flat" type="checkbox" />
+                    <span>Flat Shading</span>
+                  </label>
+                </div>
+
+                <div class="me-tex-grid">
+                  <button
+                    id="me-btn-autogen-tex"
+                    class="sanctuary-action-btn is-cyan me-full-btn"
+                    type="button"
+                    title="Auto-generate procedural Albedo, Normal, and Roughness textures onto the model"
+                  >
+                    AUTO-GENERATE PBR TEXTURES
+                  </button>
+                  <div class="me-tex-row">
+                    <span class="me-label">COLOR MAP</span>
+                    <div class="me-tex-btns">
+                      <button class="me-mini-btn" type="button" data-me-tex-upload="color">SET</button>
+                      <button class="me-mini-btn" type="button" data-me-tex-clear="color">CLR</button>
+                    </div>
+                  </div>
+                  <div class="me-tex-row">
+                    <span class="me-label">NORMAL MAP</span>
+                    <div class="me-tex-btns">
+                      <button class="me-mini-btn" type="button" data-me-tex-upload="normal">SET</button>
+                      <button class="me-mini-btn" type="button" data-me-tex-clear="normal">CLR</button>
+                    </div>
+                  </div>
+                  <div class="me-tex-row">
+                    <span class="me-label">ROUGHNESS MAP</span>
+                    <div class="me-tex-btns">
+                      <button class="me-mini-btn" type="button" data-me-tex-upload="roughness">SET</button>
+                      <button class="me-mini-btn" type="button" data-me-tex-clear="roughness">CLR</button>
+                    </div>
+                  </div>
+                  <div class="me-tex-row">
+                    <span class="me-label">METALNESS MAP</span>
+                    <div class="me-tex-btns">
+                      <button class="me-mini-btn" type="button" data-me-tex-upload="metalness">SET</button>
+                      <button class="me-mini-btn" type="button" data-me-tex-clear="metalness">CLR</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Skeleton Auto-Rigger & Animation Panel -->
+              <div class="me-tab-panel hidden" data-me-panel="skeleton">
+                <div id="me-rig-diag" class="me-rig-diag">Inspecting skeleton...</div>
+                <button id="me-btn-autorig" class="sanctuary-action-btn is-cyan me-full-btn" type="button">
+                  AUTO-GENERATE 17-BONE SKELETON
+                </button>
+                <button id="me-btn-match-skeleton" class="sanctuary-action-btn me-full-btn" type="button">
+                  MATCH CHARACTER ROTATION &amp; SCALE TO SKELETON
+                </button>
+
+                <div class="me-control-row">
+                  <span class="me-label">POSE BONE</span>
+                  <select id="me-bone-select" class="me-select-sm"></select>
+                </div>
+
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">BONE ROT X</span>
+                    <span id="me-bone-rx-val" class="me-val">0°</span>
+                  </div>
+                  <input id="me-bone-rx" class="me-range" type="range" min="-150" max="150" step="1" value="0" />
+                </div>
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">BONE ROT Y</span>
+                    <span id="me-bone-ry-val" class="me-val">0°</span>
+                  </div>
+                  <input id="me-bone-ry" class="me-range" type="range" min="-150" max="150" step="1" value="0" />
+                </div>
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">BONE ROT Z</span>
+                    <span id="me-bone-rz-val" class="me-val">0°</span>
+                  </div>
+                  <input id="me-bone-rz" class="me-range" type="range" min="-150" max="150" step="1" value="0" />
+                </div>
+
+                <div class="me-btn-grid">
+                  <button id="me-btn-reset-bone" class="me-mini-btn" type="button">RESET BONE</button>
+                  <button id="me-btn-reset-pose" class="me-mini-btn" type="button">REST POSE</button>
+                </div>
+
+                <div class="me-control-row">
+                  <span class="me-label">ANIM CLIP</span>
+                  <select id="me-anim-clip" class="me-select-sm"></select>
+                </div>
+
+                <div class="me-btn-grid">
+                  <button id="me-anim-play" class="me-mini-btn" type="button">PLAY CLIP</button>
+                  <button id="me-anim-stop" class="me-mini-btn" type="button">STOP &amp; POSE</button>
+                </div>
+
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">PLAYBACK SPEED</span>
+                    <span id="me-anim-speed-val" class="me-val">1.0×</span>
+                  </div>
+                  <input id="me-anim-speed" class="me-range" type="range" min="0.2" max="2" step="0.1" value="1" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Right 3D Studio Viewport -->
+            <div class="me-viewport-col">
+              <div class="me-viewport-toolbar">
+                <button id="me-btn-toggle-skeleton" class="me-mini-btn is-active" type="button">BONES</button>
+                <button id="me-btn-toggle-wire" class="me-mini-btn" type="button">WIREFRAME</button>
+                <button id="me-btn-toggle-bounds" class="me-mini-btn" type="button">BOUNDS</button>
+                <button id="me-btn-toggle-turntable" class="me-mini-btn" type="button">TURNTABLE</button>
+                <button id="me-btn-frame" class="me-mini-btn" type="button">FRAME VIEW</button>
+                <span class="me-viewport-hint">Drag to Orbit · Scroll Zoom · Click Part to Select · Drop .GLB/.OBJ/.FBX</span>
+              </div>
+              <div id="me-viewport-host" class="me-viewport-host"></div>
+            </div>
+          </div>
+
+          <div class="me-footer-bar">
+            <span class="me-footer-note">
+              Static characters without a skeleton are automatically rigged with a 17-bone humanoid hierarchy on Apply.
+            </span>
+            <div class="me-footer-actions">
+              <button id="me-btn-export" class="sanctuary-action-btn is-cyan" type="button">
+                EXPORT .GLB
+              </button>
+              <button id="me-btn-apply" class="sanctuary-action-btn" type="button">
+                APPLY TO GAME SLOT
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Fullscreen Contextual Loading Curtain (Map Switch, Game Entry, Bonfire Respawn, 3D Editor & Asset Import) -->
+      <div id="loading-screen-overlay" class="loading-screen-overlay hidden" role="status" aria-live="polite" aria-hidden="true">
+        <div id="loading-screen-card" class="loading-screen-card theme-gold">
+          <div class="loading-crest" aria-hidden="true">
+            <div class="loading-crest-ring"></div>
+            <div class="loading-crest-ring is-inner"></div>
+            <div class="loading-crest-diamond"></div>
+          </div>
+          <div id="loading-screen-eyebrow" class="loading-screen-eyebrow">PREPARING REALM</div>
+          <h2 id="loading-screen-title" class="loading-screen-title">ENTERING ASH CITADEL</h2>
+          <div class="loading-bar-head">
+            <span id="loading-screen-status" class="loading-screen-status">Compiling shaders &amp; world geometry...</span>
+            <span id="loading-screen-pct" class="loading-screen-pct">0%</span>
+          </div>
+          <div class="loading-bar-track">
+            <div id="loading-screen-bar-fill" class="loading-bar-fill" style="width: 0%"></div>
+          </div>
+          <p id="loading-screen-tip" class="loading-screen-tip">
+            Raise your shield right before impact for a crisp Parry and massive stagger.
+          </p>
+        </div>
+      </div>
+
+      <script src="./assets/external-asset-loader.js"></script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

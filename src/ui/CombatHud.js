@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 
+const BESTIARY_DEFEATS_STORAGE_KEY = 'husar_souls_bestiary_defeats_v1';
+
 const BESTIARY_ENTRIES = {
   'Hollow Cultist': {
     rank: 'ASH CITADEL ZEALOT',
     isBoss: false,
+    masteryTarget: 25,
     weakness: 'Backstab Criticals (1.75x), Shield Parries (1.55s Stagger), Heavy Combo Strikes 3-5',
     lore: 'Once devout wardens of the Ash Spire, their flesh withered into parchment as they drank cinder-ash to outlive the fading flame.',
   },
   'Arch-Hollow Prelate': {
     rank: 'CITADEL BOSS · PHASE II AT 50% HP',
     isBoss: true,
+    masteryTarget: 5,
     weakness: 'Heavy Attacks & Parries break Stun Gauge for Critical Riposte (2.15x), Soul Cleave [E], Rear Backstabs',
     lore: 'First Choir-Master of the Hollow Cult. Below half vitality he unseals an abyssal blood-shroud that hastens every strike.',
   },
@@ -27,8 +31,24 @@ export function createCombatHud({
   onOpenAssets,
   onCloseAssets,
   onAttachAssetFiles,
+  onExportAssetSlot,
   onResetAssetSlot,
   getAssetSlotsState,
+  onOpenDeathSummary,
+  onCloseDeathSummary,
+  getDeathSummaryData,
+  onOpenSanctuary,
+  onCloseSanctuary,
+  onInteractNpc,
+  getSanctuaryState,
+  onSanctuaryAction,
+  onOpenModelEditor,
+  onEditAssetSlot,
+  onOpenSettings,
+  onCloseSettings,
+  onChangeSettings,
+  getSettingsState,
+  loadingScreen,
 }) {
   const hpFillEl = document.getElementById('hud-hp-fill');
   const hpTrailEl = document.getElementById('hud-hp-trail');
@@ -40,9 +60,22 @@ export function createCombatHud({
   const soulTrailEl = document.getElementById('hud-soul-trail');
   const soulTextEl = document.getElementById('hud-soul-text');
   const soulReadyBadgeEl = document.getElementById('soul-ready-badge');
+  const soulAbsorptionBadgeEl = document.getElementById('soul-absorption-badge');
+  const soulAbsorptionValueEl = document.getElementById('soul-absorption-value');
+  let soulAbsorptionUiTimer = null;
+  const soulShatterBuffEl = document.getElementById('soul-shatter-buff');
+  const soulShatterTimerEl = document.getElementById('soul-shatter-timer');
+  const soulsBalanceEl = document.getElementById('hud-souls-balance');
+  const soulsPillEl = document.getElementById('hud-souls-pill');
+  const safeAreaBadgeEl = document.getElementById('safe-area-badge');
 
+  const staminaContainerEl = document.getElementById('stamina-meter-container');
   const staminaFillEl = document.getElementById('hud-stamina-fill');
+  const staminaTextEl = document.getElementById('hud-stamina-text');
   const staminaTrackEl = document.querySelector('.stamina-track');
+  const staminaThresholdTickEl = document.getElementById('stamina-threshold-tick');
+  const staminaRollAlertEl = document.getElementById('stamina-roll-alert');
+  let isStaminaFlashActive = false;
   const wavePillEl = document.getElementById('hud-wave-pill');
   const deathsPillEl = document.getElementById('hud-deaths-pill');
   const deathsCountEl = document.getElementById('hud-deaths-count');
@@ -63,6 +96,54 @@ export function createCombatHud({
   const bestiaryTitleEl = document.getElementById('bestiary-card-title');
   const bestiaryWeaknessEl = document.getElementById('bestiary-card-weakness');
   const bestiaryLoreEl = document.getElementById('bestiary-card-lore');
+  const bestiaryProgressTextEl = document.getElementById('bestiary-card-progress-text');
+  const bestiaryProgressFillEl = document.getElementById('bestiary-card-progress-fill');
+
+  const deathSummaryModalEl = document.getElementById('death-summary-modal');
+  const btnCloseDeathSummaryEl = document.getElementById('btn-close-death-summary');
+  const btnWelcomeDeathsEl = document.getElementById('btn-welcome-deaths');
+  const btnDeathSummaryEl = document.getElementById('btn-death-summary');
+  const summaryTotalDeathsEl = document.getElementById('summary-total-deaths');
+  const summaryHighestWaveEl = document.getElementById('summary-highest-wave');
+  const summaryAvgWaveEl = document.getElementById('summary-avg-wave');
+  const summaryBestKillsEl = document.getElementById('summary-best-kills');
+  const summaryTopCausesEl = document.getElementById('summary-top-causes');
+  const summaryRecentListEl = document.getElementById('summary-recent-list');
+  const summaryBestiaryListEl = document.getElementById('summary-bestiary-list');
+
+  function loadBestiaryDefeats() {
+    const base = { 'Hollow Cultist': 0, 'Arch-Hollow Prelate': 0 };
+    try {
+      const raw = localStorage.getItem(BESTIARY_DEFEATS_STORAGE_KEY);
+      if (!raw) return base;
+      const parsed = JSON.parse(raw);
+      for (const key of Object.keys(BESTIARY_ENTRIES)) {
+        const val = Number(parsed?.[key]);
+        if (Number.isFinite(val) && val > 0) base[key] = Math.floor(val);
+      }
+    } catch (_err) {
+      // Ignore storage errors
+    }
+    return base;
+  }
+
+  function saveBestiaryDefeats() {
+    try {
+      localStorage.setItem(BESTIARY_DEFEATS_STORAGE_KEY, JSON.stringify(bestiaryDefeats));
+    } catch (_err) {
+      // Ignore storage errors
+    }
+  }
+
+  const bestiaryDefeats = loadBestiaryDefeats();
+
+  function getBestiaryEntryProgress(enemyKey) {
+    const info = BESTIARY_ENTRIES[enemyKey];
+    const target = info?.masteryTarget || 10;
+    const defeated = bestiaryDefeats[enemyKey] || 0;
+    const pct = Math.min(100, Math.round((defeated / target) * 100));
+    return { defeated, target, pct };
+  }
 
   const comboWidgetEl = document.getElementById('combo-chain-widget');
   const comboHitCountEl = document.getElementById('combo-hit-count');
@@ -77,6 +158,11 @@ export function createCombatHud({
   const soulEchoWidgetEl = document.getElementById('soul-echo-interact-widget');
   const btnRetrieveEchoEl = document.getElementById('btn-retrieve-echo');
   const soulEchoPromptTextEl = document.getElementById('soul-echo-prompt-text');
+
+  const npcInteractWidgetEl = document.getElementById('npc-interact-widget');
+  const btnInteractNpcEl = document.getElementById('btn-interact-npc');
+  const npcInteractLabelEl = document.getElementById('npc-interact-label');
+  const npcInteractRoleEl = document.getElementById('npc-interact-role');
 
   const bossHpContainerEl = document.getElementById('boss-hp-container');
   const bossNameLabelEl = document.getElementById('boss-name-label');
@@ -106,6 +192,9 @@ export function createCombatHud({
 
   const btnOpenAssets = document.getElementById('btn-open-assets');
   const btnWelcomeAssets = document.getElementById('btn-welcome-assets');
+  const btnOpenModelEditor = document.getElementById('btn-open-model-editor');
+  const btnWelcomeModelEditor = document.getElementById('btn-welcome-model-editor');
+  const btnAssetsOpenEditor = document.getElementById('btn-assets-open-editor');
   const assetModalEl = document.getElementById('asset-loader-modal');
   const btnCloseAssets = document.getElementById('btn-close-assets');
   const assetTargetSelectEl = document.getElementById('asset-target-select');
@@ -114,6 +203,35 @@ export function createCombatHud({
   const btnBrowseAssets = document.getElementById('btn-browse-assets');
   const assetSlotsListEl = document.getElementById('asset-slots-list');
   const assetMatchLogEl = document.getElementById('asset-match-log');
+
+  const btnOpenSanctuary = document.getElementById('btn-open-sanctuary');
+  const btnWelcomeSanctuary = document.getElementById('btn-welcome-sanctuary');
+  const sanctuaryModalEl = document.getElementById('sanctuary-modal');
+  const btnCloseSanctuary = document.getElementById('btn-close-sanctuary');
+  const sanctuaryEyebrowEl = document.getElementById('sanctuary-npc-eyebrow');
+  const sanctuarySoulsValueEl = document.getElementById('sanctuary-souls-value');
+  const sanctuaryStatsStripEl = document.getElementById('sanctuary-stats-strip');
+  const sanctuaryTabBtns = Array.from(document.querySelectorAll('.sanctuary-tab'));
+  const sanctuaryFeedbackEl = document.getElementById('sanctuary-feedback');
+  const sanctuaryBodyEl = document.getElementById('sanctuary-body');
+
+  // Preloader UI & Game Settings Modal Elements
+  const preloaderBoxEl = document.getElementById('preloader-status-box');
+  const preloaderTextEl = document.getElementById('preloader-status-text');
+  const preloaderPctEl = document.getElementById('preloader-pct');
+  const preloaderBarFillEl = document.getElementById('preloader-bar-fill');
+  const welcomeMapCards = Array.from(document.querySelectorAll('.welcome-map-card'));
+
+  const settingsModalEl = document.getElementById('settings-modal');
+  const btnOpenSettingsEl = document.getElementById('btn-open-settings');
+  const btnWelcomeSettingsEl = document.getElementById('btn-welcome-settings');
+  const btnCloseSettingsEl = document.getElementById('btn-close-settings');
+  const settingsMapCards = Array.from(document.querySelectorAll('[data-settings-map]'));
+  const settingAudioEnabledEl = document.getElementById('setting-audio-enabled');
+  const settingAudioLabelEl = document.getElementById('setting-audio-label');
+  const settingBloomEnabledEl = document.getElementById('setting-bloom-enabled');
+  const settingBloomLabelEl = document.getElementById('setting-bloom-label');
+  const settingShadowQualityEl = document.getElementById('setting-shadow-quality');
 
   let bannerTimeout = null;
   const MAX_LOG_ENTRIES = 8;
@@ -124,6 +242,7 @@ export function createCombatHud({
   btnMute?.addEventListener('click', () => onToggleMute?.());
   btnRestBonfireEl?.addEventListener('click', () => onBonfireRest?.());
   btnRetrieveEchoEl?.addEventListener('click', () => onRetrieveEcho?.());
+  btnInteractNpcEl?.addEventListener('click', () => onInteractNpc?.());
 
   function renderAssetSlots() {
     if (!assetSlotsListEl || !getAssetSlotsState) return;
@@ -142,18 +261,86 @@ export function createCombatHud({
       status.textContent = item.activeName ? `Custom: ${item.activeName}` : 'Procedural / Default';
       info.appendChild(title);
       info.appendChild(status);
+      if (item.skeletonSummary) {
+        const skelBadge = document.createElement('div');
+        skelBadge.className = 'asset-slot-skeleton';
+        skelBadge.textContent = item.skeletonSummary;
+        info.appendChild(skelBadge);
+      }
       row.appendChild(info);
 
-      if (item.activeName) {
-        const resetBtn = document.createElement('button');
-        resetBtn.type = 'button';
-        resetBtn.className = 'asset-slot-reset';
-        resetBtn.textContent = 'RESET';
-        resetBtn.addEventListener('click', () => {
-          onResetAssetSlot?.(item.key);
-          renderAssetSlots();
-        });
-        row.appendChild(resetBtn);
+      const isModelSlot =
+        item.key === 'player' ||
+        item.key === 'enemy:cultist' ||
+        item.key === 'enemy:boss' ||
+        item.key === 'world:shape';
+
+      if (item.activeName || isModelSlot) {
+        const actionsWrap = document.createElement('div');
+        actionsWrap.className = 'asset-slot-actions';
+
+        if (isModelSlot && onEditAssetSlot) {
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'asset-slot-edit';
+          editBtn.textContent = 'EDIT 3D';
+          editBtn.title = 'Open this slot in the 3D Model Asset Editor & Auto-Rigger';
+          editBtn.addEventListener('click', () => {
+            setAssetModalVisible(false);
+            onEditAssetSlot(item.key);
+          });
+          actionsWrap.appendChild(editBtn);
+        }
+
+        if (item.hasModel && onExportAssetSlot) {
+          const exportBtn = document.createElement('button');
+          exportBtn.type = 'button';
+          exportBtn.className = 'asset-slot-export';
+          exportBtn.textContent = 'EXPORT .GLB';
+          exportBtn.title = 'Export this attached 3D model as a binary .glb file';
+          exportBtn.addEventListener('click', async () => {
+            exportBtn.disabled = true;
+            exportBtn.textContent = 'EXPORTING...';
+            try {
+              const res = await onExportAssetSlot(item.key);
+              if (assetMatchLogEl && res) {
+                if (assetMatchLogEl.querySelector('.asset-log-empty')) {
+                  assetMatchLogEl.innerHTML = '';
+                }
+                const div = document.createElement('div');
+                div.className = 'asset-log-item';
+                const strong = document.createElement('strong');
+                strong.textContent = res.ok ? res.fileName : item.key;
+                div.appendChild(strong);
+                div.appendChild(
+                  document.createTextNode(
+                    res.ok
+                      ? ` → exported (${Math.max(1, Math.round((res.bytes || 0) / 1024))} KB)`
+                      : ` → export failed (${res.error || 'unknown error'})`
+                  )
+                );
+                assetMatchLogEl.prepend(div);
+              }
+            } finally {
+              exportBtn.disabled = false;
+              exportBtn.textContent = 'EXPORT .GLB';
+            }
+          });
+          actionsWrap.appendChild(exportBtn);
+        }
+
+        if (item.activeName) {
+          const resetBtn = document.createElement('button');
+          resetBtn.type = 'button';
+          resetBtn.className = 'asset-slot-reset';
+          resetBtn.textContent = 'RESET';
+          resetBtn.addEventListener('click', () => {
+            onResetAssetSlot?.(item.key);
+            renderAssetSlots();
+          });
+          actionsWrap.appendChild(resetBtn);
+        }
+        row.appendChild(actionsWrap);
       }
 
       assetSlotsListEl.appendChild(row);
@@ -175,21 +362,42 @@ export function createCombatHud({
   async function handleIncomingAssetFiles(fileList) {
     if (!fileList || fileList.length === 0 || !onAttachAssetFiles) return;
     const target = assetTargetSelectEl?.value || 'auto';
-    const results = await onAttachAssetFiles(fileList, target);
-    renderAssetSlots();
-    if (assetMatchLogEl && Array.isArray(results) && results.length > 0) {
-      if (assetMatchLogEl.querySelector('.asset-log-empty')) {
-        assetMatchLogEl.innerHTML = '';
+    const runAttach = async (update) => {
+      update?.({ progress: 25, status: `Parsing ${fileList.length} file(s)...` });
+      const results = await onAttachAssetFiles(fileList, target);
+      update?.({ progress: 85, status: 'Refreshing asset slots & rig summaries...' });
+      renderAssetSlots();
+      if (assetMatchLogEl && Array.isArray(results) && results.length > 0) {
+        if (assetMatchLogEl.querySelector('.asset-log-empty')) {
+          assetMatchLogEl.innerHTML = '';
+        }
+        for (const r of results) {
+          const div = document.createElement('div');
+          div.className = 'asset-log-item';
+          const fileStrong = document.createElement('strong');
+          fileStrong.textContent = r.fileName;
+          div.appendChild(fileStrong);
+          div.appendChild(document.createTextNode(` → ${r.target} [${r.slot}] (${r.status})`));
+          assetMatchLogEl.prepend(div);
+        }
       }
-      for (const r of results) {
-        const div = document.createElement('div');
-        div.className = 'asset-log-item';
-        const fileStrong = document.createElement('strong');
-        fileStrong.textContent = r.fileName;
-        div.appendChild(fileStrong);
-        div.appendChild(document.createTextNode(` → ${r.target} [${r.slot}] (${r.status})`));
-        assetMatchLogEl.prepend(div);
-      }
+      return results;
+    };
+
+    if (loadingScreen?.runTask) {
+      await loadingScreen.runTask(
+        {
+          eyebrow: 'EXTERNAL ASSET LOADER',
+          title: 'ATTACHING 3D ASSETS',
+          status: 'Reading model & texture files...',
+          progress: 12,
+          theme: 'cyan',
+          minDurationMs: 240,
+        },
+        runAttach
+      );
+    } else {
+      await runAttach();
     }
   }
 
@@ -200,6 +408,17 @@ export function createCombatHud({
   btnWelcomeAssets?.addEventListener('click', () => {
     onOpenAssets?.();
     setAssetModalVisible(true);
+  });
+  btnOpenModelEditor?.addEventListener('click', () => onOpenModelEditor?.('player'));
+  btnWelcomeModelEditor?.addEventListener('click', () => onOpenModelEditor?.('player'));
+  btnAssetsOpenEditor?.addEventListener('click', () => {
+    setAssetModalVisible(false);
+    const val = assetTargetSelectEl?.value;
+    const target =
+      val === 'player' || val === 'enemy:cultist' || val === 'enemy:boss' || val === 'world:shape'
+        ? val
+        : 'player';
+    onOpenModelEditor?.(target);
   });
   btnCloseAssets?.addEventListener('click', () => {
     setAssetModalVisible(false);
@@ -225,11 +444,977 @@ export function createCombatHud({
     }
   });
 
-  function setWelcomeVisible(visible, buttonLabel = 'ENTER THE CITADEL') {
+  function renderDeathSummary(summaryData) {
+    const data = summaryData || getDeathSummaryData?.() || { totalDeaths: 0, recentDeaths: [] };
+    const recent = Array.isArray(data.recentDeaths) ? data.recentDeaths : [];
+    const totalDeaths = Math.max(recent.length, Number(data.totalDeaths) || 0);
+
+    if (summaryTotalDeathsEl) summaryTotalDeathsEl.textContent = String(totalDeaths);
+
+    if (recent.length > 0) {
+      let maxWave = 0;
+      let sumWave = 0;
+      let maxKills = 0;
+      const causeMap = new Map();
+
+      recent.forEach((d, idx) => {
+        const w = Math.max(1, Number(d.wave) || 1);
+        const k = Math.max(0, Number(d.kills) || 0);
+        const cause = String(d.cause || 'Hollow Cultist');
+        if (w > maxWave) maxWave = w;
+        if (k > maxKills) maxKills = k;
+        sumWave += w;
+
+        const existing = causeMap.get(cause) || { cause, count: 0, latestIdx: idx };
+        existing.count += 1;
+        existing.latestIdx = Math.min(existing.latestIdx, idx);
+        causeMap.set(cause, existing);
+      });
+
+      if (summaryHighestWaveEl) summaryHighestWaveEl.textContent = `WAVE ${maxWave}`;
+      if (summaryAvgWaveEl) summaryAvgWaveEl.textContent = (sumWave / recent.length).toFixed(1);
+      if (summaryBestKillsEl) summaryBestKillsEl.textContent = String(maxKills);
+
+      if (summaryTopCausesEl) {
+        summaryTopCausesEl.innerHTML = '';
+        const topThree = Array.from(causeMap.values())
+          .sort((a, b) => b.count - a.count || a.latestIdx - b.latestIdx)
+          .slice(0, 3);
+
+        topThree.forEach((item, rankIdx) => {
+          const sharePct = Math.round((item.count / recent.length) * 100);
+          const row = document.createElement('div');
+          row.className = 'death-cause-row';
+
+          const top = document.createElement('div');
+          top.className = 'death-cause-top';
+
+          const left = document.createElement('div');
+          const rankSpan = document.createElement('span');
+          rankSpan.className = 'death-cause-rank';
+          rankSpan.textContent = `#${rankIdx + 1}`;
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'death-cause-name';
+          nameSpan.textContent = item.cause;
+          left.appendChild(rankSpan);
+          left.appendChild(nameSpan);
+
+          const meta = document.createElement('span');
+          meta.className = 'death-cause-meta';
+          meta.textContent = `${item.count} ${item.count === 1 ? 'demise' : 'demises'} (${sharePct}%)`;
+
+          top.appendChild(left);
+          top.appendChild(meta);
+          row.appendChild(top);
+
+          const track = document.createElement('div');
+          track.className = 'death-cause-bar-track';
+          const fill = document.createElement('div');
+          fill.className = 'death-cause-bar-fill';
+          fill.style.width = `${Math.max(8, sharePct)}%`;
+          track.appendChild(fill);
+          row.appendChild(track);
+
+          summaryTopCausesEl.appendChild(row);
+        });
+      }
+
+      if (summaryRecentListEl) {
+        summaryRecentListEl.innerHTML = '';
+        for (const entry of recent.slice(0, 10)) {
+          const row = document.createElement('div');
+          row.className = 'recent-death-row';
+
+          const left = document.createElement('span');
+          left.className = 'recent-death-wave';
+          left.textContent = `WAVE ${Math.max(1, Number(entry.wave) || 1)} · ${Math.max(0, Number(entry.kills) || 0)} SLAIN`;
+
+          const right = document.createElement('span');
+          right.className = 'recent-death-cause';
+          right.textContent = `Slain by ${entry.cause || 'Hollow Cultist'}`;
+
+          row.appendChild(left);
+          row.appendChild(right);
+          summaryRecentListEl.appendChild(row);
+        }
+      }
+    } else {
+      if (summaryHighestWaveEl) summaryHighestWaveEl.textContent = '—';
+      if (summaryAvgWaveEl) summaryAvgWaveEl.textContent = '—';
+      if (summaryBestKillsEl) summaryBestKillsEl.textContent = '—';
+      if (summaryTopCausesEl) {
+        summaryTopCausesEl.innerHTML = '<div class="asset-log-empty">No recent deaths recorded yet.</div>';
+      }
+      if (summaryRecentListEl) {
+        summaryRecentListEl.innerHTML = '<div class="asset-log-empty">Stand fast, Husar — no demises logged.</div>';
+      }
+    }
+
+    if (summaryBestiaryListEl) {
+      summaryBestiaryListEl.innerHTML = '';
+      for (const [enemyName, info] of Object.entries(BESTIARY_ENTRIES)) {
+        const prog = getBestiaryEntryProgress(enemyName);
+        const card = document.createElement('div');
+        card.className = `summary-bestiary-item${info.isBoss ? ' is-boss' : ''}`;
+
+        const head = document.createElement('div');
+        head.className = 'summary-bestiary-head';
+        const title = document.createElement('span');
+        title.className = 'summary-bestiary-name';
+        title.textContent = enemyName;
+        const pctEl = document.createElement('span');
+        pctEl.className = 'summary-bestiary-pct';
+        pctEl.textContent = `${prog.pct}%`;
+        head.appendChild(title);
+        head.appendChild(pctEl);
+        card.appendChild(head);
+
+        const track = document.createElement('div');
+        track.className = 'bestiary-progress-track';
+        const fill = document.createElement('div');
+        fill.className = 'bestiary-progress-fill';
+        fill.style.width = `${prog.pct}%`;
+        if (info.isBoss) {
+          fill.style.background = 'linear-gradient(90deg, #981d5c 0%, #ff7ad4 100%)';
+        }
+        track.appendChild(fill);
+        card.appendChild(track);
+
+        const sub = document.createElement('div');
+        sub.className = 'summary-bestiary-sub';
+        sub.textContent = `${prog.defeated} / ${prog.target} defeated in combat log`;
+        card.appendChild(sub);
+
+        summaryBestiaryListEl.appendChild(card);
+      }
+    }
+  }
+
+  function setDeathSummaryModalVisible(visible) {
+    if (!deathSummaryModalEl) return;
+    deathSummaryModalEl.classList.toggle('hidden', !visible);
+    if (visible) {
+      renderDeathSummary();
+    }
+  }
+
+  function isDeathSummaryModalOpen() {
+    return Boolean(deathSummaryModalEl && !deathSummaryModalEl.classList.contains('hidden'));
+  }
+
+  function openDeathSummary() {
+    onOpenDeathSummary?.();
+    setDeathSummaryModalVisible(true);
+  }
+
+  deathsPillEl?.addEventListener('click', openDeathSummary);
+  btnWelcomeDeathsEl?.addEventListener('click', openDeathSummary);
+  btnDeathSummaryEl?.addEventListener('click', openDeathSummary);
+  btnCloseDeathSummaryEl?.addEventListener('click', () => {
+    setDeathSummaryModalVisible(false);
+    onCloseDeathSummary?.();
+  });
+
+  let activeSanctuaryTab = 'shop';
+  let selectedEnchantUid = '';
+  let selectedGambleUid = '';
+  let selectedMergePrimaryUid = '';
+  let selectedMergeSacrificeUid = '';
+  let sanctuaryFeedbackTimer = null;
+
+  function setSanctuaryFeedback(message, tone = 'info') {
+    if (!sanctuaryFeedbackEl) return;
+    if (!message) {
+      sanctuaryFeedbackEl.classList.add('hidden');
+      sanctuaryFeedbackEl.textContent = '';
+      return;
+    }
+    sanctuaryFeedbackEl.classList.remove('hidden', 'is-error', 'is-gold');
+    if (tone === 'error') sanctuaryFeedbackEl.classList.add('is-error');
+    else if (tone === 'gold') sanctuaryFeedbackEl.classList.add('is-gold');
+    sanctuaryFeedbackEl.textContent = message;
+    if (sanctuaryFeedbackTimer) clearTimeout(sanctuaryFeedbackTimer);
+    sanctuaryFeedbackTimer = setTimeout(() => {
+      sanctuaryFeedbackEl.classList.add('hidden');
+    }, 4500);
+  }
+
+  function makeSanctuaryBtn(label, className, onClick, disabled = false) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `sanctuary-action-btn${className ? ` ${className}` : ''}`;
+    btn.textContent = label;
+    btn.disabled = Boolean(disabled);
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function makeSectionHeader(titleText, subText) {
+    const head = document.createElement('div');
+    head.className = 'sanctuary-section-head';
+    const title = document.createElement('div');
+    title.className = 'sanctuary-section-title';
+    title.textContent = titleText;
+    const sub = document.createElement('div');
+    sub.className = 'sanctuary-section-sub';
+    sub.textContent = subText;
+    head.appendChild(title);
+    head.appendChild(sub);
+    return head;
+  }
+
+  function renderSanctuaryModal() {
+    if (!sanctuaryBodyEl || !getSanctuaryState) return;
+    const data = getSanctuaryState();
+    if (!data) return;
+
+    const { snapshot, derived, helpers } = data;
+    const rarityColors = snapshot.rarityColors || {};
+
+    if (sanctuarySoulsValueEl) {
+      sanctuarySoulsValueEl.textContent = String(snapshot.soulsBalance);
+    }
+
+    const tabEyebrows = {
+      shop: 'HALVAR THE ARMORER · WEAPONS & ARMORY SHOP',
+      enchant: 'VESPERA THE RUNESMITH · ITEM ENCHANTING & RUNES',
+      gamble: 'VESPERA THE RUNESMITH · PREFIX GAMBLING',
+      merge: 'TORIN THE FORGEMASTER · ANVIL WEAPON MERGING',
+    };
+    if (sanctuaryEyebrowEl) {
+      sanctuaryEyebrowEl.textContent = tabEyebrows[activeSanctuaryTab] || 'CITADEL SANCTUARY BAZAAR';
+    }
+
+    for (const tabBtn of sanctuaryTabBtns) {
+      tabBtn.classList.toggle('is-active', tabBtn.dataset.tab === activeSanctuaryTab);
+    }
+
+    if (sanctuaryStatsStripEl) {
+      sanctuaryStatsStripEl.innerHTML = '';
+      const chips = [
+        ['WEAPON', derived.weapon.fullName],
+        ['ATK BONUS', `+${derived.weaponDamageBonus} (${Math.round(derived.weaponDamageMult * 100)}%)`],
+        ['ARMOR', derived.armor.fullName],
+        ['VITALITY', `${120 + derived.bonusMaxHp} HP`],
+        ['MITIGATION', `${Math.round(derived.armorReduction * 100)}%`],
+        ['SOUL RATE', `${Math.round(derived.soulGainMult * 100)}%`],
+      ];
+      for (const [k, v] of chips) {
+        const chip = document.createElement('div');
+        chip.className = 'sanctuary-stat-chip';
+        chip.appendChild(document.createTextNode(`${k}: `));
+        const strong = document.createElement('strong');
+        strong.textContent = String(v);
+        chip.appendChild(strong);
+        sanctuaryStatsStripEl.appendChild(chip);
+      }
+    }
+
+    const allOwned = [...snapshot.weapons, ...snapshot.armors];
+    if (!allOwned.some((i) => i.uid === selectedEnchantUid)) {
+      selectedEnchantUid = snapshot.equippedWeaponUid || allOwned[0]?.uid || '';
+    }
+    if (!allOwned.some((i) => i.uid === selectedGambleUid)) {
+      selectedGambleUid = snapshot.equippedWeaponUid || allOwned[0]?.uid || '';
+    }
+    if (!snapshot.weapons.some((w) => w.uid === selectedMergePrimaryUid)) {
+      selectedMergePrimaryUid = snapshot.equippedWeaponUid || snapshot.weapons[0]?.uid || '';
+    }
+    if (
+      !snapshot.weapons.some((w) => w.uid === selectedMergeSacrificeUid) ||
+      selectedMergeSacrificeUid === selectedMergePrimaryUid
+    ) {
+      const alt = snapshot.weapons.find((w) => w.uid !== selectedMergePrimaryUid);
+      selectedMergeSacrificeUid = alt ? alt.uid : '';
+    }
+
+    sanctuaryBodyEl.innerHTML = '';
+
+    const runAction = (action, payload) => {
+      if (!onSanctuaryAction) return;
+      const res = onSanctuaryAction(action, payload);
+      if (res) {
+        if (res.ok) {
+          setSanctuaryFeedback(res.message || 'Done.', res.ascended ? 'gold' : 'info');
+        } else {
+          setSanctuaryFeedback(res.error || 'Action failed.', 'error');
+        }
+      }
+      renderSanctuaryModal();
+    };
+
+    if (activeSanctuaryTab === 'shop') {
+      // 1. Owned Armory & Weapons Inventory
+      sanctuaryBodyEl.appendChild(
+        makeSectionHeader(
+          'YOUR ARMORY & EQUIPPED GEAR',
+          'Equip owned weapons & armor or sell spares for Souls'
+        )
+      );
+      const ownedGrid = document.createElement('div');
+      ownedGrid.className = 'sanctuary-grid';
+
+      for (const item of allOwned) {
+        const isEquipped =
+          item.uid === snapshot.equippedWeaponUid || item.uid === snapshot.equippedArmorUid;
+        const card = document.createElement('div');
+        card.className = `sanctuary-item-card${isEquipped ? ' is-equipped' : ''}`;
+
+        const head = document.createElement('div');
+        head.className = 'sanctuary-item-head';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'sanctuary-item-name';
+        nameEl.textContent = item.fullName;
+        const badge = document.createElement('span');
+        badge.className = 'sanctuary-rarity-badge';
+        badge.style.color = rarityColors[item.displayRarity] || '#d8d0c4';
+        badge.textContent = `${item.displayRarity.toUpperCase()} · T${item.tier}`;
+        head.appendChild(nameEl);
+        head.appendChild(badge);
+        card.appendChild(head);
+
+        const statsRow = document.createElement('div');
+        statsRow.className = 'sanctuary-item-stats';
+        const statTags =
+          item.kind === 'weapon'
+            ? [
+                `+${item.totalBonusDamage} ATK`,
+                `+${Math.round(item.critBonus * 100)}% CRIT`,
+                `STAGGER ×${item.staggerMult}`,
+                `SOUL ×${item.soulMult}`,
+              ]
+            : [
+                `+${item.bonusHp} HP`,
+                `-${Math.round(item.mitigation * 100)}% DMG`,
+                `HAZARD -${Math.round(item.hazardResist * 100)}%`,
+                `SOUL ×${item.soulMult}`,
+              ];
+        if (item.rune) statTags.push(`RUNE: ${item.rune.name}`);
+        for (const tag of statTags) {
+          const s = document.createElement('span');
+          s.textContent = tag;
+          statsRow.appendChild(s);
+        }
+        card.appendChild(statsRow);
+
+        const actions = document.createElement('div');
+        actions.className = 'sanctuary-item-actions';
+        actions.appendChild(
+          makeSanctuaryBtn(
+            isEquipped ? 'EQUIPPED' : 'EQUIP',
+            isEquipped ? 'is-cyan' : '',
+            () => runAction('equip', { uid: item.uid }),
+            isEquipped
+          )
+        );
+        if (!isEquipped) {
+          actions.appendChild(
+            makeSanctuaryBtn(
+              `SELL (+${item.sellValue})`,
+              'is-muted',
+              () => runAction('sell', { uid: item.uid })
+            )
+          );
+        }
+        card.appendChild(actions);
+        ownedGrid.appendChild(card);
+      }
+      sanctuaryBodyEl.appendChild(ownedGrid);
+
+      // 2. Halvar's Weapons for Sale
+      sanctuaryBodyEl.appendChild(
+        makeSectionHeader(
+          'WEAPONS FOR SALE',
+          'Buy blades directly or purchase duplicates to fuse at Torin’s Anvil'
+        )
+      );
+      const wGrid = document.createElement('div');
+      wGrid.className = 'sanctuary-grid';
+      for (const tpl of snapshot.weaponCatalog) {
+        const card = document.createElement('div');
+        card.className = 'sanctuary-item-card';
+
+        const head = document.createElement('div');
+        head.className = 'sanctuary-item-head';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'sanctuary-item-name';
+        nameEl.textContent = tpl.name;
+        const badge = document.createElement('span');
+        badge.className = 'sanctuary-rarity-badge';
+        badge.style.color = rarityColors[tpl.rarity] || '#d8d0c4';
+        badge.textContent = `${tpl.rarity.toUpperCase()} · T${tpl.tier}`;
+        head.appendChild(nameEl);
+        head.appendChild(badge);
+        card.appendChild(head);
+
+        const desc = document.createElement('div');
+        desc.className = 'sanctuary-item-desc';
+        desc.textContent = tpl.desc;
+        card.appendChild(desc);
+
+        const statsRow = document.createElement('div');
+        statsRow.className = 'sanctuary-item-stats';
+        [
+          `+${tpl.baseDamage} ATK`,
+          `+${Math.round(tpl.critBonus * 100)}% CRIT`,
+          `+${tpl.reachBonus.toFixed(2)}M REACH`,
+          `SOUL ×${tpl.soulMult}`,
+        ].forEach((tag) => {
+          const s = document.createElement('span');
+          s.textContent = tag;
+          statsRow.appendChild(s);
+        });
+        card.appendChild(statsRow);
+
+        const actions = document.createElement('div');
+        actions.className = 'sanctuary-item-actions';
+        const canAfford = snapshot.soulsBalance >= tpl.cost;
+        actions.appendChild(
+          makeSanctuaryBtn(
+            `BUY · ${tpl.cost} SOULS`,
+            '',
+            () => runAction('buyWeapon', { templateId: tpl.id }),
+            !canAfford
+          )
+        );
+        card.appendChild(actions);
+        wGrid.appendChild(card);
+      }
+      sanctuaryBodyEl.appendChild(wGrid);
+
+      // 3. Halvar's Armor Sets for Sale
+      sanctuaryBodyEl.appendChild(
+        makeSectionHeader('ARMORY SETS FOR SALE', 'Reinforce your Husar cuirass, stamina & hazard ward')
+      );
+      const aGrid = document.createElement('div');
+      aGrid.className = 'sanctuary-grid';
+      for (const tpl of snapshot.armorCatalog) {
+        const card = document.createElement('div');
+        card.className = 'sanctuary-item-card';
+
+        const head = document.createElement('div');
+        head.className = 'sanctuary-item-head';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'sanctuary-item-name';
+        nameEl.textContent = tpl.name;
+        const badge = document.createElement('span');
+        badge.className = 'sanctuary-rarity-badge';
+        badge.style.color = rarityColors[tpl.rarity] || '#d8d0c4';
+        badge.textContent = `${tpl.rarity.toUpperCase()} · T${tpl.tier}`;
+        head.appendChild(nameEl);
+        head.appendChild(badge);
+        card.appendChild(head);
+
+        const desc = document.createElement('div');
+        desc.className = 'sanctuary-item-desc';
+        desc.textContent = tpl.desc;
+        card.appendChild(desc);
+
+        const statsRow = document.createElement('div');
+        statsRow.className = 'sanctuary-item-stats';
+        [
+          `+${tpl.bonusHp} HP`,
+          `-${Math.round(tpl.mitigation * 100)}% DMG`,
+          `+${Math.round((tpl.moveSpeedMult - 1) * 100)}% SPD`,
+          `HAZARD -${Math.round(tpl.hazardResist * 100)}%`,
+        ].forEach((tag) => {
+          const s = document.createElement('span');
+          s.textContent = tag;
+          statsRow.appendChild(s);
+        });
+        card.appendChild(statsRow);
+
+        const actions = document.createElement('div');
+        actions.className = 'sanctuary-item-actions';
+        const canAfford = snapshot.soulsBalance >= tpl.cost;
+        actions.appendChild(
+          makeSanctuaryBtn(
+            `BUY · ${tpl.cost} SOULS`,
+            '',
+            () => runAction('buyArmor', { templateId: tpl.id }),
+            !canAfford
+          )
+        );
+        card.appendChild(actions);
+        aGrid.appendChild(card);
+      }
+      sanctuaryBodyEl.appendChild(aGrid);
+    } else if (activeSanctuaryTab === 'enchant') {
+      sanctuaryBodyEl.appendChild(
+        makeSectionHeader(
+          'SELECT ITEM TO ENCHANT',
+          'Raise weapon (+10) or armor (+5) level and bind an elemental rune'
+        )
+      );
+      const selectRow = document.createElement('div');
+      selectRow.className = 'sanctuary-select-row';
+      const select = document.createElement('select');
+      select.className = 'sanctuary-select';
+      for (const item of allOwned) {
+        const opt = document.createElement('option');
+        opt.value = item.uid;
+        opt.textContent = `[${item.kind.toUpperCase()}] ${item.fullName}`;
+        opt.selected = item.uid === selectedEnchantUid;
+        select.appendChild(opt);
+      }
+      select.addEventListener('change', (e) => {
+        selectedEnchantUid = e.target.value;
+        renderSanctuaryModal();
+      });
+      selectRow.appendChild(select);
+      sanctuaryBodyEl.appendChild(selectRow);
+
+      const selectedItem = allOwned.find((i) => i.uid === selectedEnchantUid) || allOwned[0];
+      if (selectedItem) {
+        const maxLv = selectedItem.kind === 'weapon' ? 10 : 5;
+        const cost = helpers.getEnchantCost(selectedItem);
+        const chance = Math.round(helpers.getEnchantSuccessChance(selectedItem) * 100);
+        const atMax = selectedItem.enchantLevel >= maxLv;
+
+        const upgCard = document.createElement('div');
+        upgCard.className = 'sanctuary-merge-preview';
+        const head = document.createElement('div');
+        head.className = 'sanctuary-item-head';
+        const title = document.createElement('div');
+        title.className = 'sanctuary-item-name';
+        title.textContent = `${selectedItem.fullName} → +${Math.min(maxLv, selectedItem.enchantLevel + 1)}`;
+        const chanceBadge = document.createElement('span');
+        chanceBadge.className = 'sanctuary-rarity-badge';
+        chanceBadge.style.color = '#72f0ff';
+        chanceBadge.textContent = atMax ? 'MAX LEVEL' : `${chance}% SUCCESS`;
+        head.appendChild(title);
+        head.appendChild(chanceBadge);
+        upgCard.appendChild(head);
+
+        const desc = document.createElement('div');
+        desc.className = 'sanctuary-item-desc';
+        desc.textContent =
+          selectedItem.kind === 'weapon'
+            ? 'Each enchant level grants +4 base ATK and intensifies blade arcane glow.'
+            : 'Each armor enchant grants +14 Max HP, +3 Stamina, and +2% Damage Mitigation.';
+        upgCard.appendChild(desc);
+
+        const actions = document.createElement('div');
+        actions.className = 'sanctuary-item-actions';
+        actions.appendChild(
+          makeSanctuaryBtn(
+            atMax ? `MAXED (+${maxLv})` : `ENCHANT TO +${selectedItem.enchantLevel + 1} · ${cost} SOULS`,
+            'is-cyan',
+            () => runAction('enchantUpgrade', { uid: selectedItem.uid }),
+            atMax || snapshot.soulsBalance < cost
+          )
+        );
+        upgCard.appendChild(actions);
+        sanctuaryBodyEl.appendChild(upgCard);
+
+        sanctuaryBodyEl.appendChild(
+          makeSectionHeader('INFUSE ELEMENTAL RUNE', 'Bind an arcane rune into the selected gear')
+        );
+        const rGrid = document.createElement('div');
+        rGrid.className = 'sanctuary-rune-grid';
+        for (const rune of snapshot.runes) {
+          const isBound = selectedItem.runeId === rune.id;
+          const rCard = document.createElement('div');
+          rCard.className = `sanctuary-item-card${isBound ? ' is-equipped' : ''}`;
+
+          const rHead = document.createElement('div');
+          rHead.className = 'sanctuary-item-head';
+          const rName = document.createElement('div');
+          rName.className = 'sanctuary-item-name';
+          rName.style.color = rune.cssColor;
+          rName.textContent = rune.name;
+          const rTag = document.createElement('span');
+          rTag.className = 'sanctuary-rarity-badge';
+          rTag.style.color = rune.cssColor;
+          rTag.textContent = isBound ? 'BOUND' : `${rune.cost} SOULS`;
+          rHead.appendChild(rName);
+          rHead.appendChild(rTag);
+          rCard.appendChild(rHead);
+
+          const rDesc = document.createElement('div');
+          rDesc.className = 'sanctuary-item-desc';
+          rDesc.textContent = rune.desc;
+          rCard.appendChild(rDesc);
+
+          const rActions = document.createElement('div');
+          rActions.className = 'sanctuary-item-actions';
+          rActions.appendChild(
+            makeSanctuaryBtn(
+              isBound ? 'ACTIVE RUNE' : `INFUSE · ${rune.cost} SOULS`,
+              'is-cyan',
+              () => runAction('infuseRune', { uid: selectedItem.uid, runeId: rune.id }),
+              isBound || snapshot.soulsBalance < rune.cost
+            )
+          );
+          rCard.appendChild(rActions);
+          rGrid.appendChild(rCard);
+        }
+        sanctuaryBodyEl.appendChild(rGrid);
+      }
+    } else if (activeSanctuaryTab === 'gamble') {
+      sanctuaryBodyEl.appendChild(
+        makeSectionHeader(
+          'GAMBLE BONUS PREFIX',
+          'Spin the Citadel Loom for Common → Mythic bonus modifiers on weapons or armor'
+        )
+      );
+      const selectRow = document.createElement('div');
+      selectRow.className = 'sanctuary-select-row';
+      const select = document.createElement('select');
+      select.className = 'sanctuary-select';
+      for (const item of allOwned) {
+        const opt = document.createElement('option');
+        opt.value = item.uid;
+        opt.textContent = `[${item.kind.toUpperCase()}] ${item.fullName}`;
+        opt.selected = item.uid === selectedGambleUid;
+        select.appendChild(opt);
+      }
+      select.addEventListener('change', (e) => {
+        selectedGambleUid = e.target.value;
+        renderSanctuaryModal();
+      });
+      selectRow.appendChild(select);
+      sanctuaryBodyEl.appendChild(selectRow);
+
+      const targetItem = allOwned.find((i) => i.uid === selectedGambleUid) || allOwned[0];
+      if (targetItem) {
+        const currentBox = document.createElement('div');
+        currentBox.className = 'sanctuary-merge-preview';
+        const cHead = document.createElement('div');
+        cHead.className = 'sanctuary-item-head';
+        const cName = document.createElement('div');
+        cName.className = 'sanctuary-item-name';
+        cName.textContent = targetItem.fullName;
+        const cBadge = document.createElement('span');
+        cBadge.className = 'sanctuary-rarity-badge';
+        const pRarity = targetItem.prefix?.rarity || 'None';
+        cBadge.style.color = rarityColors[pRarity] || '#9e9484';
+        cBadge.textContent = targetItem.prefix
+          ? `PREFIX: ${targetItem.prefix.name.toUpperCase()} (${pRarity})`
+          : 'NO PREFIX YET';
+        cHead.appendChild(cName);
+        cHead.appendChild(cBadge);
+        currentBox.appendChild(cHead);
+        sanctuaryBodyEl.appendChild(currentBox);
+
+        const gCards = document.createElement('div');
+        gCards.className = 'sanctuary-gamble-cards';
+
+        const tiers = [
+          {
+            title: 'STANDARD FATE ROLL',
+            badge: '60 SOULS',
+            color: '#56cfff',
+            cost: 60,
+            highStakes: false,
+            desc: 'Rolls any prefix (Common to Mythic). Grants bonus ATK/Crit/Soul Rate or HP/Speed/Mitigation.',
+          },
+          {
+            title: 'HIGH-STAKES ASTRAL ROLL',
+            badge: '130 SOULS · RARE+ GUARANTEED',
+            color: '#ffb838',
+            cost: 130,
+            highStakes: true,
+            desc: "Guarantees Rare, Epic, or Mythic prefix (Godslayer's, Astral-Forged, Immortal's, Seraphic).",
+          },
+        ];
+
+        for (const t of tiers) {
+          const gc = document.createElement('div');
+          gc.className = 'sanctuary-item-card';
+          const gh = document.createElement('div');
+          gh.className = 'sanctuary-item-head';
+          const gn = document.createElement('div');
+          gn.className = 'sanctuary-item-name';
+          gn.textContent = t.title;
+          const gb = document.createElement('span');
+          gb.className = 'sanctuary-rarity-badge';
+          gb.style.color = t.color;
+          gb.textContent = t.badge;
+          gh.appendChild(gn);
+          gh.appendChild(gb);
+          gc.appendChild(gh);
+
+          const gd = document.createElement('div');
+          gd.className = 'sanctuary-item-desc';
+          gd.textContent = t.desc;
+          gc.appendChild(gd);
+
+          const ga = document.createElement('div');
+          ga.className = 'sanctuary-item-actions';
+          ga.appendChild(
+            makeSanctuaryBtn(
+              `ROLL PREFIX · ${t.cost} SOULS`,
+              t.highStakes ? '' : 'is-cyan',
+              () => runAction('gamblePrefix', { uid: targetItem.uid, highStakes: t.highStakes }),
+              snapshot.soulsBalance < t.cost
+            )
+          );
+          gc.appendChild(ga);
+          gCards.appendChild(gc);
+        }
+        sanctuaryBodyEl.appendChild(gCards);
+      }
+    } else if (activeSanctuaryTab === 'merge') {
+      sanctuaryBodyEl.appendChild(
+        makeSectionHeader(
+          'TORIN’S ANVIL · WEAPON MERGE',
+          'Fuse two weapons together: same-tier merges ascend to a higher Tier; higher rank boosts ATK & Enchant'
+        )
+      );
+
+      if (snapshot.weapons.length < 2) {
+        const emptyMsg = document.createElement('div');
+        emptyMsg.className = 'sanctuary-merge-preview';
+        emptyMsg.textContent =
+          'You need at least 2 weapons in your Armory to perform a merge. Purchase another weapon from Halvar first!';
+        sanctuaryBodyEl.appendChild(emptyMsg);
+      } else {
+        const layout = document.createElement('div');
+        layout.className = 'sanctuary-merge-layout';
+
+        const pPanel = document.createElement('div');
+        pPanel.className = 'sanctuary-item-card';
+        const pLabel = document.createElement('div');
+        pLabel.className = 'asset-panel-title';
+        pLabel.textContent = 'PRIMARY WEAPON (BASE)';
+        const pSel = document.createElement('select');
+        pSel.className = 'sanctuary-select';
+        for (const w of snapshot.weapons) {
+          const opt = document.createElement('option');
+          opt.value = w.uid;
+          opt.textContent = `${w.fullName} (T${w.tier} · +${w.totalBonusDamage} ATK)`;
+          opt.selected = w.uid === selectedMergePrimaryUid;
+          pSel.appendChild(opt);
+        }
+        pSel.addEventListener('change', (e) => {
+          selectedMergePrimaryUid = e.target.value;
+          renderSanctuaryModal();
+        });
+        pPanel.appendChild(pLabel);
+        pPanel.appendChild(pSel);
+        layout.appendChild(pPanel);
+
+        const sPanel = document.createElement('div');
+        sPanel.className = 'sanctuary-item-card';
+        const sLabel = document.createElement('div');
+        sLabel.className = 'asset-panel-title';
+        sLabel.textContent = 'SACRIFICE CATALYST (CONSUMED)';
+        const sSel = document.createElement('select');
+        sSel.className = 'sanctuary-select';
+        for (const w of snapshot.weapons) {
+          if (w.uid === selectedMergePrimaryUid) continue;
+          const opt = document.createElement('option');
+          opt.value = w.uid;
+          opt.textContent = `${w.fullName} (T${w.tier} · +${w.totalBonusDamage} ATK)`;
+          opt.selected = w.uid === selectedMergeSacrificeUid;
+          sSel.appendChild(opt);
+        }
+        sSel.addEventListener('change', (e) => {
+          selectedMergeSacrificeUid = e.target.value;
+          renderSanctuaryModal();
+        });
+        sPanel.appendChild(sLabel);
+        sPanel.appendChild(sSel);
+        layout.appendChild(sPanel);
+
+        sanctuaryBodyEl.appendChild(layout);
+
+        const preview = helpers.getMergePreview(selectedMergePrimaryUid, selectedMergeSacrificeUid);
+        if (preview && preview.ok) {
+          const p = preview.preview;
+          const box = document.createElement('div');
+          box.className = 'sanctuary-merge-preview';
+
+          const head = document.createElement('div');
+          head.className = 'sanctuary-item-head';
+          const nameEl = document.createElement('div');
+          nameEl.className = 'sanctuary-item-name';
+          nameEl.textContent = `RESULT: ${p.fullName}`;
+          const badge = document.createElement('span');
+          badge.className = 'sanctuary-rarity-badge';
+          badge.style.color = rarityColors[p.displayRarity] || '#ffb838';
+          badge.textContent = preview.ascended
+            ? `ASCENDED TIER ${p.tier}!`
+            : `${p.displayRarity.toUpperCase()} · T${p.tier}`;
+          head.appendChild(nameEl);
+          head.appendChild(badge);
+          box.appendChild(head);
+
+          const stats = document.createElement('div');
+          stats.className = 'sanctuary-item-stats';
+          [
+            `+${p.totalBonusDamage} ATK`,
+            `ENCHANT +${p.enchantLevel}`,
+            `CRIT +${Math.round(p.critBonus * 100)}%`,
+            `SOUL ×${p.soulMult}`,
+            p.prefix ? `PREFIX: ${p.prefix.name}` : 'NO PREFIX',
+            p.rune ? `RUNE: ${p.rune.name}` : 'NO RUNE',
+          ].forEach((tag) => {
+            const s = document.createElement('span');
+            s.textContent = tag;
+            stats.appendChild(s);
+          });
+          box.appendChild(stats);
+
+          const actions = document.createElement('div');
+          actions.className = 'sanctuary-item-actions';
+          actions.appendChild(
+            makeSanctuaryBtn(
+              `FORGE & MERGE WEAPONS · ${preview.cost} SOULS`,
+              '',
+              () =>
+                runAction('mergeWeapons', {
+                  primaryUid: selectedMergePrimaryUid,
+                  sacrificeUid: selectedMergeSacrificeUid,
+                }),
+              snapshot.soulsBalance < preview.cost
+            )
+          );
+          box.appendChild(actions);
+          sanctuaryBodyEl.appendChild(box);
+        }
+      }
+    }
+  }
+
+  function setSanctuaryModalVisible(visible, initialTab = null) {
+    if (!sanctuaryModalEl) return;
+    if (visible && initialTab) {
+      activeSanctuaryTab = initialTab;
+    }
+    sanctuaryModalEl.classList.toggle('hidden', !visible);
+    if (visible) {
+      setSanctuaryFeedback('');
+      renderSanctuaryModal();
+    }
+  }
+
+  function isSanctuaryModalOpen() {
+    return Boolean(sanctuaryModalEl && !sanctuaryModalEl.classList.contains('hidden'));
+  }
+
+  const openSanctuaryFromUi = (tab = null) => {
+    onOpenSanctuary?.();
+    setSanctuaryModalVisible(true, tab);
+  };
+  btnOpenSanctuary?.addEventListener('click', () => openSanctuaryFromUi());
+  btnWelcomeSanctuary?.addEventListener('click', () => openSanctuaryFromUi());
+  soulsPillEl?.addEventListener('click', () => openSanctuaryFromUi());
+  btnCloseSanctuary?.addEventListener('click', () => {
+    setSanctuaryModalVisible(false);
+    onCloseSanctuary?.();
+  });
+  for (const tabBtn of sanctuaryTabBtns) {
+    tabBtn.addEventListener('click', () => {
+      activeSanctuaryTab = tabBtn.dataset.tab || 'shop';
+      renderSanctuaryModal();
+    });
+  }
+
+  function syncSettingsUi(settings = null) {
+    const s = settings || getSettingsState?.() || {};
+    const mapId = s.worldMap === 'highlands' ? 'highlands' : 'citadel';
+    for (const card of welcomeMapCards) {
+      card.classList.toggle('is-active', card.dataset.mapChoice === mapId);
+    }
+    for (const card of settingsMapCards) {
+      card.classList.toggle('is-active', card.dataset.settingsMap === mapId);
+    }
+    const audioEnabled = Boolean(s.audioEnabled);
+    if (settingAudioEnabledEl) settingAudioEnabledEl.checked = audioEnabled;
+    if (settingAudioLabelEl) settingAudioLabelEl.textContent = audioEnabled ? 'ENABLED' : 'MUTED';
+
+    const bloomEnabled = s.bloomEnabled !== false;
+    if (settingBloomEnabledEl) settingBloomEnabledEl.checked = bloomEnabled;
+    if (settingBloomLabelEl) settingBloomLabelEl.textContent = bloomEnabled ? 'ENABLED' : 'OFF';
+
+    if (settingShadowQualityEl && s.shadowQuality) {
+      settingShadowQualityEl.value = s.shadowQuality;
+    }
+
+    const startText = document.getElementById('welcome-start-text');
+    if (startText && startText.textContent.startsWith('ENTER')) {
+      startText.textContent = mapId === 'highlands' ? 'ENTER THE HIGHLANDS' : 'ENTER THE CITADEL';
+    }
+  }
+
+  function setSettingsModalVisible(visible) {
+    if (!settingsModalEl) return;
+    settingsModalEl.classList.toggle('hidden', !visible);
+    if (visible) {
+      syncSettingsUi();
+    }
+  }
+
+  function isSettingsModalOpen() {
+    return Boolean(settingsModalEl && !settingsModalEl.classList.contains('hidden'));
+  }
+
+  const openSettingsFromUi = () => {
+    onOpenSettings?.();
+    setSettingsModalVisible(true);
+  };
+  btnOpenSettingsEl?.addEventListener('click', openSettingsFromUi);
+  btnWelcomeSettingsEl?.addEventListener('click', openSettingsFromUi);
+  btnCloseSettingsEl?.addEventListener('click', () => {
+    setSettingsModalVisible(false);
+    onCloseSettings?.();
+  });
+
+  for (const card of welcomeMapCards) {
+    card.addEventListener('click', () => {
+      const next = onChangeSettings?.({ worldMap: card.dataset.mapChoice || 'citadel' });
+      syncSettingsUi(next);
+    });
+  }
+  for (const card of settingsMapCards) {
+    card.addEventListener('click', () => {
+      const next = onChangeSettings?.({ worldMap: card.dataset.settingsMap || 'citadel' });
+      syncSettingsUi(next);
+    });
+  }
+  settingAudioEnabledEl?.addEventListener('change', (e) => {
+    const next = onChangeSettings?.({ audioEnabled: Boolean(e.target.checked) });
+    syncSettingsUi(next);
+  });
+  settingBloomEnabledEl?.addEventListener('change', (e) => {
+    const next = onChangeSettings?.({ bloomEnabled: Boolean(e.target.checked) });
+    syncSettingsUi(next);
+  });
+  settingShadowQualityEl?.addEventListener('change', (e) => {
+    const next = onChangeSettings?.({ shadowQuality: e.target.value });
+    syncSettingsUi(next);
+  });
+
+  function updatePreloader({ progress = 0, label = '', done = false } = {}) {
+    const pct = Math.max(0, Math.min(100, Math.round(progress)));
+    if (preloaderTextEl && label) preloaderTextEl.textContent = label;
+    if (preloaderPctEl) preloaderPctEl.textContent = `${pct}%`;
+    if (preloaderBarFillEl) preloaderBarFillEl.style.width = `${pct}%`;
+    preloaderBoxEl?.classList.toggle('is-ready', Boolean(done));
+  }
+
+  function updateSafeAreaBadge(inSafeArea) {
+    safeAreaBadgeEl?.classList.toggle('hidden', !inSafeArea);
+  }
+
+  function setWelcomeVisible(visible, buttonLabel = null) {
     if (!welcomeOverlayEl) return;
     welcomeOverlayEl.classList.toggle('hidden', !visible);
     const startText = document.getElementById('welcome-start-text');
-    if (startText) startText.textContent = buttonLabel;
+    if (startText) {
+      if (buttonLabel) {
+        startText.textContent = buttonLabel;
+      } else {
+        const s = getSettingsState?.();
+        startText.textContent =
+          s?.worldMap === 'highlands' ? 'ENTER THE HIGHLANDS' : 'ENTER THE CITADEL';
+      }
+    }
+    if (visible) {
+      syncSettingsUi();
+    }
   }
 
   function setDeathVisible(visible, wave = 1, kills = 0) {
@@ -245,6 +1430,7 @@ export function createCombatHud({
     btnMute.classList.toggle('is-muted', muted);
     iconSoundOn?.classList.toggle('hidden', muted);
     iconSoundOff?.classList.toggle('hidden', !muted);
+    syncSettingsUi();
   }
 
   function setLockHint(isPointerLocked) {
@@ -265,7 +1451,20 @@ export function createCombatHud({
     }, durationMs);
   }
 
-  function updateVitals({ hp, maxHp, soul, maxSoul, soulCost, stamina, maxStamina, wave, kills }) {
+  function updateVitals({
+    hp,
+    maxHp,
+    soul,
+    maxSoul,
+    soulCost,
+    stamina,
+    maxStamina,
+    rollMinStamina = 12,
+    wave,
+    kills,
+    soulsBalance = 0,
+    soulShatterTimer = 0,
+  }) {
     const hpPct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
     if (hpFillEl) hpFillEl.style.width = `${hpPct.toFixed(1)}%`;
     if (hpTrailEl) hpTrailEl.style.width = `${hpPct.toFixed(1)}%`;
@@ -280,8 +1479,33 @@ export function createCombatHud({
     soulContainerEl?.classList.toggle('is-charged', ready);
     soulReadyBadgeEl?.classList.toggle('hidden', !ready);
 
+    const shattered = soulShatterTimer > 0;
+    soulContainerEl?.classList.toggle('is-shattered', shattered);
+    soulShatterBuffEl?.classList.toggle('hidden', !shattered);
+    if (shattered && soulShatterTimerEl) {
+      soulShatterTimerEl.textContent = `${soulShatterTimer.toFixed(1)}s`;
+    }
+
+    if (soulsBalanceEl) {
+      soulsBalanceEl.textContent = String(Math.max(0, Math.floor(soulsBalance)));
+    }
+
     const stamPct = Math.max(0, Math.min(100, (stamina / maxStamina) * 100));
     if (staminaFillEl) staminaFillEl.style.width = `${stamPct.toFixed(1)}%`;
+    if (staminaTextEl) staminaTextEl.textContent = `${Math.floor(stamina)} / ${maxStamina}`;
+    if (staminaTrackEl) staminaTrackEl.setAttribute('aria-valuenow', String(Math.floor(stamina)));
+    if (staminaThresholdTickEl && maxStamina > 0) {
+      const threshPct = Math.max(2, Math.min(95, (rollMinStamina / maxStamina) * 100));
+      staminaThresholdTickEl.style.left = `${threshPct.toFixed(1)}%`;
+    }
+    const rollUnavailable = stamina < rollMinStamina;
+    staminaContainerEl?.classList.toggle('is-roll-unavailable', rollUnavailable);
+    if (staminaRollAlertEl && !isStaminaFlashActive) {
+      staminaRollAlertEl.classList.toggle('hidden', !rollUnavailable);
+      if (rollUnavailable) {
+        staminaRollAlertEl.textContent = '! LOW STAMINA · NO ROLL';
+      }
+    }
 
     if (wavePillEl) wavePillEl.textContent = `WAVE ${wave} · SLAIN ${kills}`;
   }
@@ -374,12 +1598,20 @@ export function createCombatHud({
     if (bestiaryWeaknessEl) bestiaryWeaknessEl.textContent = info.weakness;
     if (bestiaryLoreEl) bestiaryLoreEl.textContent = info.lore;
 
+    const prog = getBestiaryEntryProgress(enemyKey);
+    if (bestiaryProgressTextEl) {
+      bestiaryProgressTextEl.textContent = `${prog.defeated} / ${prog.target} SLAIN · ${prog.pct}%`;
+    }
+    if (bestiaryProgressFillEl) {
+      bestiaryProgressFillEl.style.width = `${prog.pct}%`;
+    }
+
     bestiaryTooltipEl.classList.toggle('is-boss', Boolean(info.isBoss));
     bestiaryTooltipEl.classList.remove('hidden');
 
     const rect = anchorEl.getBoundingClientRect();
     const cardW = bestiaryTooltipEl.offsetWidth || 288;
-    const cardH = bestiaryTooltipEl.offsetHeight || 160;
+    const cardH = bestiaryTooltipEl.offsetHeight || 190;
     const left = Math.max(12, Math.min(window.innerWidth - cardW - 14, rect.left - cardW * 0.45));
     const top = Math.min(window.innerHeight - cardH - 14, rect.bottom + 8);
     bestiaryTooltipEl.style.left = `${Math.round(left)}px`;
@@ -397,6 +1629,21 @@ export function createCombatHud({
    * @param {'outgoing'|'finisher'|'special'|'incoming'|'blocked'|'parry'|'critical'|'system'} type
    */
   function logCombatEvent(text, type = 'outgoing') {
+    const textStr = String(text || '');
+    const slainMatch = textStr.match(/Slain\s+(Arch-Hollow Prelate|Hollow Cultist)\b/i);
+    if (slainMatch) {
+      const matchedKey = Object.keys(BESTIARY_ENTRIES).find(
+        (k) => k.toLowerCase() === slainMatch[1].toLowerCase()
+      );
+      if (matchedKey) {
+        bestiaryDefeats[matchedKey] = (bestiaryDefeats[matchedKey] || 0) + 1;
+        saveBestiaryDefeats();
+        if (isDeathSummaryModalOpen()) {
+          renderDeathSummary();
+        }
+      }
+    }
+
     if (!combatLogEl) return;
     const entry = document.createElement('div');
     entry.className = `combat-log-entry is-${type}`;
@@ -460,11 +1707,43 @@ export function createCombatHud({
   let bloodEdgeAlpha = 0;
   let bloodAnimRunning = false;
   let bloodLastTs = 0;
+  let cachedBloodVignette = null;
+  let cachedBloodVignetteW = 0;
+  let cachedBloodVignetteH = 0;
+
+  function buildBloodVignetteStamp(w, h) {
+    const safeW = Math.max(256, Math.round(w * 0.5));
+    const safeH = Math.max(256, Math.round(h * 0.5));
+    const off = document.createElement('canvas');
+    off.width = safeW;
+    off.height = safeH;
+    const octx = off.getContext('2d');
+    if (octx) {
+      const grad = octx.createRadialGradient(
+        safeW * 0.5,
+        safeH * 0.5,
+        Math.min(safeW, safeH) * 0.28,
+        safeW * 0.5,
+        safeH * 0.5,
+        Math.max(safeW, safeH) * 0.72
+      );
+      grad.addColorStop(0, 'rgba(130, 8, 16, 0)');
+      grad.addColorStop(0.68, 'rgba(145, 10, 18, 0.38)');
+      grad.addColorStop(1, 'rgba(110, 4, 10, 0.78)');
+      octx.fillStyle = grad;
+      octx.fillRect(0, 0, safeW, safeH);
+    }
+    cachedBloodVignette = off;
+    cachedBloodVignetteW = w;
+    cachedBloodVignetteH = h;
+    return off;
+  }
 
   function resizeBloodCanvas() {
     if (!bloodCanvas) return;
     bloodCanvas.width = window.innerWidth;
     bloodCanvas.height = window.innerHeight;
+    cachedBloodVignette = null;
   }
   resizeBloodCanvas();
   window.addEventListener('resize', resizeBloodCanvas);
@@ -481,21 +1760,17 @@ export function createCombatHud({
     const h = bloodCanvas.height;
     bloodCtx.clearRect(0, 0, w, h);
 
-    // Peripheral crimson damage vignette flash
+    // Peripheral crimson damage vignette flash (uses pre-rendered offscreen stamp)
     if (bloodEdgeAlpha > 0.005) {
-      const grad = bloodCtx.createRadialGradient(
-        w * 0.5,
-        h * 0.5,
-        Math.min(w, h) * 0.28,
-        w * 0.5,
-        h * 0.5,
-        Math.max(w, h) * 0.72
-      );
-      grad.addColorStop(0, 'rgba(130, 8, 16, 0)');
-      grad.addColorStop(0.68, `rgba(145, 10, 18, ${(bloodEdgeAlpha * 0.38).toFixed(3)})`);
-      grad.addColorStop(1, `rgba(110, 4, 10, ${(bloodEdgeAlpha * 0.78).toFixed(3)})`);
-      bloodCtx.fillStyle = grad;
-      bloodCtx.fillRect(0, 0, w, h);
+      if (!cachedBloodVignette || cachedBloodVignetteW !== w || cachedBloodVignetteH !== h) {
+        buildBloodVignetteStamp(w, h);
+      }
+      if (cachedBloodVignette) {
+        bloodCtx.save();
+        bloodCtx.globalAlpha = Math.max(0, Math.min(1, bloodEdgeAlpha));
+        bloodCtx.drawImage(cachedBloodVignette, 0, 0, w, h);
+        bloodCtx.restore();
+      }
       bloodEdgeAlpha = Math.max(0, bloodEdgeAlpha - dt * 1.45);
     }
 
@@ -602,16 +1877,42 @@ export function createCombatHud({
     }
   }
 
+  function updateNpcInteractPrompt({ visible, label, role }) {
+    if (!npcInteractWidgetEl) return;
+    npcInteractWidgetEl.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    if (npcInteractLabelEl && label) npcInteractLabelEl.textContent = label;
+    if (npcInteractRoleEl && role) npcInteractRoleEl.textContent = role;
+  }
+
   let staminaFlashTimer = null;
   function triggerStaminaDepletedFlash() {
     if (!staminaTrackEl) return;
+    isStaminaFlashActive = true;
     staminaTrackEl.classList.remove('is-depleted-flash');
     void staminaTrackEl.offsetWidth;
     staminaTrackEl.classList.add('is-depleted-flash');
+
+    if (staminaRollAlertEl) {
+      staminaRollAlertEl.textContent = '! NO STAMINA · ROLL UNAVAILABLE';
+      staminaRollAlertEl.classList.remove('hidden', 'is-flashing');
+      void staminaRollAlertEl.offsetWidth;
+      staminaRollAlertEl.classList.add('is-flashing');
+    }
+
     if (staminaFlashTimer) clearTimeout(staminaFlashTimer);
     staminaFlashTimer = setTimeout(() => {
+      isStaminaFlashActive = false;
       staminaTrackEl.classList.remove('is-depleted-flash');
-    }, 480);
+      if (staminaRollAlertEl) {
+        staminaRollAlertEl.classList.remove('is-flashing');
+        const stillLow = staminaContainerEl?.classList.contains('is-roll-unavailable');
+        staminaRollAlertEl.classList.toggle('hidden', !stillLow);
+        if (stillLow) {
+          staminaRollAlertEl.textContent = '! LOW STAMINA · NO ROLL';
+        }
+      }
+    }, 780);
   }
 
   let deathsBumpTimer = null;
@@ -648,9 +1949,72 @@ export function createCombatHud({
   const soulFxCanvas = document.getElementById('soul-fx-canvas');
   const soulFxCtx = soulFxCanvas ? soulFxCanvas.getContext('2d') : null;
   const soulParticles = [];
+  const soulOrbStampCache = new Map();
+  let soulArrivalFlareStamp = null;
   let soulFxRunning = false;
   let soulFxLastTs = 0;
   let soulAbsorbTimer = null;
+  let soulConsumeTimer = null;
+  const tmpConsumeWorld = new THREE.Vector3();
+
+  function getSoulOrbStamp(color) {
+    let stamp = soulOrbStampCache.get(color);
+    if (stamp) return stamp;
+    const size = 64;
+    const off = document.createElement('canvas');
+    off.width = size;
+    off.height = size;
+    const octx = off.getContext('2d');
+    if (octx) {
+      const half = size * 0.5;
+      const grad = octx.createRadialGradient(half, half, 0, half, half, half);
+      grad.addColorStop(0, 'rgba(242, 254, 255, 1)');
+      grad.addColorStop(0.35, color);
+      grad.addColorStop(1, 'rgba(56, 200, 255, 0)');
+      octx.fillStyle = grad;
+      octx.fillRect(0, 0, size, size);
+    }
+    soulOrbStampCache.set(color, off);
+    return off;
+  }
+
+  function getSoulFlareStamp() {
+    if (soulArrivalFlareStamp) return soulArrivalFlareStamp;
+    const size = 64;
+    const off = document.createElement('canvas');
+    off.width = size;
+    off.height = size;
+    const octx = off.getContext('2d');
+    if (octx) {
+      const half = size * 0.5;
+      const flareGrad = octx.createRadialGradient(half, half, 0, half, half, half);
+      flareGrad.addColorStop(0, 'rgba(235, 253, 255, 0.85)');
+      flareGrad.addColorStop(0.5, 'rgba(92, 232, 255, 0.35)');
+      flareGrad.addColorStop(1, 'rgba(92, 232, 255, 0)');
+      octx.fillStyle = flareGrad;
+      octx.fillRect(0, 0, size, size);
+    }
+    soulArrivalFlareStamp = off;
+    return off;
+  }
+
+  function preloadVfxCaches() {
+    [
+      '#54e8ff',
+      '#8ef4ff',
+      '#38c8ff',
+      '#9c7dff',
+      '#7ef2ff',
+      '#ffffff',
+      '#a985ff',
+      '#ffe87a',
+      '#ffb838',
+    ].forEach((hex) => getSoulOrbStamp(hex));
+    getSoulFlareStamp();
+    if (bloodCanvas) {
+      buildBloodVignetteStamp(bloodCanvas.width, bloodCanvas.height);
+    }
+  }
 
   function resizeSoulFxCanvas() {
     if (!soulFxCanvas) return;
@@ -669,6 +2033,31 @@ export function createCombatHud({
     }, 260);
   }
 
+  function triggerSoulAbsorptionFeedback({ pct = 4, amount = 4, isBoss = false } = {}) {
+    pulseSoulMeterAbsorb();
+    if (!soulAbsorptionBadgeEl) return;
+    soulAbsorptionBadgeEl.classList.add('is-triggered');
+    if (soulAbsorptionValueEl) {
+      soulAbsorptionValueEl.textContent = `+${pct}% (+${amount} SOUL${isBoss ? ' · BOSS' : ''})`;
+    }
+    if (soulAbsorptionUiTimer) clearTimeout(soulAbsorptionUiTimer);
+    soulAbsorptionUiTimer = setTimeout(() => {
+      soulAbsorptionBadgeEl.classList.remove('is-triggered');
+      if (soulAbsorptionValueEl) {
+        soulAbsorptionValueEl.textContent = 'LIGHT COMBO +4–9%';
+      }
+    }, 1150);
+  }
+
+  function pulseSoulMeterConsume() {
+    if (!soulContainerEl) return;
+    soulContainerEl.classList.add('is-consuming');
+    if (soulConsumeTimer) clearTimeout(soulConsumeTimer);
+    soulConsumeTimer = setTimeout(() => {
+      soulContainerEl.classList.remove('is-consuming');
+    }, 440);
+  }
+
   function renderSoulFxFrame(ts) {
     if (!soulFxCtx || !soulFxCanvas) {
       soulFxRunning = false;
@@ -681,10 +2070,10 @@ export function createCombatHud({
     const h = soulFxCanvas.height;
     soulFxCtx.clearRect(0, 0, w, h);
 
-    // Resolve live target coordinates inside the top-left SOUL METER bar
+    // Resolve live target coordinates inside the top-left SOUL METER bar (for 'collect' particles)
     const targetRect = (soulTrackEl || soulContainerEl)?.getBoundingClientRect();
-    const targetX = targetRect ? targetRect.left + targetRect.width * 0.55 : 150;
-    const targetY = targetRect ? targetRect.top + targetRect.height * 0.5 : 88;
+    const meterTargetX = targetRect ? targetRect.left + targetRect.width * 0.55 : 150;
+    const meterTargetY = targetRect ? targetRect.top + targetRect.height * 0.5 : 88;
 
     soulFxCtx.save();
     soulFxCtx.globalCompositeOperation = 'lighter';
@@ -698,22 +2087,80 @@ export function createCombatHud({
 
       p.age += dt;
       const t = Math.min(1, p.age / p.dur);
-      // Smooth ease-in-out acceleration into the Soul Meter
+
+      if (p.mode === 'parry') {
+        const drag = Math.pow(0.06, dt);
+        p.vx *= drag;
+        p.vy *= drag;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.trail.push({ x: p.x, y: p.y });
+        if (p.trail.length > 6) p.trail.shift();
+
+        const alpha = (1 - t) * (1 - t * 0.5);
+        if (p.trail.length >= 2) {
+          for (let k = 1; k < p.trail.length; k++) {
+            const prev = p.trail[k - 1];
+            const curr = p.trail[k];
+            const frac = k / p.trail.length;
+            soulFxCtx.strokeStyle = p.color;
+            soulFxCtx.globalAlpha = Math.max(0, alpha * frac * 0.78);
+            soulFxCtx.lineWidth = Math.max(1.2, p.size * frac * 0.95);
+            soulFxCtx.beginPath();
+            soulFxCtx.moveTo(prev.x, prev.y);
+            soulFxCtx.lineTo(curr.x, curr.y);
+            soulFxCtx.stroke();
+          }
+        }
+        const drawR = p.size * (1.35 - t * 0.55) * 2.4;
+        const orbStamp = getSoulOrbStamp(p.color);
+        soulFxCtx.globalAlpha = Math.max(0, alpha);
+        soulFxCtx.drawImage(orbStamp, p.x - drawR, p.y - drawR, drawR * 2, drawR * 2);
+
+        if (t >= 1) {
+          soulParticles.splice(i, 1);
+        }
+        continue;
+      }
+
       const u = t < 0.35 ? 2.2 * t * t : 1 - Math.pow(-1.54 * t + 1.54, 2) * 0.65;
-      const eased = Math.max(0, Math.min(1, t * t * (3 - 2 * t)));
+      const eased =
+        p.mode === 'consume'
+          ? Math.max(0, Math.min(1, t * t * (2.6 - 1.6 * t)))
+          : Math.max(0, Math.min(1, t * t * (3 - 2 * t)));
       const oneMinus = 1 - eased;
+
+      let destX = meterTargetX;
+      let destY = meterTargetY;
+      let ctrlX = p.cx;
+      let ctrlY = p.cy;
+
+      if (p.mode === 'consume') {
+        if (typeof p.getTargetWorldPos === 'function' && p.camera) {
+          p.getTargetWorldPos(tmpConsumeWorld);
+          tmpProj.copy(tmpConsumeWorld).project(p.camera);
+          if (tmpProj.z <= 1) {
+            p.lastDestX = Math.max(30, Math.min(w - 30, (tmpProj.x * 0.5 + 0.5) * w));
+            p.lastDestY = Math.max(30, Math.min(h - 30, (-tmpProj.y * 0.5 + 0.5) * h));
+          }
+        }
+        destX = p.lastDestX ?? w * 0.5;
+        destY = p.lastDestY ?? h * 0.54;
+        ctrlX = (p.sx + destX) * 0.5 + p.arcOffsetX;
+        ctrlY = (p.sy + destY) * 0.5 + p.arcOffsetY;
+      }
 
       const x =
         oneMinus * oneMinus * p.sx +
-        2 * oneMinus * eased * p.cx +
-        eased * eased * targetX;
+        2 * oneMinus * eased * ctrlX +
+        eased * eased * destX;
       const y =
         oneMinus * oneMinus * p.sy +
-        2 * oneMinus * eased * p.cy +
-        eased * eased * targetY;
+        2 * oneMinus * eased * ctrlY +
+        eased * eased * destY;
 
       p.trail.push({ x, y });
-      if (p.trail.length > 7) p.trail.shift();
+      if (p.trail.length > (p.mode === 'consume' ? 9 : 7)) p.trail.shift();
 
       const alpha = (t < 0.14 ? t / 0.14 : t > 0.86 ? (1 - t) / 0.14 : 1) * (0.85 + 0.15 * u);
 
@@ -724,8 +2171,8 @@ export function createCombatHud({
           const curr = p.trail[k];
           const frac = k / p.trail.length;
           soulFxCtx.strokeStyle = p.color;
-          soulFxCtx.globalAlpha = Math.max(0, alpha * frac * 0.52);
-          soulFxCtx.lineWidth = Math.max(1, p.size * frac * 0.85);
+          soulFxCtx.globalAlpha = Math.max(0, alpha * frac * (p.mode === 'consume' ? 0.68 : 0.52));
+          soulFxCtx.lineWidth = Math.max(1, p.size * frac * 0.9);
           soulFxCtx.beginPath();
           soulFxCtx.moveTo(prev.x, prev.y);
           soulFxCtx.lineTo(curr.x, curr.y);
@@ -733,21 +2180,22 @@ export function createCombatHud({
         }
       }
 
-      // Draw glowing soul orb core
-      const radius = p.size * (1.25 - eased * 0.4);
-      const grad = soulFxCtx.createRadialGradient(x, y, 0, x, y, radius * 2.6);
-      grad.addColorStop(0, 'rgba(235, 252, 255, 1)');
-      grad.addColorStop(0.35, p.color);
-      grad.addColorStop(1, 'rgba(56, 200, 255, 0)');
+      // Draw glowing soul orb core using pre-rendered offscreen Canvas2D stamp
+      const radius = p.size * (p.mode === 'consume' ? 1.3 - eased * 0.45 : 1.25 - eased * 0.4);
+      const drawR = radius * 2.6;
+      const orbStamp = getSoulOrbStamp(p.color);
       soulFxCtx.globalAlpha = Math.max(0, alpha);
-      soulFxCtx.fillStyle = grad;
-      soulFxCtx.beginPath();
-      soulFxCtx.arc(x, y, radius * 2.6, 0, Math.PI * 2);
-      soulFxCtx.fill();
+      soulFxCtx.drawImage(orbStamp, x - drawR, y - drawR, drawR * 2, drawR * 2);
 
       if (t >= 1) {
+        if (p.mode === 'consume') {
+          const flareStamp = getSoulFlareStamp();
+          soulFxCtx.globalAlpha = 0.65;
+          soulFxCtx.drawImage(flareStamp, destX - 18, destY - 18, 36, 36);
+        } else {
+          pulseSoulMeterAbsorb();
+        }
         soulParticles.splice(i, 1);
-        pulseSoulMeterAbsorb();
       }
     }
 
@@ -761,9 +2209,56 @@ export function createCombatHud({
     }
   }
 
-  function triggerSoulCollectionParticles(worldPos, enemyScale = 1, camera = null, isBoss = false) {
+  function triggerParryImpactBurst(worldPos, camera = null) {
     if (!soulFxCtx || !soulFxCanvas || !worldPos || !camera) return;
-    tmpProj.set(worldPos.x, 1.15 * enemyScale, worldPos.z);
+    tmpProj.copy(worldPos).project(camera);
+
+    const w = soulFxCanvas.width;
+    const h = soulFxCanvas.height;
+    let startX = w * 0.5;
+    let startY = h * 0.5;
+    if (tmpProj.z <= 1) {
+      startX = Math.max(40, Math.min(w - 40, (tmpProj.x * 0.5 + 0.5) * w));
+      startY = Math.max(40, Math.min(h - 40, (-tmpProj.y * 0.5 + 0.5) * h));
+    }
+
+    const palette = ['#ffffff', '#ffe87a', '#ffb838', '#fff4b8'];
+    const count = 24;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+      const speed = 420 + Math.random() * 520;
+      soulParticles.push({
+        mode: 'parry',
+        x: startX,
+        y: startY,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        age: 0,
+        delay: 0,
+        dur: 0.24 + Math.random() * 0.16,
+        size: 3.4 + Math.random() * 2.8,
+        color: palette[i % palette.length],
+        trail: [{ x: startX, y: startY }],
+      });
+    }
+
+    if (!soulFxRunning) {
+      soulFxRunning = true;
+      soulFxLastTs = performance.now();
+      requestAnimationFrame(renderSoulFxFrame);
+    }
+  }
+
+  function triggerSoulCollectionParticles(
+    worldPos,
+    enemyScale = 1,
+    camera = null,
+    isBoss = false,
+    countOverride = null,
+    { delayOffset = 0, useExactY = false } = {}
+  ) {
+    if (!soulFxCtx || !soulFxCanvas || !worldPos || !camera) return;
+    tmpProj.set(worldPos.x, useExactY ? worldPos.y : 1.15 * enemyScale, worldPos.z);
     tmpProj.project(camera);
 
     const w = soulFxCanvas.width;
@@ -782,7 +2277,12 @@ export function createCombatHud({
     const targetX = targetRect ? targetRect.left + targetRect.width * 0.55 : 150;
     const targetY = targetRect ? targetRect.top + targetRect.height * 0.5 : 88;
 
-    const count = isBoss ? 24 : 14;
+    const count =
+      typeof countOverride === 'number' && countOverride > 0
+        ? countOverride
+        : isBoss
+          ? 24
+          : 14;
     const palette = ['#54e8ff', '#8ef4ff', '#38c8ff', '#9c7dff'];
     for (let i = 0; i < count; i++) {
       const burstAngle = Math.random() * Math.PI * 2;
@@ -793,14 +2293,71 @@ export function createCombatHud({
       const midY = (sy + targetY) * 0.5 + Math.sin(burstAngle) * burstDist + 35;
 
       soulParticles.push({
+        mode: 'collect',
         sx,
         sy,
         cx: midX,
         cy: midY,
         age: 0,
-        delay: (i / count) * 0.18 + Math.random() * 0.04,
+        delay: delayOffset + (i / count) * 0.18 + Math.random() * 0.04,
         dur: 0.55 + Math.random() * 0.32,
         size: (isBoss ? 5.2 : 4.2) + Math.random() * 2.8,
+        color: palette[i % palette.length],
+        trail: [],
+      });
+    }
+
+    if (!soulFxRunning) {
+      soulFxRunning = true;
+      soulFxLastTs = performance.now();
+      requestAnimationFrame(renderSoulFxFrame);
+    }
+  }
+
+  function triggerSoulConsumptionParticles(getTargetWorldPos, camera = null, meterFillRatio = 0.6) {
+    if (!soulFxCtx || !soulFxCanvas || !camera || typeof getTargetWorldPos !== 'function') return;
+
+    const w = soulFxCanvas.width;
+    const h = soulFxCanvas.height;
+    const meterRect = (soulTrackEl || soulContainerEl)?.getBoundingClientRect();
+    const barLeft = meterRect ? meterRect.left : 90;
+    const barWidth = meterRect ? meterRect.width : 190;
+    const barY = meterRect ? meterRect.top + meterRect.height * 0.5 : 88;
+    const fillSpan = Math.max(0.18, Math.min(1, meterFillRatio));
+
+    getTargetWorldPos(tmpConsumeWorld);
+    tmpProj.copy(tmpConsumeWorld).project(camera);
+    const initDestX =
+      tmpProj.z <= 1 ? Math.max(30, Math.min(w - 30, (tmpProj.x * 0.5 + 0.5) * w)) : w * 0.5;
+    const initDestY =
+      tmpProj.z <= 1 ? Math.max(30, Math.min(h - 30, (-tmpProj.y * 0.5 + 0.5) * h)) : h * 0.54;
+
+    pulseSoulMeterConsume();
+
+    const count = 26;
+    const palette = ['#7ef2ff', '#ffffff', '#38c8ff', '#a985ff'];
+    for (let i = 0; i < count; i++) {
+      const frac = i / Math.max(1, count - 1);
+      const sx = barLeft + barWidth * fillSpan * (0.12 + frac * 0.86) + (Math.random() - 0.5) * 8;
+      const sy = barY + (Math.random() - 0.5) * 10;
+      const arcSpread = (Math.random() - 0.45) * 130;
+
+      soulParticles.push({
+        mode: 'consume',
+        sx,
+        sy,
+        cx: (sx + initDestX) * 0.5,
+        cy: (sy + initDestY) * 0.5,
+        arcOffsetX: arcSpread - 45,
+        arcOffsetY: -65 + (Math.random() - 0.5) * 90,
+        getTargetWorldPos,
+        camera,
+        lastDestX: initDestX,
+        lastDestY: initDestY,
+        age: 0,
+        delay: (i / count) * 0.14 + Math.random() * 0.02,
+        dur: 0.24 + Math.random() * 0.14,
+        size: 3.8 + Math.random() * 2.6,
         color: palette[i % palette.length],
         trail: [],
       });
@@ -826,6 +2383,10 @@ export function createCombatHud({
     hazards = [],
     enemies = [],
     bonfirePos = { x: 0, z: 0 },
+    safeAreaRadius = 4.6,
+    sanctuaryPos = null,
+    sanctuaryRadius = 4.65,
+    mapId = 'citadel',
     soulEcho = null,
     elapsed = 0,
   }) {
@@ -850,7 +2411,7 @@ export function createCombatHud({
     minimapCtx.clip();
 
     // 1. Undiscovered shrouded outer territory
-    minimapCtx.fillStyle = 'rgba(6, 7, 12, 0.42)';
+    minimapCtx.fillStyle = mapId === 'highlands' ? 'rgba(14, 24, 20, 0.5)' : 'rgba(6, 7, 12, 0.42)';
     minimapCtx.fillRect(0, 0, w, h);
 
     // Subtle full-world horizon ring inside the shroud
@@ -865,11 +2426,17 @@ export function createCombatHud({
       minimapCtx.setLineDash([]);
     }
 
-    // 2. Discovered playable citadel floor disc
+    // 2. Discovered playable citadel or highland meadow floor disc
     const floorGrad = minimapCtx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(8, discoveredPx));
-    floorGrad.addColorStop(0, 'rgba(34, 30, 36, 0.52)');
-    floorGrad.addColorStop(0.58, 'rgba(22, 26, 28, 0.46)');
-    floorGrad.addColorStop(1, 'rgba(20, 34, 24, 0.42)');
+    if (mapId === 'highlands') {
+      floorGrad.addColorStop(0, 'rgba(34, 62, 40, 0.62)');
+      floorGrad.addColorStop(0.58, 'rgba(30, 68, 36, 0.54)');
+      floorGrad.addColorStop(1, 'rgba(22, 54, 28, 0.48)');
+    } else {
+      floorGrad.addColorStop(0, 'rgba(34, 30, 36, 0.52)');
+      floorGrad.addColorStop(0.58, 'rgba(22, 26, 28, 0.46)');
+      floorGrad.addColorStop(1, 'rgba(20, 34, 24, 0.42)');
+    }
     minimapCtx.fillStyle = floorGrad;
     minimapCtx.beginPath();
     minimapCtx.arc(cx, cy, discoveredPx, 0, Math.PI * 2);
@@ -988,10 +2555,19 @@ export function createCombatHud({
     minimapCtx.arc(cx, cy, discoveredPx, 0, Math.PI * 2);
     minimapCtx.stroke();
 
-    // 7. Central Bonfire Hearth
+    // 7. Central Bonfire Safe Area Ward & North Citadel Sanctuary Ward
     if (bonfirePos) {
       const bx = cx - bonfirePos.x * scale;
       const by = cy - bonfirePos.z * scale;
+      const safeR = Math.max(5, safeAreaRadius * scale);
+      minimapCtx.fillStyle = 'rgba(69, 216, 156, 0.14)';
+      minimapCtx.strokeStyle = 'rgba(98, 242, 180, 0.78)';
+      minimapCtx.lineWidth = 1.4;
+      minimapCtx.beginPath();
+      minimapCtx.arc(bx, by, safeR, 0, Math.PI * 2);
+      minimapCtx.fill();
+      minimapCtx.stroke();
+
       minimapCtx.fillStyle = '#ffb347';
       minimapCtx.beginPath();
       minimapCtx.moveTo(bx, by - 5.5);
@@ -1000,6 +2576,22 @@ export function createCombatHud({
       minimapCtx.lineTo(bx - 4.5, by);
       minimapCtx.closePath();
       minimapCtx.fill();
+    }
+
+    if (sanctuaryPos) {
+      const sx = cx - sanctuaryPos.x * scale;
+      const sy = cy - sanctuaryPos.z * scale;
+      const sr = Math.max(5, sanctuaryRadius * scale);
+      minimapCtx.fillStyle = 'rgba(244, 189, 92, 0.16)';
+      minimapCtx.strokeStyle = 'rgba(244, 189, 92, 0.82)';
+      minimapCtx.lineWidth = 1.4;
+      minimapCtx.beginPath();
+      minimapCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+      minimapCtx.fill();
+      minimapCtx.stroke();
+
+      minimapCtx.fillStyle = '#ffe28a';
+      minimapCtx.fillRect(sx - 2.5, sy - 2.5, 5, 5);
     }
 
     // 8. Soul Echo Beacon (if active)
@@ -1141,11 +2733,28 @@ export function createCombatHud({
     triggerBloodSplatter,
     triggerWhiteFlash,
     triggerSoulCollectionParticles,
+    triggerSoulConsumptionParticles,
+    triggerSoulAbsorptionFeedback,
+    triggerParryImpactBurst,
     triggerStaminaDepletedFlash,
     updateBonfirePrompt,
     updateSoulEchoPrompt,
+    updateNpcInteractPrompt,
+    updateSafeAreaBadge,
+    updatePreloader,
+    preloadVfxCaches,
     setAssetModalVisible,
     isAssetModalOpen,
     renderAssetSlots,
+    setDeathSummaryModalVisible,
+    isDeathSummaryModalOpen,
+    renderDeathSummary,
+    setSanctuaryModalVisible,
+    isSanctuaryModalOpen,
+    renderSanctuaryModal,
+    setSanctuaryFeedback,
+    setSettingsModalVisible,
+    isSettingsModalOpen,
+    syncSettingsUi,
   };
 }

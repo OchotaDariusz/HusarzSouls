@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
 
 const ASSET_BASE = import.meta.env.BASE_URL || './';
 const SPRITE_PATHS = {
@@ -110,13 +111,21 @@ export function createCultistEnemyManager(scene, arena) {
     }
   });
 
-  // Shared geometries for world-space floating HP bars & telegraph rings
+  // Shared geometries for world-space floating HP bars, telegraph rings & boss auras
   const shadowGeo = new THREE.CircleGeometry(0.56, 18);
   const billboardGeo = new THREE.PlaneGeometry(1.55, 2.08);
   billboardGeo.translate(0, 1.04, 0);
 
   const slashArcGeo = new THREE.RingGeometry(0.65, 1.75, 22, 1, -Math.PI * 0.4, Math.PI * 0.8);
   slashArcGeo.rotateX(-Math.PI / 2);
+
+  const telegraphGeo = new THREE.RingGeometry(0.68, 0.85, 24);
+  const staggerRingGeo = new THREE.RingGeometry(0.32, 0.46, 20);
+  const bossAuraRingGeo = new THREE.RingGeometry(0.75, 1.55, 32);
+  const bossAuraShroudGeo = new THREE.CylinderGeometry(0.55, 1.05, 2.25, 18, 1, true);
+  const hpBgGeo = new THREE.PlaneGeometry(0.92, 0.09);
+  const hpFillGeo = new THREE.PlaneGeometry(0.88, 0.06);
+  let waveHasProgress = false;
 
   function findClipByKeywords(clips, keywords) {
     if (!clips || clips.length === 0) return null;
@@ -259,12 +268,10 @@ export function createCultistEnemyManager(scene, arena) {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const telegraphRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.68 * scale, 0.85 * scale, 24),
-      telegraphMat
-    );
+    const telegraphRing = new THREE.Mesh(telegraphGeo, telegraphMat);
     telegraphRing.rotation.x = -Math.PI / 2;
     telegraphRing.position.y = 0.03;
+    telegraphRing.scale.setScalar(scale);
     root.add(telegraphRing);
 
     // Enemy Attack Slash Arc
@@ -290,12 +297,10 @@ export function createCultistEnemyManager(scene, arena) {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const staggerRingMesh = new THREE.Mesh(
-      new THREE.RingGeometry(0.32 * scale, 0.46 * scale, 20),
-      staggerRingMat
-    );
+    const staggerRingMesh = new THREE.Mesh(staggerRingGeo, staggerRingMat);
     staggerRingMesh.rotation.x = -Math.PI / 2;
     staggerRingMesh.position.y = 2.08 * scale;
+    staggerRingMesh.scale.setScalar(scale);
     root.add(staggerRingMesh);
 
     // Boss Phase 2 Dark Aura (Ground Abyssal Ring + Rising Shadow Shroud)
@@ -311,12 +316,10 @@ export function createCultistEnemyManager(scene, arena) {
         side: THREE.DoubleSide,
         depthWrite: false,
       });
-      bossAuraRingMesh = new THREE.Mesh(
-        new THREE.RingGeometry(0.75 * scale, 1.55 * scale, 32),
-        bossAuraRingMat
-      );
+      bossAuraRingMesh = new THREE.Mesh(bossAuraRingGeo, bossAuraRingMat);
       bossAuraRingMesh.rotation.x = -Math.PI / 2;
       bossAuraRingMesh.position.y = 0.025;
+      bossAuraRingMesh.scale.setScalar(scale);
       root.add(bossAuraRingMesh);
 
       bossAuraShroudMat = new THREE.MeshBasicMaterial({
@@ -326,11 +329,9 @@ export function createCultistEnemyManager(scene, arena) {
         side: THREE.DoubleSide,
         depthWrite: false,
       });
-      bossAuraShroudMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.55 * scale, 1.05 * scale, 2.25 * scale, 18, 1, true),
-        bossAuraShroudMat
-      );
+      bossAuraShroudMesh = new THREE.Mesh(bossAuraShroudGeo, bossAuraShroudMat);
       bossAuraShroudMesh.position.y = 1.12 * scale;
+      bossAuraShroudMesh.scale.setScalar(scale);
       root.add(bossAuraShroudMesh);
     }
 
@@ -341,11 +342,11 @@ export function createCultistEnemyManager(scene, arena) {
       hpGroup = new THREE.Group();
       hpGroup.position.y = 2.28 * scale;
       const bg = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.92, 0.09),
+        hpBgGeo,
         new THREE.MeshBasicMaterial({ color: 0x100c12, transparent: true, opacity: 0.82 })
       );
       hpFillMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.88, 0.06),
+        hpFillGeo,
         new THREE.MeshBasicMaterial({ color: 0xc92a35 })
       );
       hpFillMesh.position.z = 0.005;
@@ -431,6 +432,7 @@ export function createCultistEnemyManager(scene, arena) {
 
   function spawnWave(waveNum) {
     clearAllEnemies();
+    waveHasProgress = false;
     const count = waveNum >= 3 ? 2 + Math.min(3, waveNum - 2) : 2 + waveNum;
     const wavePlayableRadius = arena.getWaveRadius ? arena.getWaveRadius(waveNum) : arena.arenaRadius;
     const spawnRadius = Math.min(wavePlayableRadius - 3.6, 11.5 + (waveNum - 1) * 5.8);
@@ -469,6 +471,7 @@ export function createCultistEnemyManager(scene, arena) {
 
   function applyDamage(enemy, amount, knockDir, staggerTime = 0.25, stunAmount = 0) {
     if (enemy.state === 'dead') return 0;
+    waveHasProgress = true;
     const dmg = amount <= 0 ? 0 : Math.max(1, Math.round(amount));
     enemy.hp = Math.max(0, enemy.hp - dmg);
     enemy.hitFlashTimer = 0.16;
@@ -568,7 +571,24 @@ export function createCultistEnemyManager(scene, arena) {
   const tmpForward = new THREE.Vector3();
   const tmpToPlayer = new THREE.Vector3();
 
-  function update(dt, elapsed, playerPos, cameraPos, onEnemyStrikePlayer) {
+  function resolveSafeAreaExclusion(pos, enemyRadius) {
+    if (!arena.safeAreaPos || !arena.safeAreaRadius) return;
+    const dx = pos.x - arena.safeAreaPos.x;
+    const dz = pos.z - arena.safeAreaPos.z;
+    const minDist = arena.safeAreaRadius + enemyRadius + 0.18;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < minDist * minDist) {
+      if (distSq > 0.0001) {
+        const d = Math.sqrt(distSq);
+        pos.x = arena.safeAreaPos.x + (dx / d) * minDist;
+        pos.z = arena.safeAreaPos.z + (dz / d) * minDist;
+      } else {
+        pos.z = arena.safeAreaPos.z + minDist;
+      }
+    }
+  }
+
+  function update(dt, elapsed, playerPos, cameraPos, onEnemyStrikePlayer, playerInSafeArea = false) {
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
 
@@ -678,7 +698,7 @@ export function createCultistEnemyManager(scene, arena) {
         e.staggerRingMat.opacity = e.riposteVulnerable ? 0.96 : 0.85 * (1 - p * 0.5);
         e.staggerRingMesh.rotation.z += dt * (e.riposteVulnerable ? 7.2 : 4.5);
         e.staggerRingMesh.scale.setScalar(
-          (e.riposteVulnerable ? 1.24 : 1.0) + 0.14 * Math.sin(elapsed * 14)
+          ((e.riposteVulnerable ? 1.24 : 1.0) + 0.14 * Math.sin(elapsed * 14)) * e.scale
         );
         if (e.stateTimer <= 0) {
           e.billboardMesh.rotation.z = 0;
@@ -686,6 +706,29 @@ export function createCultistEnemyManager(scene, arena) {
           e.billboardMesh.position.y = 0;
           e.staggerRingMat.opacity = 0;
           e.state = 'chase';
+        }
+      } else if (playerInSafeArea) {
+        // Player is inside the Bonfire Safe Area: disengage active swings and wait outside ward ring
+        if (e.state === 'windup' || e.state === 'strike') {
+          e.state = 'chase';
+          e.didStrikeDamage = true;
+        }
+        e.telegraphMat.opacity = 0;
+        e.billboardMesh.rotation.z = 0;
+        const targetYaw = Math.atan2(tmpToPlayer.x, tmpToPlayer.z);
+        e.facingYaw = lerpAngle(e.facingYaw, targetYaw, dt * 4.0);
+        const holdDist = (arena.safeAreaRadius || 4.6) + e.radius + 1.0;
+        if (dist > holdDist) {
+          e.root.position.x += tmpToPlayer.x * e.moveSpeed * 0.7 * dt;
+          e.root.position.z += tmpToPlayer.z * e.moveSpeed * 0.7 * dt;
+          e.billboardMesh.position.y = Math.abs(Math.sin(elapsed * 5.2 + e.id)) * 0.04;
+        } else {
+          // Strafe cautiously outside the ward perimeter
+          const orbitX = -tmpToPlayer.z * e.strafeSign;
+          const orbitZ = tmpToPlayer.x * e.strafeSign;
+          e.root.position.x += orbitX * e.moveSpeed * 0.42 * dt;
+          e.root.position.z += orbitZ * e.moveSpeed * 0.42 * dt;
+          e.billboardMesh.position.y = Math.sin(elapsed * 2.5 + e.id) * 0.02;
         }
       } else if (e.state === 'chase') {
         e.telegraphMat.opacity = 0;
@@ -734,7 +777,7 @@ export function createCultistEnemyManager(scene, arena) {
 
         if (!e.didStrikeDamage && p >= 0.32) {
           e.didStrikeDamage = true;
-          if (dist <= e.attackRange + 0.55) {
+          if (!playerInSafeArea && dist <= e.attackRange + 0.55) {
             onEnemyStrikePlayer(e);
           }
         }
@@ -770,8 +813,9 @@ export function createCultistEnemyManager(scene, arena) {
         }
       }
 
-      // Arena & Pillar Collisions
+      // Arena, Pillar & Bonfire Safe Area Collisions
       resolveArenaBounds(e.root.position, e.radius, arena);
+      resolveSafeAreaExclusion(e.root.position, e.radius);
 
       // Update Directional Sprite Billboard Orientation & Texture Selection (Front / Back / Left / Right)
       tmpToCam.set(
@@ -784,11 +828,10 @@ export function createCultistEnemyManager(scene, arena) {
 
       if (e.customModelState) {
         e.customModelPivot.rotation.y = e.facingYaw;
-        e.customModelPivot.position.y = e.state === 'chase' ? Math.abs(Math.sin(elapsed * 7 + e.id)) * 0.04 : 0;
-        e.customModelPivot.rotation.x =
-          e.state === 'strike' ? 0.22 : e.state === 'windup' ? -0.14 : e.state === 'staggered' ? -0.22 : 0;
-
-        if (e.customModelState.mixer && e.customModelState.actions) {
+        const hasMixer = Boolean(e.customModelState.mixer && e.customModelState.actions);
+        if (hasMixer) {
+          e.customModelPivot.position.y = 0;
+          e.customModelPivot.rotation.x = 0;
           const { mixer, actions } = e.customModelState;
           let nextAction = actions.idle;
           if ((e.state === 'staggered' || e.riposteVulnerable) && actions.stagger) nextAction = actions.stagger;
@@ -801,6 +844,10 @@ export function createCultistEnemyManager(scene, arena) {
             e.customModelState.activeAction = nextAction;
           }
           mixer.update(dt);
+        } else {
+          e.customModelPivot.position.y = e.state === 'chase' ? Math.abs(Math.sin(elapsed * 7 + e.id)) * 0.04 : 0;
+          e.customModelPivot.rotation.x =
+            e.state === 'strike' ? 0.22 : e.state === 'windup' ? -0.14 : e.state === 'staggered' ? -0.22 : 0;
         }
       } else {
         e.billboardMesh.rotation.y = billboardYaw;
@@ -852,8 +899,17 @@ export function createCultistEnemyManager(scene, arena) {
 
   function setCustomEnemyModel(target = 'cultist', { scene: modelScene, animations = [], textures: texMap = {} }) {
     const key = target === 'boss' ? 'boss' : 'cultist';
+    let resolvedAnimations = animations || [];
+    if (modelScene && !inspectModelSkeleton(modelScene).hasSkeleton) {
+      const rigResult = ensureSkeletonForModel(modelScene, {
+        target: key === 'boss' ? 'enemy:boss' : 'enemy:cultist',
+        animations: resolvedAnimations,
+      });
+      resolvedAnimations = rigResult.animations || resolvedAnimations;
+    }
+
     customEnemyAssets[key].modelTemplate = modelScene || null;
-    customEnemyAssets[key].animations = animations || [];
+    customEnemyAssets[key].animations = resolvedAnimations;
     if (texMap && Object.keys(texMap).length > 0) {
       Object.assign(customEnemyAssets[key].textures, texMap);
     }
@@ -874,6 +930,10 @@ export function createCultistEnemyManager(scene, arena) {
       else if (slot === 'sprite:back') asset.customSprites.back = tex;
       else if (slot === 'sprite:side') asset.customSprites.side = tex;
       else asset.textures[slot] = tex;
+    }
+
+    if (asset.modelTemplate) {
+      applyTexturesToEnemyModel(asset.modelTemplate, asset.textures);
     }
 
     for (const enemy of enemies) {
@@ -913,16 +973,42 @@ export function createCultistEnemyManager(scene, arena) {
     return enemies.find((e) => e.isBoss && e.state !== 'dead') || null;
   }
 
+  function warmupVfx(renderer, camera) {
+    if (!renderer || !camera) return;
+    // Temporarily create one hidden boss-type probe with active VFX meshes so WebGL compiles
+    // billboard, telegraph, slash arc, stagger ring, and boss Phase 2 aura shaders upfront.
+    const probe = createEnemy({ x: 0, z: 8, isBoss: true, wave: 1 });
+    probe.telegraphMat.opacity = 0.05;
+    probe.enemySlashMat.opacity = 0.05;
+    probe.staggerRingMat.opacity = 0.05;
+    if (probe.bossAuraRingMat) probe.bossAuraRingMat.opacity = 0.05;
+    if (probe.bossAuraShroudMat) probe.bossAuraShroudMat.opacity = 0.05;
+    renderer.compile(scene, camera);
+    scene.remove(probe.root);
+    probe.billboardMat.dispose();
+    const idx = enemies.indexOf(probe);
+    if (idx !== -1) enemies.splice(idx, 1);
+  }
+
   return {
     enemies,
     texturesPromise,
     spawnWave,
+    hasWaveProgressed: () => waveHasProgress,
+    warmupVfx,
     applyDamage,
     consumeRiposte,
     update,
     getAliveEnemies,
     getActiveBoss,
     setCustomEnemyModel,
+    getCustomEnemyModel: (target = 'cultist') => {
+      const key = target === 'boss' ? 'boss' : 'cultist';
+      const asset = customEnemyAssets[key];
+      return asset?.modelTemplate
+        ? { scene: asset.modelTemplate, animations: asset.animations || [] }
+        : null;
+    },
     setCustomEnemyTextures,
     clearCustomEnemyAsset,
   };
