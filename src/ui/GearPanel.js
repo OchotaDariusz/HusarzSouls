@@ -24,6 +24,7 @@ const attributes = {
   ],
   armor: [
     ['Vitality bonus', 'bonusHp'], ['Stamina bonus', 'bonusStamina'],
+    ['Attack bonus', 'bonusAttack'],
     ['Defense', 'mitigation', pct], ['Magic', 'magicBonus', pct],
     ['Movement', 'moveSpeedMult', pct], ['Stamina recovery', 'staminaRegenMult', pct],
     ['Hazard resistance', 'hazardResist', pct], ['Soul gain', 'soulMult', pct],
@@ -49,7 +50,7 @@ function comparison(item, reference, title) {
 export function mountGearPanel(root, mode, read, commit, refreshPurse) {
   const host = element('div', 'gear-panel');
   root.append(host);
-  let tab = 0, selection = '', keep = '', runeId = '', highStakes = false;
+  let tab = 0, slotFilter = 'all', selection = '', keep = '', runeId = '', highStakes = false;
   let confirming = false;
   let notice = '';
   let scroll = 0;
@@ -58,16 +59,36 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
     const { snapshot: s, derived, helpers } = read();
     refreshPurse?.(s.soulsBalance);
     const owned = [...s.weapons, ...s.armors];
-    const equipped = item => item.uid === s.equippedWeaponUid || item.uid === s.equippedArmorUid;
+    const armorSlots = s.armorSlots || ['head', 'chest', 'shield', 'hands', 'legs'];
+    const slotLabels = s.armorSlotLabels || {
+      head: 'Helm',
+      chest: 'Armor',
+      shield: 'Shield',
+      hands: 'Gauntlets',
+      legs: 'Greaves',
+    };
+    const equippedArmorUidSet = new Set(
+      Object.values(s.equippedArmorUids || { chest: s.equippedArmorUid })
+    );
+    const equipped = item => item.uid === s.equippedWeaponUid || equippedArmorUidSet.has(item.uid);
+    const getReferenceForItem = item =>
+      item.kind === 'weapon'
+        ? derived.weapon
+        : derived.armorSet?.[item.slot || 'chest'] || derived.armor;
     const shop = mode === 'shop', forge = mode === 'merge', magic = mode === 'enchant';
     const sell = shop && tab === 2;
     const buying = shop && !sell;
     const primary = s.weapons.find(w => w.uid === keep);
     const kind = tab === 0 ? 'weapon' : 'armor';
+    const showSlotFilter = (mode === 'items' && tab === 1) || (buying && tab === 1);
+    const filterBySlot = items =>
+      showSlotFilter && slotFilter !== 'all'
+        ? items.filter(it => (it.slot || it.template?.slot || 'chest') === slotFilter)
+        : items;
     const rows = buying
-      ? s[kind + 'Catalog'].map(t => helpers.getCatalogItem(kind, t.id))
+      ? filterBySlot(s[kind + 'Catalog'].map(t => helpers.getCatalogItem(kind, t.id)))
       : forge ? s.weapons.filter(w => !tab || w.uid !== keep)
-      : magic || sell ? owned : s[kind + 's'];
+      : magic || sell ? owned : filterBySlot(s[kind + 's']);
     const selected = rows.find(row => row.uid === selection) ||
       (forge && tab ? null : rows.find(equipped) || rows[0]);
     selection = selected?.uid || '';
@@ -109,12 +130,26 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
     filters.append(element('span', 'gear-count', rows.length + (rows.length === 1 ? ' item' : ' items')));
     if (mode === 'items') filters.append(element('span', 'gear-hint', 'Trade at the bonfire between waves'));
 
+    if (showSlotFilter) {
+      const slotRow = element('div', 'gear-slot-filters');
+      slotRow.append(button('slot-all', 'All', () => { slotFilter = 'all'; selection = ''; scroll = 0; }, slotFilter === 'all'));
+      for (const slot of armorSlots) {
+        slotRow.append(button('slot-' + slot, slotLabels[slot] || slot, () => {
+          slotFilter = slot;
+          selection = '';
+          scroll = 0;
+        }, slotFilter === slot));
+      }
+      filters.append(slotRow);
+    }
+
     for (const item of rows) {
       const btn = button(item.uid, '', () => { selection = item.uid; }, item === selected);
       btn.classList.add('gear-row');
       const info = element('span', 'gear-row-copy');
+      const slotBadge = item.kind === 'armor' ? `${slotLabels[item.slot] || 'Armor'}  ·  ` : '';
       const tag = equipped(item) ? 'Equipped' : buying && owned.some(o => o.templateId === item.templateId) ? 'Owned' : item.displayRarity;
-      info.append(element('strong', '', item.fullName), element('small', '', tag + '  ·  Tier ' + item.tier));
+      info.append(element('strong', '', item.fullName), element('small', '', slotBadge + tag + '  ·  Tier ' + item.tier));
       btn.style.setProperty('--rarity', s.rarityColors[item.displayRarity]);
       btn.append(createItemIcon(item), info);
       if (item.rune) {
@@ -141,11 +176,12 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
     };
     if (selected) {
       const item = selected;
-      const ref = derived[item.kind];
+      const ref = getReferenceForItem(item);
       const heading = element('div', 'gear-heading');
       const title = element('div', '');
+      const slotTag = item.kind === 'armor' ? (slotLabels[item.slot] || 'Armor') + ' · ' : 'Weapon · ';
       const status = equipped(item) ? 'Equipped · ' : '';
-      title.append(element('small', '', status + item.displayRarity + ' · Tier ' + item.tier),
+      title.append(element('small', '', slotTag + status + item.displayRarity + ' · Tier ' + item.tier),
         element('h3', '', item.fullName));
       heading.append(createItemIcon(item), title);
       heading.style.setProperty('--rarity', s.rarityColors[item.displayRarity]);
@@ -159,14 +195,17 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
         action = item.kind === 'weapon' ? 'buyWeapon' : 'buyArmor';
         payload = { templateId: item.templateId };
         cost = item.template.cost;
-        label = 'Buy & equip';
+        label = item.kind === 'armor' ? `Buy & equip (${slotLabels[item.slot] || 'Armor'})` : 'Buy & equip';
         content.append(element('p', 'gear-note', item.template.desc));
       } else if (sell) {
         action = 'sell';
         label = 'Sell';
         cost = -item.sellValue;
         warning = 'Sell ' + item.fullName + ' permanently?';
-        if (equipped(item)) blocked = 'Equip another item before selling this one.';
+        if (equipped(item)) {
+          const pieceName = item.kind === 'armor' ? (slotLabels[item.slot] || 'armor').toLowerCase() : 'weapon';
+          blocked = `Equip another ${pieceName} before selling this one.`;
+        }
       } else if (magic) {
         before = item;
         compareTitle = 'Current → After';

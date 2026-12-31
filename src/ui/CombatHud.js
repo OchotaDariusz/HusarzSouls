@@ -953,6 +953,7 @@ export function createCombatHud({
         : [
             `+${item.bonusHp} HP`,
             `+${item.bonusStamina} STAM`,
+            ...(item.bonusAttack ? [`+${item.bonusAttack} ATK`] : []),
             `DEF ${Math.round((item.mitigation || 0) * 100)}%`,
             `+${Math.round((item.magicBonus || 0) * 100)}% MAG`,
             `${fmtSignedPct((item.moveSpeedMult || 1) - 1)} SPD`,
@@ -1052,11 +1053,17 @@ export function createCombatHud({
 
     if (activePlayerMenuTab === 'stats') {
       playerMenuBodyEl.appendChild(
-        makeSectionHeader('EQUIPPED LOADOUT', 'Active weapon and armor shaping your Husar combat profile')
+        makeSectionHeader('EQUIPPED LOADOUT', 'Active weapon and full 5-piece armor set shaping your Husar combat profile')
       );
       const eqRow = document.createElement('div');
       eqRow.className = 'sanctuary-grid';
-      for (const eq of [derived.weapon, derived.armor]) {
+      const equippedPieces = [
+        derived.weapon,
+        ...(Array.isArray(derived.equippedArmorPieces) && derived.equippedArmorPieces.length > 0
+          ? derived.equippedArmorPieces
+          : [derived.armor]),
+      ];
+      for (const eq of equippedPieces) {
         const rCol = rarityColors[eq.displayRarity] || '#d8d0c4';
         const card = document.createElement('div');
         card.className = 'sanctuary-item-card is-equipped';
@@ -1066,7 +1073,8 @@ export function createCombatHud({
         left.className = 'sanctuary-item-title-row';
         left.appendChild(createIconFrame(createItemIcon(eq), rCol));
         const copy = document.createElement('div');
-        copy.innerHTML = `<div class="sanctuary-item-owned-tag">${eq.kind === 'weapon' ? 'MAIN WEAPON' : 'ARMOR SET'}</div><div class="sanctuary-item-name">${eq.fullName}</div>`;
+        const slotTag = eq.kind === 'weapon' ? 'MAIN WEAPON' : (eq.slotLabel || 'ARMOR').toUpperCase();
+        copy.innerHTML = `<div class="sanctuary-item-owned-tag">${slotTag}</div><div class="sanctuary-item-name">${eq.fullName}</div>`;
         left.appendChild(copy);
         const badge = document.createElement('span');
         badge.className = 'sanctuary-rarity-badge';

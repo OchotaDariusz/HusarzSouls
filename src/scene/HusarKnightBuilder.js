@@ -265,7 +265,38 @@ void getEmission() {
       emissiveIntensity: 0.25,
     })
   );
-  const knightMaterials = [steelMat, darkIronMat, brassMat, crimsonClothMat, featherMat, bladeMat];
+  const helmMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({ color: 0x565c6a, metalness: 0.82, roughness: 0.32 })
+  );
+  const crestMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({ color: 0x7b1822, metalness: 0.1, roughness: 0.78 })
+  );
+  const shieldBodyMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({ color: 0x3b2f26, metalness: 0.55, roughness: 0.45 })
+  );
+  const shieldRimMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({ color: 0xb88f48, metalness: 0.85, roughness: 0.28 })
+  );
+  const gauntletMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({ color: 0x525866, metalness: 0.82, roughness: 0.34 })
+  );
+  const greaveMat = applyIFrameGhostShader(
+    new THREE.MeshStandardMaterial({ color: 0x4e5462, metalness: 0.8, roughness: 0.36 })
+  );
+  const knightMaterials = [
+    steelMat,
+    darkIronMat,
+    brassMat,
+    crimsonClothMat,
+    featherMat,
+    bladeMat,
+    helmMat,
+    crestMat,
+    shieldBodyMat,
+    shieldRimMat,
+    gauntletMat,
+    greaveMat,
+  ];
   let lastGhostTransparent = false;
 
   // Pelvis & Torso
@@ -355,7 +386,7 @@ void getEmission() {
   headGroup.position.set(0, 0.62, 0.02);
   torsoGroup.add(headGroup);
 
-  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), steelMat);
+  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), helmMat);
   helm.scale.set(0.95, 1.08, 1.05);
   helm.castShadow = true;
   headGroup.add(helm);
@@ -368,7 +399,7 @@ void getEmission() {
   nasalGuard.position.set(0, -0.02, 0.17);
   headGroup.add(nasalGuard);
 
-  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.15, 0.26), crimsonClothMat);
+  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.15, 0.26), crestMat);
   crest.position.set(0, 0.16, -0.04);
   crest.rotation.x = -0.2;
   headGroup.add(crest);
@@ -391,7 +422,7 @@ void getEmission() {
   rightForearm.position.set(0, -0.32, 0);
   rightShoulder.add(rightForearm);
 
-  const rVambrace = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.05, 0.28, 8), steelMat);
+  const rVambrace = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.05, 0.28, 8), gauntletMat);
   rVambrace.position.y = -0.13;
   rVambrace.castShadow = true;
   rightForearm.add(rVambrace);
@@ -498,7 +529,7 @@ void getEmission() {
   leftForearm.position.set(0, -0.32, 0);
   leftShoulder.add(leftForearm);
 
-  const lVambrace = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.05, 0.28, 8), steelMat);
+  const lVambrace = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.05, 0.28, 8), gauntletMat);
   lVambrace.position.y = -0.13;
   lVambrace.castShadow = true;
   leftForearm.add(lVambrace);
@@ -508,16 +539,16 @@ void getEmission() {
   shieldPivot.position.set(-0.08, -0.16, 0.08);
   leftForearm.add(shieldPivot);
 
-  const shieldBody = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.72, 0.48), darkIronMat);
+  const shieldBody = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.72, 0.48), shieldBodyMat);
   shieldBody.castShadow = true;
   shieldPivot.add(shieldBody);
 
-  const shieldRim = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.76, 0.52), brassMat);
+  const shieldRim = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.76, 0.52), shieldRimMat);
   shieldRim.scale.set(0.7, 1.0, 1.0);
   shieldRim.position.x = 0.005;
   shieldPivot.add(shieldRim);
 
-  const shieldBoss = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), brassMat);
+  const shieldBoss = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), shieldRimMat);
   shieldBoss.position.set(-0.04, 0.05, 0);
   shieldBoss.scale.set(0.6, 1.0, 1.0);
   shieldPivot.add(shieldBoss);
@@ -547,7 +578,7 @@ void getEmission() {
   lThigh.position.y = -0.21;
   lThigh.castShadow = true;
   leftLeg.add(lThigh);
-  const lGreave = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.42, 8), steelMat);
+  const lGreave = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.42, 8), greaveMat);
   lGreave.position.y = -0.58;
   lGreave.castShadow = true;
   leftLeg.add(lGreave);
@@ -559,7 +590,7 @@ void getEmission() {
   rThigh.position.y = -0.21;
   rThigh.castShadow = true;
   rightLeg.add(rThigh);
-  const rGreave = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.42, 8), steelMat);
+  const rGreave = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.42, 8), greaveMat);
   rGreave.position.y = -0.58;
   rGreave.castShadow = true;
   rightLeg.add(rGreave);
@@ -922,6 +953,13 @@ void getEmission() {
     steelColor = 0x525866,
     brassColor = 0xc99a45,
     cloakColor = 0x7b1822,
+    helmColor = steelColor,
+    crestColor = cloakColor,
+    shieldColor = 0x3b2f26,
+    shieldRimColor = brassColor,
+    shieldScale = 1.0,
+    gauntletColor = steelColor,
+    greaveColor = steelColor,
     enchantGlow = 0.25,
   } = {}) {
     currentBladeScale = bladeScale;
@@ -935,6 +973,17 @@ void getEmission() {
     steelMat.color.setHex(steelColor);
     brassMat.color.setHex(brassColor);
     crimsonClothMat.color.setHex(cloakColor);
+    helmMat.color.setHex(helmColor);
+    crestMat.color.setHex(crestColor);
+    shieldBodyMat.color.setHex(shieldColor);
+    shieldRimMat.color.setHex(shieldRimColor);
+    gauntletMat.color.setHex(gauntletColor);
+    greaveMat.color.setHex(greaveColor);
+    const sScale = Math.max(0.85, Math.min(1.22, shieldScale));
+    shieldBody.scale.setScalar(sScale);
+    shieldRim.scale.set(0.7 * sScale, sScale, sScale);
+    shieldBoss.scale.set(0.6 * sScale, sScale, sScale);
+    heaterShield.scale.setScalar(sScale);
   }
 
   function triggerSoulConsumption(duration = 0.55) {

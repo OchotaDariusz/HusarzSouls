@@ -86,8 +86,63 @@ export function createWeaponIcon(templateId, color = null, className = 'rpg-svg-
   return svg;
 }
 
-export function createArmorIcon(templateId, color = null, className = 'rpg-svg-icon') {
+function inferArmorSlot(templateId) {
+  if (!templateId) return 'chest';
+  if (/(szyszak|sallet|barbute|diadem|crown|helm)/.test(templateId)) return 'head';
+  if (/(buckler|shield|targe|greatshield)/.test(templateId)) return 'shield';
+  if (/(vambrace|glove|gauntlet|fist)/.test(templateId)) return 'hands';
+  if (/(greave|boot|cuisse|sabaton)/.test(templateId)) return 'legs';
+  return 'chest';
+}
+
+export function createArmorIcon(templateId, color = null, className = 'rpg-svg-icon', slotOverride = null) {
   const svg = buildSvg('0 0 24 24', className, color);
+  const slot = slotOverride || inferArmorSlot(templateId);
+
+  if (slot === 'head') {
+    if (templateId === 'sovereign_crown') {
+      svg.appendChild(svgEl('path', { d: 'M4 17l1.5-9 4 4L12 6l2.5 6 4-4L20 17H4z', fill: 'currentColor', 'fill-opacity': '0.26' }));
+      svg.appendChild(svgEl('path', { d: 'M4 19h16' }));
+    } else if (templateId === 'astral_diadem') {
+      svg.appendChild(svgEl('path', { d: 'M4 16c1.5-5 4.5-8 8-8s6.5 3 8 8', fill: 'currentColor', 'fill-opacity': '0.2' }));
+      svg.appendChild(svgEl('path', { d: 'M12 4l2 4-2 4-2-4 2-4z', fill: 'currentColor', 'fill-opacity': '0.32' }));
+      svg.appendChild(svgEl('path', { d: 'M4 16h16' }));
+    } else {
+      // Crested Szyszak / Sallet / Barbute helm
+      svg.appendChild(svgEl('path', { d: 'M5 14c0-4.5 3.1-8 7-8s7 3.5 7 8v3l-4 2-3-2-3 2-4-2v-3z', fill: 'currentColor', 'fill-opacity': '0.22' }));
+      svg.appendChild(svgEl('path', { d: 'M12 3v3M8 13h8M12 13v4' }));
+    }
+    return svg;
+  }
+
+  if (slot === 'shield') {
+    if (templateId === 'oak_buckler') {
+      svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '7.5', fill: 'currentColor', 'fill-opacity': '0.2' }));
+      svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '2.2', fill: 'currentColor', 'fill-opacity': '0.45' }));
+    } else if (templateId === 'cinder_tower_shield') {
+      svg.appendChild(svgEl('path', { d: 'M5.5 4h13v11L12 20.5 5.5 15V4z', fill: 'currentColor', 'fill-opacity': '0.26' }));
+      svg.appendChild(svgEl('path', { d: 'M12 7v10M8 10.5h8' }));
+    } else {
+      svg.appendChild(svgEl('path', { d: 'M12 3l7 2.8v5.8c0 4.5-3 7.8-7 9.4-4-1.6-7-4.9-7-9.4V5.8L12 3z', fill: 'currentColor', 'fill-opacity': '0.24' }));
+      svg.appendChild(svgEl('path', { d: 'M12 7v10M8.5 10.5h7' }));
+    }
+    return svg;
+  }
+
+  if (slot === 'hands') {
+    // Gauntlet / armored glove
+    svg.appendChild(svgEl('path', { d: 'M7 11V6.5a1.5 1.5 0 0 1 3 0V10M10 9V5.5a1.5 1.5 0 0 1 3 0V10M13 9.5V6.5a1.5 1.5 0 0 1 3 0V12l2-1.2a1.4 1.4 0 0 1 1.7 2.2l-3.2 4.6a4 4 0 0 1-3.3 1.9H10a4 4 0 0 1-4-4V12a1.5 1.5 0 0 1 1-1z', fill: 'currentColor', 'fill-opacity': '0.22' }));
+    svg.appendChild(svgEl('path', { d: 'M7.5 15h8' }));
+    return svg;
+  }
+
+  if (slot === 'legs') {
+    // Plated greaves / boots
+    svg.appendChild(svgEl('path', { d: 'M7 4h4v12l2 2.5v1.5H5.5v-2L7 16V4zM13.5 4h4v12l2 2.5v1.5H12v-2l1.5-2V4z', fill: 'currentColor', 'fill-opacity': '0.22' }));
+    svg.appendChild(svgEl('path', { d: 'M7 10h4M13.5 10h4' }));
+    return svg;
+  }
+
   switch (templateId) {
     case 'bastion_brigandine': {
       // Agile studded brigandine vest
@@ -127,10 +182,14 @@ export function createArmorIcon(templateId, color = null, className = 'rpg-svg-i
 export function createItemIcon(item, className = 'rpg-svg-icon') {
   if (!item) return createWeaponIcon('iron_saber', null, className);
   const templateId = item.templateId || item.id;
-  const kind = item.kind || (templateId?.includes('cuirass') || templateId?.includes('brigandine') || templateId?.includes('plate') || templateId?.includes('mantle') || templateId?.includes('aegis') ? 'armor' : 'weapon');
+  const inferredSlot = item.slot || item.template?.slot || inferArmorSlot(templateId);
+  const isArmor =
+    item.kind === 'armor' ||
+    inferredSlot !== 'chest' ||
+    /(cuirass|brigandine|plate|mantle|aegis)/.test(templateId || '');
   const color = item.rune?.cssColor || null;
-  return kind === 'armor'
-    ? createArmorIcon(templateId, color, className)
+  return isArmor
+    ? createArmorIcon(templateId, color, className, inferredSlot)
     : createWeaponIcon(templateId, color, className);
 }
 

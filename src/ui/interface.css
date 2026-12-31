@@ -225,7 +225,9 @@
   font-variant-numeric: tabular-nums;
 }
 .gear-filters, .gear-actions, .gear-choices, .gear-heading { display: flex; align-items: center; gap: 9px; }
-.gear-filters { grid-column: 1 / -1; }
+.gear-filters { grid-column: 1 / -1; flex-wrap: wrap; }
+.gear-slot-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: 100%; padding-top: 2px; }
+.gear-slot-filters .gear-button { padding: 4px 10px; font-size: 13px; }
 .gear-hint, .gear-price { margin-left: auto; color: var(--accent); }
 .gear-count { padding-left: 6px; color: #d3cabe; }
 .gear-button {

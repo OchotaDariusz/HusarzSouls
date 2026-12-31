@@ -12,18 +12,26 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 3800,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/playcanvas')) return 'vendor-playcanvas';
-          if (id.includes('node_modules/react')) return 'vendor-react';
-          if (
-            id.includes('/src/ui/ModelAssetEditor.js') ||
-            id.includes('/src/assets/ModelIntegrityChecker.js') ||
-            id.includes('/src/assets/VertexPainterEngine.js')
-          ) {
-            return 'studio-tools';
-          }
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-playcanvas',
+              test: /node_modules[\\/]playcanvas/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/]react/,
+              priority: 20,
+            },
+            {
+              name: 'studio-tools',
+              test: /src[\\/](ui[\\/]ModelAssetEditor|assets[\\/](ModelIntegrityChecker|VertexPainterEngine))\.js$/,
+              priority: 10,
+            },
+          ],
         },
       },
     },

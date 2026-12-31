@@ -10,6 +10,24 @@ export const RARITY_COLORS = {
   Mythic: '#ffb838',
 };
 
+export const ARMOR_SLOTS = ['head', 'chest', 'shield', 'hands', 'legs'];
+
+export const ARMOR_SLOT_LABELS = {
+  head: 'Helm',
+  chest: 'Armor',
+  shield: 'Shield',
+  hands: 'Gauntlets',
+  legs: 'Greaves',
+};
+
+const STARTER_ARMOR_BY_SLOT = {
+  head: 'iron_szyszak',
+  chest: 'ash_cuirass',
+  shield: 'oak_buckler',
+  hands: 'worn_vambraces',
+  legs: 'iron_greaves',
+};
+
 export const WEAPON_TEMPLATES = [
   {
     id: 'iron_saber',
@@ -133,8 +151,10 @@ export const WEAPON_TEMPLATES = [
 ];
 
 export const ARMOR_TEMPLATES = [
+  // ---- CHEST ARMOR (body) ----
   {
     id: 'ash_cuirass',
+    slot: 'chest',
     name: 'Ash-Worn Cuirass',
     tier: 1,
     rarity: 'Common',
@@ -154,6 +174,7 @@ export const ARMOR_TEMPLATES = [
   },
   {
     id: 'bastion_brigandine',
+    slot: 'chest',
     name: 'Brigandine of the Bastion',
     tier: 1,
     rarity: 'Uncommon',
@@ -173,6 +194,7 @@ export const ARMOR_TEMPLATES = [
   },
   {
     id: 'tempered_husar_plate',
+    slot: 'chest',
     name: 'Tempered Husar Plate',
     tier: 2,
     rarity: 'Rare',
@@ -192,6 +214,7 @@ export const ARMOR_TEMPLATES = [
   },
   {
     id: 'cinder_ward_mantle',
+    slot: 'chest',
     name: 'Cinder-Ward Mantle',
     tier: 3,
     rarity: 'Epic',
@@ -211,6 +234,7 @@ export const ARMOR_TEMPLATES = [
   },
   {
     id: 'sovereign_aegis',
+    slot: 'chest',
     name: 'Sovereign Winged Aegis',
     tier: 4,
     rarity: 'Mythic',
@@ -227,6 +251,394 @@ export const ARMOR_TEMPLATES = [
     brassColor: 0xffd76b,
     cloakColor: 0x1e4d6b,
     desc: 'Mythic sovereign regalia amplifying Vitality, DEF, Magic Power & Soul harvest.',
+  },
+
+  // ---- HEAD (helms & crowns) ----
+  {
+    id: 'iron_szyszak',
+    slot: 'head',
+    name: 'Iron Szyszak Helm',
+    tier: 1,
+    rarity: 'Common',
+    cost: 0,
+    bonusHp: 0,
+    bonusStamina: 0,
+    mitigation: 0.0,
+    magicPower: 0.0,
+    staminaRegenMult: 1.0,
+    moveSpeedMult: 1.0,
+    hazardResist: 0.0,
+    soulMult: 1.0,
+    helmColor: 0x565c6a,
+    crestColor: 0x7b1822,
+    desc: 'Standard lobster-tail cavalry helmet worn by Husar recruits.',
+  },
+  {
+    id: 'winged_sallet',
+    slot: 'head',
+    name: 'Winged Vanguard Sallet',
+    tier: 1,
+    rarity: 'Uncommon',
+    cost: 70,
+    bonusHp: 18,
+    bonusStamina: 8,
+    mitigation: 0.04,
+    magicPower: 0.05,
+    staminaRegenMult: 1.04,
+    moveSpeedMult: 1.02,
+    hazardResist: 0.06,
+    soulMult: 1.04,
+    helmColor: 0x7f8ca0,
+    crestColor: 0xc22a38,
+    desc: 'Swept steel sallet granting nimble poise and sharper focus.',
+  },
+  {
+    id: 'cinder_barbute',
+    slot: 'head',
+    name: 'Cinder-Forged Barbute',
+    tier: 2,
+    rarity: 'Rare',
+    cost: 145,
+    bonusHp: 34,
+    bonusStamina: 10,
+    mitigation: 0.07,
+    magicPower: 0.08,
+    staminaRegenMult: 1.02,
+    moveSpeedMult: 1.0,
+    hazardResist: 0.16,
+    soulMult: 1.06,
+    helmColor: 0x45353a,
+    crestColor: 0xe66524,
+    desc: 'Smoked citadel visor tempered against flame and embers.',
+  },
+  {
+    id: 'astral_diadem',
+    slot: 'head',
+    name: 'Astral Soul-Diadem',
+    tier: 3,
+    rarity: 'Epic',
+    cost: 255,
+    bonusHp: 42,
+    bonusStamina: 16,
+    mitigation: 0.08,
+    magicPower: 0.18,
+    staminaRegenMult: 1.06,
+    moveSpeedMult: 1.02,
+    hazardResist: 0.12,
+    soulMult: 1.14,
+    helmColor: 0x6b8aa6,
+    crestColor: 0x52dcff,
+    desc: 'Rune-etched battle circlet amplifying Soul arts and harvest.',
+  },
+  {
+    id: 'sovereign_crown',
+    slot: 'head',
+    name: 'Sovereign War-Crown',
+    tier: 4,
+    rarity: 'Mythic',
+    cost: 410,
+    bonusHp: 64,
+    bonusStamina: 20,
+    mitigation: 0.12,
+    magicPower: 0.2,
+    staminaRegenMult: 1.08,
+    moveSpeedMult: 1.02,
+    hazardResist: 0.18,
+    soulMult: 1.18,
+    helmColor: 0xd9c28c,
+    crestColor: 0xffd75e,
+    desc: 'Gilded helm of the immortal captain, radiating stalwart command.',
+  },
+
+  // ---- SHIELD (off-hand defense) ----
+  {
+    id: 'oak_buckler',
+    slot: 'shield',
+    name: 'Ashwood Buckler',
+    tier: 1,
+    rarity: 'Common',
+    cost: 0,
+    bonusHp: 0,
+    bonusStamina: 0,
+    mitigation: 0.0,
+    magicPower: 0.0,
+    staminaRegenMult: 1.0,
+    moveSpeedMult: 1.0,
+    hazardResist: 0.0,
+    soulMult: 1.0,
+    shieldColor: 0x3b2f26,
+    shieldRimColor: 0xb88f48,
+    shieldScale: 0.96,
+    desc: 'Iron-rimmed timber shield suited for swift parries.',
+  },
+  {
+    id: 'iron_kite_shield',
+    slot: 'shield',
+    name: 'Iron Kite Shield',
+    tier: 1,
+    rarity: 'Uncommon',
+    cost: 80,
+    bonusHp: 22,
+    bonusStamina: 8,
+    mitigation: 0.05,
+    magicPower: 0.0,
+    staminaRegenMult: 1.0,
+    moveSpeedMult: 0.99,
+    hazardResist: 0.08,
+    soulMult: 1.02,
+    shieldColor: 0x454d5b,
+    shieldRimColor: 0xd4a852,
+    shieldScale: 1.03,
+    desc: 'Tall reinforced kite shield deflecting heavy sweeping blows.',
+  },
+  {
+    id: 'husar_targe',
+    slot: 'shield',
+    name: 'Winged Husar Targe',
+    tier: 2,
+    rarity: 'Rare',
+    cost: 165,
+    bonusHp: 38,
+    bonusStamina: 14,
+    mitigation: 0.09,
+    magicPower: 0.04,
+    staminaRegenMult: 1.02,
+    moveSpeedMult: 1.0,
+    hazardResist: 0.14,
+    soulMult: 1.04,
+    shieldColor: 0x6f1f2b,
+    shieldRimColor: 0xebc366,
+    shieldScale: 1.06,
+    desc: 'Heraldic crimson targe prized by royal cavalry duelists.',
+  },
+  {
+    id: 'cinder_tower_shield',
+    slot: 'shield',
+    name: 'Cinder-Bastion Greatshield',
+    tier: 3,
+    rarity: 'Epic',
+    cost: 285,
+    bonusHp: 58,
+    bonusStamina: 16,
+    mitigation: 0.13,
+    magicPower: 0.06,
+    staminaRegenMult: 0.97,
+    moveSpeedMult: 0.98,
+    hazardResist: 0.24,
+    soulMult: 1.06,
+    shieldColor: 0x2f252a,
+    shieldRimColor: 0xff823c,
+    shieldScale: 1.12,
+    desc: 'Massive ember-warded bulwark built to weather boss slams.',
+  },
+  {
+    id: 'seraph_aegis_shield',
+    slot: 'shield',
+    name: 'Seraphic Mirror Aegis',
+    tier: 4,
+    rarity: 'Mythic',
+    cost: 440,
+    bonusHp: 74,
+    bonusStamina: 22,
+    mitigation: 0.16,
+    magicPower: 0.16,
+    staminaRegenMult: 1.06,
+    moveSpeedMult: 1.01,
+    hazardResist: 0.28,
+    soulMult: 1.12,
+    shieldColor: 0x264863,
+    shieldRimColor: 0xffe07d,
+    shieldScale: 1.1,
+    desc: 'Radiant mirrored shield weaving arcane ward into every parry.',
+  },
+
+  // ---- HANDS (gauntlets & vambraces) ----
+  {
+    id: 'worn_vambraces',
+    slot: 'hands',
+    name: 'Worn Steel Vambraces',
+    tier: 1,
+    rarity: 'Common',
+    cost: 0,
+    bonusHp: 0,
+    bonusStamina: 0,
+    bonusAttack: 0,
+    mitigation: 0.0,
+    magicPower: 0.0,
+    staminaRegenMult: 1.0,
+    moveSpeedMult: 1.0,
+    hazardResist: 0.0,
+    soulMult: 1.0,
+    gauntletColor: 0x525866,
+    desc: 'Riveted forearm plates offering dependable grip and poise.',
+  },
+  {
+    id: 'brigandine_gloves',
+    slot: 'hands',
+    name: 'Skirmisher Leather Gloves',
+    tier: 1,
+    rarity: 'Uncommon',
+    cost: 65,
+    bonusHp: 12,
+    bonusStamina: 10,
+    bonusAttack: 2,
+    mitigation: 0.02,
+    magicPower: 0.02,
+    staminaRegenMult: 1.06,
+    moveSpeedMult: 1.01,
+    hazardResist: 0.04,
+    soulMult: 1.02,
+    gauntletColor: 0x6c5442,
+    desc: 'Supple riding gloves that lighten heavy swing recovery.',
+  },
+  {
+    id: 'duelist_gauntlets',
+    slot: 'hands',
+    name: 'Vanguard Duelist Gauntlets',
+    tier: 2,
+    rarity: 'Rare',
+    cost: 135,
+    bonusHp: 22,
+    bonusStamina: 14,
+    bonusAttack: 4,
+    mitigation: 0.04,
+    magicPower: 0.04,
+    staminaRegenMult: 1.06,
+    moveSpeedMult: 1.01,
+    hazardResist: 0.06,
+    soulMult: 1.04,
+    gauntletColor: 0x8999b0,
+    desc: 'Articulated cavalry gauntlets adding crisp power to strikes.',
+  },
+  {
+    id: 'ember_fists',
+    slot: 'hands',
+    name: 'Ember-Bound Gauntlets',
+    tier: 3,
+    rarity: 'Epic',
+    cost: 245,
+    bonusHp: 32,
+    bonusStamina: 18,
+    bonusAttack: 7,
+    mitigation: 0.06,
+    magicPower: 0.1,
+    staminaRegenMult: 1.08,
+    moveSpeedMult: 1.01,
+    hazardResist: 0.18,
+    soulMult: 1.08,
+    gauntletColor: 0x4f302c,
+    desc: 'Furnace-forged gauntlets radiating blistering strike force.',
+  },
+  {
+    id: 'sovereign_gauntlets',
+    slot: 'hands',
+    name: 'Sovereign War-Gauntlets',
+    tier: 4,
+    rarity: 'Mythic',
+    cost: 385,
+    bonusHp: 46,
+    bonusStamina: 24,
+    bonusAttack: 11,
+    mitigation: 0.09,
+    magicPower: 0.14,
+    staminaRegenMult: 1.1,
+    moveSpeedMult: 1.02,
+    hazardResist: 0.16,
+    soulMult: 1.1,
+    gauntletColor: 0xd0be8c,
+    desc: 'Masterwork gilded gauntlets elevating every blade strike.',
+  },
+
+  // ---- LEGS (greaves & boots) ----
+  {
+    id: 'iron_greaves',
+    slot: 'legs',
+    name: 'Iron Riding Greaves',
+    tier: 1,
+    rarity: 'Common',
+    cost: 0,
+    bonusHp: 0,
+    bonusStamina: 0,
+    mitigation: 0.0,
+    magicPower: 0.0,
+    staminaRegenMult: 1.0,
+    moveSpeedMult: 1.0,
+    hazardResist: 0.0,
+    soulMult: 1.0,
+    greaveColor: 0x4e5462,
+    desc: 'Standard plated shinguards built for enduring marches.',
+  },
+  {
+    id: 'scout_boots',
+    slot: 'legs',
+    name: 'Outrider Stride Boots',
+    tier: 1,
+    rarity: 'Uncommon',
+    cost: 65,
+    bonusHp: 14,
+    bonusStamina: 12,
+    mitigation: 0.02,
+    magicPower: 0.0,
+    staminaRegenMult: 1.08,
+    moveSpeedMult: 1.05,
+    hazardResist: 0.06,
+    soulMult: 1.02,
+    greaveColor: 0x5c4c3f,
+    desc: 'Agile buckled boots boosting sprint pace and dodge recovery.',
+  },
+  {
+    id: 'husar_cuisse',
+    slot: 'legs',
+    name: 'Tempered Husar Greaves',
+    tier: 2,
+    rarity: 'Rare',
+    cost: 140,
+    bonusHp: 30,
+    bonusStamina: 14,
+    mitigation: 0.05,
+    magicPower: 0.02,
+    staminaRegenMult: 1.04,
+    moveSpeedMult: 1.02,
+    hazardResist: 0.14,
+    soulMult: 1.04,
+    greaveColor: 0x7c8a9e,
+    desc: 'Layered cuisse and steel greaves shrugging off floor hazards.',
+  },
+  {
+    id: 'ashwalker_sabatons',
+    slot: 'legs',
+    name: 'Ashwalker Sabatons',
+    tier: 3,
+    rarity: 'Epic',
+    cost: 250,
+    bonusHp: 42,
+    bonusStamina: 20,
+    mitigation: 0.07,
+    magicPower: 0.08,
+    staminaRegenMult: 1.1,
+    moveSpeedMult: 1.06,
+    hazardResist: 0.28,
+    soulMult: 1.08,
+    greaveColor: 0x3b3138,
+    desc: 'Ember-shod sabatons built to glide swiftly across burning ground.',
+  },
+  {
+    id: 'sovereign_greaves',
+    slot: 'legs',
+    name: 'Sovereign Stride Greaves',
+    tier: 4,
+    rarity: 'Mythic',
+    cost: 390,
+    bonusHp: 56,
+    bonusStamina: 26,
+    mitigation: 0.1,
+    magicPower: 0.12,
+    staminaRegenMult: 1.14,
+    moveSpeedMult: 1.08,
+    hazardResist: 0.26,
+    soulMult: 1.12,
+    greaveColor: 0xc2b698,
+    desc: 'Gilded winged greaves lending effortless speed and iron poise.',
   },
 ];
 
@@ -362,6 +774,7 @@ export function createArmorySystem() {
     return {
       uid: overrides.uid || makeUid('arm'),
       kind: 'armor',
+      slot: tpl.slot || 'chest',
       templateId: tpl.id,
       tier: overrides.tier ?? tpl.tier,
       enchantLevel: overrides.enchantLevel ?? 0,
@@ -372,13 +785,21 @@ export function createArmorySystem() {
 
   function createDefaultState() {
     const starterWeapon = createWeaponInstance('iron_saber', { uid: 'wpn_starter' });
-    const starterArmor = createArmorInstance('ash_cuirass', { uid: 'arm_starter' });
+    const armors = [];
+    const equippedArmorUids = {};
+    for (const slot of ARMOR_SLOTS) {
+      const uid = slot === 'chest' ? 'arm_starter' : `arm_starter_${slot}`;
+      const piece = createArmorInstance(STARTER_ARMOR_BY_SLOT[slot], { uid });
+      armors.push(piece);
+      equippedArmorUids[slot] = piece.uid;
+    }
     return {
       soulsBalance: 120,
       weapons: [starterWeapon],
-      armors: [starterArmor],
+      armors,
       equippedWeaponUid: starterWeapon.uid,
-      equippedArmorUid: starterArmor.uid,
+      equippedArmorUids,
+      equippedArmorUid: equippedArmorUids.chest,
     };
   }
 
@@ -394,19 +815,40 @@ export function createArmorySystem() {
       const armors =
         Array.isArray(parsed.armors) && parsed.armors.length > 0
           ? parsed.armors.map((a) => createArmorInstance(a.templateId, a))
-          : [createArmorInstance('ash_cuirass', { uid: 'arm_starter' })];
+          : [];
+
+      // Ensure every armor slot has at least its free starter piece for seamless migration
+      const rawEquipped = parsed.equippedArmorUids && typeof parsed.equippedArmorUids === 'object'
+        ? parsed.equippedArmorUids
+        : {};
+      const equippedArmorUids = {};
+      for (const slot of ARMOR_SLOTS) {
+        let slotItems = armors.filter((a) => a.slot === slot);
+        if (slotItems.length === 0) {
+          const starter = createArmorInstance(STARTER_ARMOR_BY_SLOT[slot], {
+            uid: slot === 'chest' ? 'arm_starter' : `arm_starter_${slot}`,
+          });
+          armors.push(starter);
+          slotItems = [starter];
+        }
+        const preferredUid = slot === 'chest'
+          ? rawEquipped.chest || parsed.equippedArmorUid
+          : rawEquipped[slot];
+        equippedArmorUids[slot] = slotItems.some((a) => a.uid === preferredUid)
+          ? preferredUid
+          : slotItems[0].uid;
+      }
+
       const equippedWeaponUid = weapons.some((w) => w.uid === parsed.equippedWeaponUid)
         ? parsed.equippedWeaponUid
         : weapons[0].uid;
-      const equippedArmorUid = armors.some((a) => a.uid === parsed.equippedArmorUid)
-        ? parsed.equippedArmorUid
-        : armors[0].uid;
       return {
         soulsBalance: Math.max(0, Math.floor(Number(parsed.soulsBalance) || 0)),
         weapons,
         armors,
         equippedWeaponUid,
-        equippedArmorUid,
+        equippedArmorUids,
+        equippedArmorUid: equippedArmorUids.chest,
       };
     } catch (_err) {
       return createDefaultState();
@@ -482,18 +924,25 @@ export function createArmorySystem() {
 
   function getArmorDisplay(armor) {
     const tpl = getArmorTemplate(armor.templateId);
+    const slot = tpl.slot || 'chest';
     const rune = getRuneById(armor.runeId);
     const pfx = armor.prefix;
-    const bonusHp = tpl.bonusHp + armor.enchantLevel * 12 + (rune?.bonusHp || 0) + (pfx?.hpBonus || 0);
-    const bonusStamina = tpl.bonusStamina + armor.enchantLevel * 4;
+    const isChest = slot === 'chest';
+    const hpPerLvl = isChest ? 12 : 6;
+    const stamPerLvl = isChest ? 4 : 2;
+    const mitPerLvl = isChest ? 0.02 : 0.01;
+    const magicPerLvl = isChest ? 0.015 : 0.01;
+    const bonusHp = tpl.bonusHp + armor.enchantLevel * hpPerLvl + (rune?.bonusHp || 0) + (pfx?.hpBonus || 0);
+    const bonusStamina = tpl.bonusStamina + armor.enchantLevel * stamPerLvl;
+    const bonusAttack = (tpl.bonusAttack || 0) + (slot === 'hands' ? armor.enchantLevel * 1 : 0);
     const mitigation = Math.min(
-      0.44,
-      Number((tpl.mitigation + armor.enchantLevel * 0.02 + (pfx?.mitigationBonus || 0)).toFixed(2))
+      isChest ? 0.44 : 0.25,
+      Number((tpl.mitigation + armor.enchantLevel * mitPerLvl + (pfx?.mitigationBonus || 0)).toFixed(2))
     );
     const magicBonus = Number(
       (
         (tpl.magicPower || 0) +
-        armor.enchantLevel * 0.015 +
+        armor.enchantLevel * magicPerLvl +
         (rune?.magicBonus || 0) +
         (pfx?.magicBonus || 0)
       ).toFixed(2)
@@ -511,12 +960,15 @@ export function createArmorySystem() {
 
     return {
       ...armor,
+      slot,
+      slotLabel: ARMOR_SLOT_LABELS[slot] || 'Armor',
       template: tpl,
       rune,
       fullName: `${prefixTitle}${tpl.name}${enchantTag}`,
       displayRarity,
       bonusHp,
       bonusStamina,
+      bonusAttack,
       mitigation,
       magicBonus,
       staminaRegenMult,
@@ -535,25 +987,74 @@ export function createArmorySystem() {
     return null;
   }
 
+  function isArmorUidEquipped(uid) {
+    return ARMOR_SLOTS.some((slot) => state.equippedArmorUids[slot] === uid);
+  }
+
   function getEquippedWeapon() {
     const raw = state.weapons.find((w) => w.uid === state.equippedWeaponUid) || state.weapons[0];
     return getWeaponDisplay(raw);
   }
 
-  function getEquippedArmor() {
-    const raw = state.armors.find((a) => a.uid === state.equippedArmorUid) || state.armors[0];
+  function getEquippedArmor(slot = 'chest') {
+    const targetSlot = ARMOR_SLOTS.includes(slot) ? slot : 'chest';
+    const uid = state.equippedArmorUids[targetSlot];
+    const raw =
+      state.armors.find((a) => a.uid === uid) ||
+      state.armors.find((a) => a.slot === targetSlot) ||
+      state.armors[0];
     return getArmorDisplay(raw);
+  }
+
+  function getEquippedArmorSet() {
+    const set = {};
+    for (const slot of ARMOR_SLOTS) {
+      set[slot] = getEquippedArmor(slot);
+    }
+    return set;
   }
 
   function getDerivedStats() {
     const w = getEquippedWeapon();
-    const a = getEquippedArmor();
-    const magicPowerMult = Number((1.0 + (w.magicBonus || 0) + (a.magicBonus || 0)).toFixed(2));
+    const armorSet = getEquippedArmorSet();
+    const equippedArmorPieces = ARMOR_SLOTS.map((slot) => armorSet[slot]);
+    const chest = armorSet.chest;
+    const head = armorSet.head;
+    const shield = armorSet.shield;
+    const hands = armorSet.hands;
+    const legs = armorSet.legs;
+
+    let bonusMaxHp = 0;
+    let bonusMaxStamina = 0;
+    let armorAttackBonus = 0;
+    let armorReduction = 0;
+    let armorMagicBonus = 0;
+    let regenDelta = 0;
+    let speedDelta = 0;
+    let hazardResist = 0;
+    let soulDelta = 0;
+
+    for (const piece of equippedArmorPieces) {
+      bonusMaxHp += piece.bonusHp || 0;
+      bonusMaxStamina += piece.bonusStamina || 0;
+      armorAttackBonus += piece.bonusAttack || 0;
+      armorReduction += piece.mitigation || 0;
+      armorMagicBonus += piece.magicBonus || 0;
+      regenDelta += (piece.staminaRegenMult || 1.0) - 1.0;
+      speedDelta += (piece.moveSpeedMult || 1.0) - 1.0;
+      hazardResist += piece.hazardResist || 0;
+      soulDelta += (piece.soulMult || 1.0) - 1.0;
+    }
+
+    const armorSoulMult = Math.max(1.0, 1.0 + soulDelta);
+    const magicPowerMult = Number((1.0 + (w.magicBonus || 0) + armorMagicBonus).toFixed(2));
     return {
       weapon: w,
-      armor: a,
+      armor: chest,
+      armorSet,
+      equippedArmorPieces,
       soulsBalance: state.soulsBalance,
-      weaponDamageBonus: w.totalBonusDamage,
+      weaponDamageBonus: w.totalBonusDamage + armorAttackBonus,
       weaponDamageMult: 1.0,
       magicPowerMult,
       magicPowerPct: Math.round(magicPowerMult * 100),
@@ -562,20 +1063,27 @@ export function createArmorySystem() {
       reachBonus: w.reachBonus,
       staggerMult: w.staggerMult,
       lifestealOnHit: w.lifesteal,
-      bonusMaxHp: a.bonusHp,
-      bonusMaxStamina: a.bonusStamina,
-      armorReduction: a.mitigation,
-      staminaRegenMult: a.staminaRegenMult,
-      moveSpeedMult: a.moveSpeedMult,
-      hazardResist: a.hazardResist,
-      soulGainMult: Number((w.soulMult * a.soulMult).toFixed(2)),
+      bonusMaxHp,
+      bonusMaxStamina,
+      armorReduction: Math.min(0.62, Number(armorReduction.toFixed(2))),
+      staminaRegenMult: Math.max(0.75, Number((1.0 + regenDelta).toFixed(2))),
+      moveSpeedMult: Math.max(0.8, Number((1.0 + speedDelta).toFixed(2))),
+      hazardResist: Math.min(0.85, Number(hazardResist.toFixed(2))),
+      soulGainMult: Number((w.soulMult * armorSoulMult).toFixed(2)),
       visuals: {
         bladeColor: w.rune ? w.rune.colorHex : w.template.bladeColor,
         bladeEmissive: w.rune ? w.rune.colorHex : w.template.bladeEmissive,
         bladeScale: w.template.bladeScale + (w.mergeRank || 0) * 0.04,
-        steelColor: a.template.steelColor,
-        brassColor: a.template.brassColor,
-        cloakColor: a.template.cloakColor,
+        steelColor: chest.template.steelColor,
+        brassColor: chest.template.brassColor,
+        cloakColor: chest.template.cloakColor,
+        helmColor: head.template.helmColor ?? chest.template.steelColor,
+        crestColor: head.template.crestColor ?? chest.template.cloakColor,
+        shieldColor: shield.template.shieldColor ?? 0x252730,
+        shieldRimColor: shield.template.shieldRimColor ?? chest.template.brassColor,
+        shieldScale: shield.template.shieldScale ?? 1.0,
+        gauntletColor: hands.template.gauntletColor ?? chest.template.steelColor,
+        greaveColor: legs.template.greaveColor ?? chest.template.steelColor,
         enchantGlow: Math.min(1.5, 0.25 + w.enchantLevel * 0.1 + (w.rune ? 0.45 : 0)),
       },
     };
@@ -615,21 +1123,28 @@ export function createArmorySystem() {
     }
     state.soulsBalance -= tpl.cost;
     const inst = createArmorInstance(tpl.id);
+    const slot = inst.slot || 'chest';
     state.armors.push(inst);
-    state.equippedArmorUid = inst.uid;
+    state.equippedArmorUids[slot] = inst.uid;
+    if (slot === 'chest') state.equippedArmorUid = inst.uid;
     saveState();
     return {
       ok: true,
       item: getArmorDisplay(inst),
-      message: `Purchased & equipped ${tpl.name}!`,
+      message: `Purchased & equipped ${tpl.name} (${ARMOR_SLOT_LABELS[slot]})!`,
     };
   }
 
   function equipItem(uid) {
     const found = findOwnedItem(uid);
     if (!found) return { ok: false, error: 'Item not found.' };
-    if (found.kind === 'weapon') state.equippedWeaponUid = uid;
-    else state.equippedArmorUid = uid;
+    if (found.kind === 'weapon') {
+      state.equippedWeaponUid = uid;
+    } else {
+      const slot = found.item.slot || 'chest';
+      state.equippedArmorUids[slot] = uid;
+      if (slot === 'chest') state.equippedArmorUid = uid;
+    }
     saveState();
     return { ok: true, item: found.display, message: `Equipped ${found.display.fullName}` };
   }
@@ -637,12 +1152,18 @@ export function createArmorySystem() {
   function sellItem(uid) {
     const found = findOwnedItem(uid);
     if (!found) return { ok: false, error: 'Item not found.' };
-    if (uid === state.equippedWeaponUid || uid === state.equippedArmorUid) {
+    if (uid === state.equippedWeaponUid || isArmorUidEquipped(uid)) {
       return { ok: false, error: 'Cannot sell an equipped item. Equip another first.' };
     }
     const list = found.kind === 'weapon' ? state.weapons : state.armors;
-    if (list.length <= 1) {
-      return { ok: false, error: 'Must retain at least one item of this type.' };
+    if (found.kind === 'weapon' && list.length <= 1) {
+      return { ok: false, error: 'Must retain at least one weapon.' };
+    }
+    if (found.kind === 'armor') {
+      const slot = found.item.slot || 'chest';
+      if (list.filter((a) => (a.slot || 'chest') === slot).length <= 1) {
+        return { ok: false, error: `Must retain at least one ${ARMOR_SLOT_LABELS[slot].toLowerCase()} piece.` };
+      }
     }
     const idx = list.findIndex((x) => x.uid === uid);
     if (idx === -1) return { ok: false, error: 'Item not found.' };
@@ -921,7 +1442,10 @@ export function createArmorySystem() {
       weapons: state.weapons.map(getWeaponDisplay),
       armors: state.armors.map(getArmorDisplay),
       equippedWeaponUid: state.equippedWeaponUid,
-      equippedArmorUid: state.equippedArmorUid,
+      equippedArmorUid: state.equippedArmorUids.chest,
+      equippedArmorUids: { ...state.equippedArmorUids },
+      armorSlots: ARMOR_SLOTS,
+      armorSlotLabels: ARMOR_SLOT_LABELS,
       weaponCatalog: WEAPON_TEMPLATES.filter((w) => w.cost > 0 && w.tier <= 4),
       armorCatalog: ARMOR_TEMPLATES.filter((a) => a.cost > 0),
       runes: RUNE_ENCHANTS,
