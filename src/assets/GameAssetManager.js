@@ -71,12 +71,13 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
 
   // Tracks standalone modified texture maps (world biomes or texture-only character overrides)
   const modifiedSlotTextures = {};
-  const enemyDefaults = new Map();
+  const characterDefaults = new Map();
 
-  function restoreEnemyDefault(target) {
-    const { payload, sourceName, summary } = enemyDefaults.get(target);
+  function restoreCharacterDefault(target) {
+    const { payload, sourceName, summary } = characterDefaults.get(target);
     const scene = SkeletonUtils.clone(payload.scene, { cloneMaterials: true });
-    enemyManager.setCustomEnemyModel(target.split(':')[1], { ...payload, scene });
+    if (target === 'player') knight.setCustomModel({ ...payload, scene });
+    else enemyManager.setCustomEnemyModel(target.split(':')[1], { ...payload, scene });
     Object.assign(slots[target], {
       hasModel: true, isModified: false, activeName: null,
       modelSourceName: sourceName, skeletonSummary: summary,
@@ -186,7 +187,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         modifiedSlotTextures[key][slot] = { texture, sourceName };
         onLog?.(`🌿 World ${biome.toUpperCase()} [${slot}] applied: ${sourceName}`, 'system');
       },
-      onPlayerModelLoaded(payload, sourceName) {
+      onPlayerModelLoaded(payload, sourceName, isDefault = false) {
         if (payload?.scene) {
           const preAudit = inspectModelTextureMaps(payload.scene);
           payload.scene.userData.glbUploadAudit = {
@@ -203,6 +204,11 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
           });
         }
         const { summary } = prepareCharacterSkeleton(payload, 'player', sourceName);
+        if (isDefault) {
+          characterDefaults.set('player', { payload, sourceName, summary });
+          restoreCharacterDefault('player');
+          return;
+        }
         knight.setCustomModel(payload);
         slots.player.activeName = sourceName;
         slots.player.hasModel = true;
@@ -242,8 +248,8 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         }
         const { summary } = prepareCharacterSkeleton(payload, targetKey, sourceName);
         if (isDefault) {
-          enemyDefaults.set(targetKey, { payload, sourceName, summary });
-          restoreEnemyDefault(targetKey);
+          characterDefaults.set(targetKey, { payload, sourceName, summary });
+          restoreCharacterDefault(targetKey);
           return;
         }
         enemyManager.setCustomEnemyModel(enemyKey, payload);
@@ -850,8 +856,8 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       enemyManager.clearCustomEnemyAsset('boss');
     }
     delete modifiedSlotTextures[target];
-    if (enemyDefaults.has(target)) {
-      restoreEnemyDefault(target);
+    if (characterDefaults.has(target)) {
+      restoreCharacterDefault(target);
       return;
     }
     if (slots[target]) {

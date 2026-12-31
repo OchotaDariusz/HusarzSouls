@@ -347,7 +347,8 @@
           );
           state.handlers.onPlayerModelLoaded?.(
             { scene: normalized, animations: loaded.animations, textures: pTex },
-            manifest.player.modelUrl
+            manifest.player.modelUrl,
+            true
           );
         } catch (err) {
           console.warn('[ExternalAssetLoader] Failed player model:', err);

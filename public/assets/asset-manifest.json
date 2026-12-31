@@ -34,7 +34,7 @@
     }
   },
   "player": {
-    "modelUrl": null,
+    "modelUrl": "./assets/models/knight.glb",
     "targetHeight": 1.88,
     "rotationY": 0,
     "textures": {

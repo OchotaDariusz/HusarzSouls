@@ -1,4 +1,6 @@
 import * as THREE from '../engine/index.js';
+import { knightBlade, knightShield, knightTrail } from './KnightEquipment.js';
+import { createKnightAnimation } from './KnightAnimation.js';
 import { SkeletonUtils } from '../engine/index.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
@@ -524,6 +526,28 @@ void getEmission() {
   slashArcMesh.position.y = 1.15;
   root.add(slashArcMesh);
 
+  const flask = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 10), new THREE.MeshStandardMaterial({
+    color: 0xffb332, emissive: 0xff6409, emissiveIntensity: 1.4, roughness: 0.2,
+  }));
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.06, 10), brassMat);
+  neck.position.y = 0.075;
+  flask.add(neck);
+  const heaterShield = knightShield();
+  shieldPivot.add(heaterShield);
+  const swordGeometry = knightBlade();
+  const defaultBlade = blade.geometry;
+  const trail = knightTrail();
+  function useKnightEquipment(enabled) {
+    shieldBody.visible = shieldRim.visible = !enabled;
+    heaterShield.visible = enabled;
+    blade.geometry = enabled ? swordGeometry : defaultBlade;
+    bladeMat.metalness = enabled ? 0.53 : 0.94;
+    bladeMat.needsUpdate = true;
+    slashArcMesh.geometry = enabled ? trail.geometry : slashArcGeo;
+    slashArcMesh.position.set(0, 1.15, 0);
+  }
+  useKnightEquipment(false);
+
   // Expanding Ground Shockwave Ring (for Combo Strike 5 Slam & Soul Cleave)
   const shockwaveGeo = new THREE.RingGeometry(0.4, 0.78, 36);
   shockwaveGeo.rotateX(-Math.PI / 2);
@@ -654,6 +678,17 @@ void getEmission() {
     customModelPivot.add(modelScene);
     customModelPivot.visible = true;
     bodyPivot.visible = false;
+    const knightAnimation = createKnightAnimation(modelScene, resolvedAnimations, swordPivot, shieldPivot, flask);
+    if (knightAnimation) {
+      useKnightEquipment(true);
+      modelScene.traverse(child => {
+        if (child.isMesh && child.material && !child.material.pcShaderHook) applyIFrameGhostShader(child.material);
+      });
+      customModelPivot.add(swordPivot, shieldPivot, flask);
+      customModelState = { modelScene, animations: resolvedAnimations, knightAnimation, mixer: knightAnimation.mixer };
+      knightAnimation.update(1 / 60, {});
+      return;
+    }
     swordSoulPoints.position.set(0.32, 1.06, 0.45);
     customModelPivot.add(swordSoulPoints);
 
@@ -789,7 +824,19 @@ void getEmission() {
     if (customModelState?.mixer) {
       customModelState.mixer.stopAllAction();
     }
+    if (customModelState?.knightAnimation) {
+      useKnightEquipment(false);
+      rightForearm.add(swordPivot);
+      leftForearm.add(shieldPivot);
+      swordPivot.position.set(0, -0.27, 0.04);
+      shieldPivot.position.set(-0.08, -0.16, 0.08);
+      swordPivot.rotation.set(0, 0, 0);
+      shieldPivot.rotation.set(0, 0, 0);
+      shieldPivot.visible = true;
+    }
     customModelState = null;
+    customModelPivot.position.set(0, 0, 0);
+    customModelPivot.rotation.set(0, 0, 0);
     customModelPivot.visible = false;
     bodyPivot.visible = true;
     swordSoulPoints.position.set(0, 0, 0);
@@ -862,7 +909,7 @@ void getEmission() {
 
   function getBladeWorldPosition(targetVec) {
     const out = targetVec || new THREE.Vector3();
-    if (customModelState) {
+    if (customModelState && !customModelState.knightAnimation) {
       root.updateMatrixWorld(true);
       _swordWorldFallbackOffset.set(0.32, 1.12, 0.55);
       return out.copy(_swordWorldFallbackOffset).applyMatrix4(root.matrixWorld);
@@ -917,6 +964,7 @@ void getEmission() {
     headGroup.rotation.set(0, 0, 0);
     swordPivot.rotation.set(0, 0, 0);
     slashArcMat.opacity = 0;
+    slashArcMesh.position.y = 1.15;
 
     // Shockwave ring expansion
     if (shockwaveTimer > 0) {
@@ -1164,7 +1212,17 @@ void getEmission() {
     shieldPivot.rotation.y = shRotY;
 
     // Sync custom attached character model animations if active
-    if (customModelState) {
+    if (customModelState?.knightAnimation) {
+      // The animation already contains the forward tumble and whirlwind rotation.
+      customModelPivot.rotation.y = isRolling && !animState.isDead
+        ? Math.atan2(-rollLocalRight, rollLocalFwd) : 0;
+      customModelState.knightAnimation.update(dt, animState);
+      slashArcMesh.position.set(0, 0, 0);
+      slashArcMesh.rotation.set(0, 0, 0);
+      slashArcMesh.scale.setScalar(1);
+      slashArcMat.opacity *= 0.68;
+      trail.update(swordPivot, blade, dt, slashArcMat.opacity);
+    } else if (customModelState) {
       customModelPivot.position.set(0, 0, 0);
       customModelPivot.rotation.set(0, 0, 0);
 

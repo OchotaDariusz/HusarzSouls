@@ -333,7 +333,8 @@ export class Mesh extends Object3D {
           castShadows: this.castShadow,
           receiveShadows: this.receiveShadow,
         });
-      } else {
+      } else if (entity.render.meshInstances[0] !== this._pcMeshInstance) {
+        // PlayCanvas destroys the old instances on assignment, even when reused.
         entity.render.meshInstances = [this._pcMeshInstance];
       }
     }
@@ -542,7 +543,8 @@ export class SkinnedMesh extends Mesh {
           castShadows: this.castShadow,
           receiveShadows: this.receiveShadow,
         });
-      } else {
+      } else if (entity.render.meshInstances[0] !== this._pcMeshInstance) {
+        // PlayCanvas destroys the old instances on assignment, even when reused.
         entity.render.meshInstances = [this._pcMeshInstance];
       }
     }
