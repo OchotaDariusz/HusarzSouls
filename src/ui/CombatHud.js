@@ -1,9 +1,10 @@
+import { meter, setText, setAttribute, skillView } from './Vitals.js';
+import { characterSheet } from './CharacterSheet.js';
 import { mountGearPanel } from './GearPanel.js';
 import { bosses, bossKeyForWave } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
 import { WORLD_MAPS, worldMapId } from '../scene/WorldMaps.js';
 import {
-  createItemIcon,
   createSkillIcon,
   createNpcIcon,
   createUiIcon,
@@ -936,34 +937,6 @@ export function createCombatHud({
     return frame;
   }
 
-  function buildStatSummaryTags(item) {
-    const fmtSignedPct = (v) => {
-      const n = Math.round((v || 0) * 100);
-      return n >= 0 ? `+${n}%` : `${n}%`;
-    };
-    const statTags =
-      item.kind === 'weapon'
-        ? [
-            `+${item.totalBonusDamage} ATK`,
-            `+${Math.round((item.magicBonus || 0) * 100)}% MAG`,
-            `+${Math.round((item.critBonus || 0) * 100)}% CRIT`,
-            `STAGGER ×${item.staggerMult}`,
-            `SOUL ×${item.soulMult}`,
-          ]
-        : [
-            `+${item.bonusHp} HP`,
-            `+${item.bonusStamina} STAM`,
-            ...(item.bonusAttack ? [`+${item.bonusAttack} ATK`] : []),
-            `DEF ${Math.round((item.mitigation || 0) * 100)}%`,
-            `+${Math.round((item.magicBonus || 0) * 100)}% MAG`,
-            `${fmtSignedPct((item.moveSpeedMult || 1) - 1)} SPD`,
-            `WARD -${Math.round((item.hazardResist || 0) * 100)}%`,
-          ];
-    if (item.rune) statTags.push(`RUNE: ${item.rune.name}`);
-    if (item.prefix) statTags.push(`PREFIX: ${item.prefix.name}`);
-    return statTags;
-  }
-
   const merchants = {
     shop: ['halvar', 'Halvar', 'Armory · Buy & sell'],
     enchant: ['vespera', 'Vespera', 'Runesmith · Enchant & infuse'],
@@ -1011,7 +984,7 @@ export function createCombatHud({
     return box;
   }
 
-  function renderPlayerMenu() {
+  function renderPlayerMenu(initialItem) {
     if (!playerMenuBodyEl || !getPlayerMenuState) return;
     const data = getPlayerMenuState();
     if (!data) return;
@@ -1027,8 +1000,12 @@ export function createCombatHud({
       practiceState,
       skillStats,
     } = data;
-    const rarityColors = snapshot.rarityColors || {};
 
+
+    setText(document.getElementById('player-menu-title'), {
+      stats: 'Character', items: 'Equipment', skills: 'Soul arts', quests: 'Objectives',
+      records: 'Run records', menu: 'Pause menu',
+    }[activePlayerMenuTab]);
     if (playerMenuSoulsValueEl) {
       playerMenuSoulsValueEl.textContent = String(snapshot.soulsBalance);
     }
@@ -1052,83 +1029,14 @@ export function createCombatHud({
     btnClosePlayerMenuEl.setAttribute('aria-label', activePlayerMenuTab === 'records' ? 'Back' : 'Close Player Menu');
 
     if (activePlayerMenuTab === 'stats') {
-      playerMenuBodyEl.appendChild(
-        makeSectionHeader('EQUIPPED LOADOUT', 'Active weapon and full 5-piece armor set shaping your Husar combat profile')
-      );
-      const eqRow = document.createElement('div');
-      eqRow.className = 'sanctuary-grid';
-      const equippedPieces = [
-        derived.weapon,
-        ...(Array.isArray(derived.equippedArmorPieces) && derived.equippedArmorPieces.length > 0
-          ? derived.equippedArmorPieces
-          : [derived.armor]),
-      ];
-      for (const eq of equippedPieces) {
-        const rCol = rarityColors[eq.displayRarity] || '#d8d0c4';
-        const card = document.createElement('div');
-        card.className = 'sanctuary-item-card is-equipped';
-        const head = document.createElement('div');
-        head.className = 'sanctuary-item-head';
-        const left = document.createElement('div');
-        left.className = 'sanctuary-item-title-row';
-        left.appendChild(createIconFrame(createItemIcon(eq), rCol));
-        const copy = document.createElement('div');
-        const slotTag = eq.kind === 'weapon' ? 'MAIN WEAPON' : (eq.slotLabel || 'ARMOR').toUpperCase();
-        copy.innerHTML = `<div class="sanctuary-item-owned-tag">${slotTag}</div><div class="sanctuary-item-name">${eq.fullName}</div>`;
-        left.appendChild(copy);
-        const badge = document.createElement('span');
-        badge.className = 'sanctuary-rarity-badge';
-        badge.style.color = rCol;
-        badge.textContent = `${eq.displayRarity.toUpperCase()} · T${eq.tier}`;
-        head.appendChild(left);
-        head.appendChild(badge);
-        card.appendChild(head);
-
-        const sRow = document.createElement('div');
-        sRow.className = 'sanctuary-item-stats';
-        for (const t of buildStatSummaryTags(eq)) {
-          const sp = document.createElement('span');
-          sp.textContent = t;
-          sRow.appendChild(sp);
-        }
-        card.appendChild(sRow);
-        eqRow.appendChild(card);
-      }
-      playerMenuBodyEl.appendChild(eqRow);
-
-      playerMenuBodyEl.appendChild(
-        makeSectionHeader('VITALS & DEFENSE', 'Survivability, poise mitigation & mobility')
-      );
-      const vitGrid = document.createElement('div');
-      vitGrid.className = 'rpg-stats-grid';
-      vitGrid.appendChild(makeMenuKpi('VITALITY', `${Math.ceil(pl.hp)} / ${pl.maxHp}`, 'is-hp'));
-      vitGrid.appendChild(makeMenuKpi('STAMINA', `${Math.floor(pl.stamina)} / ${pl.maxStamina}`, 'is-stam'));
-      vitGrid.appendChild(makeMenuKpi('ESTUS FLASK', `${pl.estusCharges} / ${pl.maxEstus}`, 'is-gold'));
-      vitGrid.appendChild(makeMenuKpi('ARMOR MITIGATION', `${Math.round(derived.armorReduction * 100)}%`));
-      vitGrid.appendChild(makeMenuKpi('HAZARD WARD', `-${Math.round((derived.hazardResist || 0) * 100)}%`));
-      vitGrid.appendChild(makeMenuKpi('MOVE SPEED', `${Math.round((derived.moveSpeedMult || 1) * 100)}%`));
-      vitGrid.appendChild(makeMenuKpi('STAMINA REGEN', `${Math.round((derived.staminaRegenMult || 1) * 100)}%`));
-      playerMenuBodyEl.appendChild(vitGrid);
-
-      playerMenuBodyEl.appendChild(
-        makeSectionHeader('OFFENSE & SOUL ARTS', 'Blade power, criticals, magic scaling & run progress')
-      );
-      const offGrid = document.createElement('div');
-      offGrid.className = 'rpg-stats-grid';
-      offGrid.appendChild(makeMenuKpi('WEAPON ATK BONUS', `+${derived.weaponDamageBonus}`, 'is-gold'));
-      offGrid.appendChild(makeMenuKpi('MAGIC POWER', `${derived.magicPowerPct || Math.round((derived.magicPowerMult || 1) * 100)}%`, 'is-soul'));
-      offGrid.appendChild(makeMenuKpi('CRIT CHANCE BONUS', `+${Math.round((derived.critBonus || 0) * 100)}%`));
-      offGrid.appendChild(makeMenuKpi('STAGGER MULT', `×${derived.staggerMult}`));
-      offGrid.appendChild(makeMenuKpi('REACH BONUS', `+${Number(derived.reachBonus || 0).toFixed(2)}m`));
-      offGrid.appendChild(makeMenuKpi('SOUL GAIN RATE', `${Math.round((derived.soulGainMult || 1) * 100)}%`, 'is-soul'));
-      offGrid.appendChild(makeMenuKpi('SOULS PURSE', `${snapshot.soulsBalance} ◈`, 'is-soul'));
-      offGrid.appendChild(makeMenuKpi('SLAIN THIS RUN', `${gs.kills}`));
-      offGrid.appendChild(makeMenuKpi('TOTAL DEATHS', `${gs.deaths}`));
-      playerMenuBodyEl.appendChild(offGrid);
+      playerMenuBodyEl.append(characterSheet(data, item => {
+        activePlayerMenuTab = 'items';
+        renderPlayerMenu(item);
+      }));
     } else if (activePlayerMenuTab === 'items') {
       mountGearPanel(playerMenuBodyEl, 'items', getPlayerMenuState,
         (_, payload) => onEquipPlayerItem(payload.uid),
-        (balance) => { playerMenuSoulsValueEl.textContent = String(balance); });
+        (balance) => { playerMenuSoulsValueEl.textContent = String(balance); }, initialItem);
     } else if (activePlayerMenuTab === 'skills') {
       playerMenuBodyEl.appendChild(
         makeSectionHeader(
@@ -1626,6 +1534,15 @@ export function createCombatHud({
   }
   btnClosePlayerMenuEl.addEventListener('click', backFromPlayerMenu);
   for (const tabBtn of playerMenuTabBtns) {
+    tabBtn.addEventListener('keydown', event => {
+      const index = playerMenuTabBtns.indexOf(tabBtn), count = playerMenuTabBtns.length;
+      const next = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count,
+        Home: 0, End: count - 1 }[event.key];
+      if (next == null) return;
+      event.preventDefault();
+      playerMenuTabBtns[next].focus();
+      playerMenuTabBtns[next].click();
+    });
     tabBtn.addEventListener('click', () => {
       activePlayerMenuTab = tabBtn.dataset.menuTab || 'stats';
       recordsParent = null;
@@ -1917,6 +1834,31 @@ export function createCombatHud({
     }, durationMs);
   }
 
+  const hpRow = hpFillEl.closest('.hp-row');
+  const hitLoss = document.getElementById('hit-loss');
+  let hitTimeout;
+  function showHit(source, loss) {
+    hitLoss.textContent = source + ' −' + Math.ceil(loss);
+    hitLoss.hidden = false;
+    clearTimeout(hitTimeout);
+    hitTimeout = setTimeout(() => { hitLoss.hidden = true; }, 1050);
+  }
+
+  const updateHp = meter(document.querySelector('.hp-track'), hpFillEl, hpTrailEl, hpTextEl, Math.ceil);
+  const updateSoul = meter(soulTrackEl, soulFillEl, soulTrailEl, soulTextEl);
+  const updateStamina = meter(staminaTrackEl, staminaFillEl, null, staminaTextEl);
+  const skills = skillSlotChips.map(skillView);
+  const loot = document.getElementById('loot-notice');
+  let lootTimeout;
+  function showLoot(title, message) {
+    const label = document.createElement('strong');
+    label.textContent = title;
+    loot.replaceChildren(label, message);
+    loot.hidden = false;
+    clearTimeout(lootTimeout);
+    lootTimeout = setTimeout(() => { loot.hidden = true; }, 3400);
+  }
+
   function updateVitals({
     hp,
     maxHp,
@@ -1924,6 +1866,7 @@ export function createCombatHud({
     maxSoul,
     soulCost,
     activeSkillId = 'offensive',
+    casting = null, castProgress = 0,
     activeSkillCosts = { offensive: 35, speedup: 25, defense: 30, lance: 30 },
     speedBuffTimer = 0,
     speedBuffPct = 35,
@@ -1943,20 +1886,14 @@ export function createCombatHud({
     maxEstus = 3,
     isDrinkingEstus = false,
   }) {
-    const hpPct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
-    if (hpFillEl) hpFillEl.style.width = `${hpPct.toFixed(1)}%`;
-    if (hpTrailEl) hpTrailEl.style.width = `${hpPct.toFixed(1)}%`;
-    if (hpTextEl) hpTextEl.textContent = `${Math.ceil(hp)} / ${maxHp}`;
-
-    const soulPct = Math.max(0, Math.min(100, (soul / maxSoul) * 100));
-    if (soulFillEl) soulFillEl.style.width = `${soulPct.toFixed(1)}%`;
-    if (soulTrailEl) soulTrailEl.style.width = `${soulPct.toFixed(1)}%`;
-    if (soulTextEl) soulTextEl.textContent = `${Math.floor(soul)} / ${maxSoul}`;
-    if (soulTrackEl) soulTrackEl.setAttribute('aria-valuenow', String(Math.floor(soul)));
+    updateHp(hp, maxHp);
+    updateSoul(soul, maxSoul);
+    updateStamina(stamina, maxStamina);
+    hpRow.classList.toggle('is-critical', hp > 0 && hp <= maxHp * 0.25);
     if (soulThresholdTickEl && maxSoul > 0) {
       const tickPct = Math.max(5, Math.min(95, (soulCost / maxSoul) * 100));
       soulThresholdTickEl.style.left = `${tickPct.toFixed(1)}%`;
-      soulThresholdTickEl.title = `Active Skill Cost (${soulCost} Soul)`;
+      setAttribute(soulThresholdTickEl, 'title', `Active Skill Cost (${soulCost} Soul)`);
     }
     const ready = soul >= soulCost;
     soulContainerEl?.classList.toggle('is-charged', ready);
@@ -1965,46 +1902,39 @@ export function createCombatHud({
       soulReadyBadgeEl.classList.toggle('is-speed', activeSkillId === 'speedup');
       soulReadyBadgeEl.classList.toggle('is-defense', activeSkillId === 'defense');
       soulReadyBadgeEl.classList.toggle('is-lance', activeSkillId === 'lance');
-      soulReadyBadgeEl.textContent = hudRootEl.dataset.input === 'ps' ? '△ READY' : '[E] READY';
+      setText(soulReadyBadgeEl, hudRootEl.dataset.input === 'ps' ? '△ READY' : '[E] READY');
     }
 
-    for (const chip of skillSlotChips) {
-      const id = chip.dataset.skillId || 'offensive';
-      const cost = activeSkillCosts[id] ?? soulCost;
-      chip.classList.toggle('is-selected', id === activeSkillId);
-      chip.setAttribute('aria-pressed', String(id === activeSkillId));
-      chip.classList.toggle('is-affordable', soul >= cost);
+    for (let i = 0; i < skills.length; i++) {
+      const cost = activeSkillCosts[skillSlotChips[i].dataset.skillId] ?? soulCost;
+      skills[i](activeSkillId, cost, soul, casting, castProgress);
     }
 
     const shattered = soulShatterTimer > 0;
     soulContainerEl?.classList.toggle('is-shattered', shattered);
     soulShatterBuffEl?.classList.toggle('hidden', !shattered);
     if (shattered && soulShatterTimerEl) {
-      soulShatterTimerEl.textContent = `${soulShatterTimer.toFixed(1)}s`;
+      setText(soulShatterTimerEl, `${soulShatterTimer.toFixed(1)}s`);
     }
 
     const speedActive = speedBuffTimer > 0;
     speedBuffPillEl?.classList.toggle('hidden', !speedActive);
     if (speedActive) {
-      if (speedBuffLabelEl) speedBuffLabelEl.textContent = `⚡ QUICKSILVER RUSH +${speedBuffPct}% SPD`;
-      if (speedBuffTimerEl) speedBuffTimerEl.textContent = `${speedBuffTimer.toFixed(1)}s`;
+      if (speedBuffLabelEl) setText(speedBuffLabelEl, `⚡ QUICKSILVER RUSH +${speedBuffPct}% SPD`);
+      if (speedBuffTimerEl) setText(speedBuffTimerEl, `${speedBuffTimer.toFixed(1)}s`);
     }
 
     const defenseActive = defenseBuffTimer > 0;
     defenseBuffPillEl?.classList.toggle('hidden', !defenseActive);
     if (defenseActive) {
-      if (defenseBuffLabelEl) defenseBuffLabelEl.textContent = `🛡 AEGIS BASTION -${defenseBuffPct}% DMG`;
-      if (defenseBuffTimerEl) defenseBuffTimerEl.textContent = `${defenseBuffTimer.toFixed(1)}s`;
+      if (defenseBuffLabelEl) setText(defenseBuffLabelEl, `🛡 AEGIS BASTION -${defenseBuffPct}% DMG`);
+      if (defenseBuffTimerEl) setText(defenseBuffTimerEl, `${defenseBuffTimer.toFixed(1)}s`);
     }
 
     if (soulsBalanceEl) {
-      soulsBalanceEl.textContent = String(Math.max(0, Math.floor(soulsBalance)));
+      setText(soulsBalanceEl, String(Math.max(0, Math.floor(soulsBalance))));
     }
 
-    const stamPct = Math.max(0, Math.min(100, (stamina / maxStamina) * 100));
-    if (staminaFillEl) staminaFillEl.style.width = `${stamPct.toFixed(1)}%`;
-    if (staminaTextEl) staminaTextEl.textContent = `${Math.floor(stamina)} / ${maxStamina}`;
-    if (staminaTrackEl) staminaTrackEl.setAttribute('aria-valuenow', String(Math.floor(stamina)));
     if (staminaThresholdTickEl && maxStamina > 0) {
       const threshPct = Math.max(2, Math.min(95, (rollMinStamina / maxStamina) * 100));
       staminaThresholdTickEl.style.left = `${threshPct.toFixed(1)}%`;
@@ -2014,21 +1944,21 @@ export function createCombatHud({
     if (staminaRollAlertEl && !isStaminaFlashActive) {
       staminaRollAlertEl.classList.toggle('hidden', !rollUnavailable);
       if (rollUnavailable) {
-        staminaRollAlertEl.textContent = '! LOW STAMINA · NO ROLL';
+        setText(staminaRollAlertEl, 'NO ROLL');
       }
     }
 
     if (goalPillEl) {
-      goalPillEl.textContent = practiceMode
+      setText(goalPillEl, practiceMode
         ? `PRACTICE · ${practiceDrillsDone}/${practiceDrillsTotal} DRILLS`
         : aliveEnemiesCount > 0
           ? `WAVE ${wave} · ${aliveEnemiesCount} LEFT`
-          : `WAVE ${wave} · CLEARED`;
+          : `WAVE ${wave} · CLEARED`);
     }
 
 
     if (estusChargesEl) {
-      estusChargesEl.textContent = `${Math.max(0, Math.floor(estusCharges))}/${Math.max(1, Math.floor(maxEstus))}`;
+      setText(estusChargesEl, `${Math.max(0, Math.floor(estusCharges))}/${Math.max(1, Math.floor(maxEstus))}`);
     }
     if (btnEstusFlaskEl) {
       btnEstusFlaskEl.classList.toggle('is-empty', estusCharges <= 0);
@@ -2143,6 +2073,7 @@ export function createCombatHud({
     if (heavyChargeFillEl) heavyChargeFillEl.style.width = `${pct}%`;
   }
 
+  const updateBossHealth = meter(document.querySelector('.boss-track'), bossHpFillEl, bossHpTrailEl, bossHpValueEl, Math.ceil);
   function updateBossBar(boss) {
     if (!bossHpContainerEl) return;
     if (!boss || boss.state === 'dead') {
@@ -2155,31 +2086,18 @@ export function createCombatHud({
     const isRiposteReady = Boolean(boss.riposteVulnerable);
     bossHpContainerEl.classList.toggle('is-riposte-ready', isRiposteReady);
 
-    const pct = Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100));
-    if (bossNameLabelEl) {
-      bossNameLabelEl.textContent = boss.phase2
-        ? `${boss.name.toUpperCase()} · PHASE II`
-        : boss.name.toUpperCase();
-    }
-    if (bossHpValueEl) bossHpValueEl.textContent = `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
-    if (bossHpFillEl) bossHpFillEl.style.width = `${pct.toFixed(1)}%`;
-    if (bossHpTrailEl) bossHpTrailEl.style.width = `${pct.toFixed(1)}%`;
+    updateBossHealth(boss.hp, boss.maxHp);
+    setText(bossNameLabelEl, boss.name.toUpperCase() + (boss.phase2 ? ' · PHASE II' : ''));
 
     const stunPct = isRiposteReady
       ? Math.max(0, Math.min(100, (boss.riposteTimer / Math.max(0.01, boss.riposteDuration)) * 100))
       : Math.max(0, Math.min(100, ((boss.stun || 0) / Math.max(1, boss.maxStun || 100)) * 100));
     if (bossStunFillEl) bossStunFillEl.style.width = `${stunPct.toFixed(1)}%`;
-    if (bossStunTrackEl) bossStunTrackEl.setAttribute('aria-valuenow', String(Math.round(stunPct)));
-    if (bossStunLabelEl) {
-      bossStunLabelEl.textContent = isRiposteReady
-        ? 'VULNERABLE · CRITICAL RIPOSTE!'
-        : 'STUN GAUGE';
-    }
-    if (bossStunValueEl) {
-      bossStunValueEl.textContent = isRiposteReady
-        ? `${Math.max(0, boss.riposteTimer).toFixed(1)}s`
-        : `${Math.round(stunPct)}%`;
-    }
+    setAttribute(bossStunTrackEl, 'aria-valuenow', Math.round(stunPct));
+    setText(bossStunLabelEl, isRiposteReady ? 'VULNERABLE · CRITICAL RIPOSTE!' : 'STUN GAUGE');
+    setText(bossStunValueEl, isRiposteReady
+      ? `${Math.max(0, boss.riposteTimer).toFixed(1)}s`
+      : `${Math.round(stunPct)}%`);
   }
 
   const tmpProj = new THREE.Vector3();
@@ -2546,7 +2464,7 @@ export function createCombatHud({
     staminaTrackEl.classList.add('is-depleted-flash');
 
     if (staminaRollAlertEl) {
-      staminaRollAlertEl.textContent = '! NO STAMINA · ROLL UNAVAILABLE';
+      staminaRollAlertEl.textContent = 'NO ROLL';
       staminaRollAlertEl.classList.remove('hidden', 'is-flashing');
       void staminaRollAlertEl.offsetWidth;
       staminaRollAlertEl.classList.add('is-flashing');
@@ -2561,7 +2479,7 @@ export function createCombatHud({
         const stillLow = staminaContainerEl?.classList.contains('is-roll-unavailable');
         staminaRollAlertEl.classList.toggle('hidden', !stillLow);
         if (stillLow) {
-          staminaRollAlertEl.textContent = '! LOW STAMINA · NO ROLL';
+          staminaRollAlertEl.textContent = 'NO ROLL';
         }
       }
     }, 780);
@@ -3712,6 +3630,8 @@ export function createCombatHud({
     setDeathVisible,
     onPointerLockChange,
     showBanner,
+    showLoot,
+    showHit,
     updateVitals,
     updatePracticeHud,
     updateCombo,
