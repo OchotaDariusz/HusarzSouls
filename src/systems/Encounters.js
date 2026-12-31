@@ -10,6 +10,40 @@ function near(point, center, radius) {
   return (point.x - center.x) ** 2 + (point.z - center.z) ** 2 < radius ** 2;
 }
 
+function blocked(point, arena, enemies) {
+  const radius = Math.hypot(point.x, point.z);
+  return radius > arena.arenaRadius - 3 ||
+        near(point, arena.safeAreaPos, arena.safeAreaRadius + 5) ||
+        near(point, arena.sanctuaryPos, arena.sanctuaryRadius + 3) ||
+        arena.obstacles.some(o => near(point, o, o.radius + 1.6)) ||
+        arena.hazards.some(h => near(point, h, h.radius + 2)) ||
+        enemies.some(e => near(point, e.root.position, 5));
+}
+
+function chooseInZone(zone, arena, player, enemies, random) {
+  const { type } = zone;
+  const isBoss = type === 'boss' || type === 'colossus';
+  if (isBoss && enemies.some(e => e.isBoss)) return null;
+  const distance = Math.hypot(zone.x - player.x, zone.z - player.z);
+  if (distance > 50 + zone.radius || distance + zone.radius < 15) return null;
+  const isElite = type === 'eliteCultist' || type === 'eliteElder';
+  const assetKey = isElite ? (type === 'eliteElder' ? 'elder' : 'cultist') : type;
+  // Sample the smaller disc, then test the intersection. Never spawn at the player's feet.
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const center = zone.radius > 50 ? player : zone;
+    const r = Math.sqrt(random()) * Math.min(zone.radius, 50);
+    const angle = random() * Math.PI * 2;
+    const x = center.x + r * Math.cos(angle);
+    const z = center.z + r * Math.sin(angle);
+    const point = { x, z };
+    if (Math.hypot(x - zone.x, z - zone.z) > zone.radius ||
+        near(point, player, 15) || !near(point, player, 50) || blocked(point, arena, enemies)) continue;
+    const level = Math.max(isBoss ? 3 : 1, 1 + Math.floor(Math.hypot(x, z) / arena.arenaRadius * 4));
+    return { x, z, level, assetKey, isElite, isBoss, zoneId: zone.id };
+  }
+  return null;
+}
+
 // Sample around the player, even near the edge of the large Caldera map.
 // Reject blocked locations instead of snapping an enemy into view or into the ward.
 export function chooseEncounter(arena, player, enemies, random = Math.random) {
@@ -21,12 +55,7 @@ export function chooseEncounter(arena, player, enemies, random = Math.random) {
     const z = player.z + Math.sin(angle) * distance;
     const point = { x, z };
     const radius = Math.hypot(x, z);
-    if (radius > arena.arenaRadius - 3 ||
-        near(point, arena.safeAreaPos, arena.safeAreaRadius + 5) ||
-        near(point, arena.sanctuaryPos, arena.sanctuaryRadius + 3) ||
-        arena.obstacles.some(o => near(point, o, o.radius + 1.6)) ||
-        arena.hazards.some(h => near(point, h, h.radius + 2)) ||
-        enemies.some(e => near(point, e.root.position, 5))) continue;
+    if (blocked(point, arena, enemies)) continue;
 
     const depth = radius / arena.arenaRadius;
     const level = 1 + Math.floor(depth * 4);
@@ -40,10 +69,48 @@ export function chooseEncounter(arena, player, enemies, random = Math.random) {
 }
 
 // Simulation time only. No pending timers or spawn callbacks survive a mode change.
-export function createEncounters({ arena, enemyManager, random = Math.random }) {
+export function createEncounters({ arena, enemyManager, spawnStore, random = Math.random }) {
   let open = false;
   let delay = 0;
   const preparation = createWaveBreak({ freeTrade: () => open });
+
+  let settings;
+  let timers;
+  let cursor;
+  let cleanup;
+
+  function refreshSpawns() {
+    settings = spawnStore?.read();
+    timers = settings?.zones.map(zone => zone.interval);
+    cursor = cleanup = 0;
+    delay = open ? 5 + random() * 4 : 0;
+  }
+
+  function tickZones(dt, player, lockedEnemy) {
+    cleanup -= dt;
+    if (cleanup <= 0) {
+      enemyManager.retireDistantRoamers(player, lockedEnemy);
+      cleanup = 2;
+    }
+    const { zones, limit } = settings;
+    for (let i = 0; i < timers.length; i++) timers[i] -= dt;
+    // Rotate priority when multiple zones are due. No bursts after a long frame.
+    let live;
+    for (let n = 0; n < zones.length; n++) {
+      const i = (cursor + n) % zones.length;
+      const zone = zones[i];
+      if (!zone.enabled || timers[i] > 0) continue;
+      timers[i] = 1; // Retry blocked zones once per game second.
+      live ??= enemyManager.enemies.filter(e => e.state !== 'dead');
+      if (live.length >= limit || live.filter(e => e.zoneId === zone.id).length >= zone.limit) continue;
+      const spec = chooseInZone(zone, arena, player, live, random);
+      if (!spec) continue;
+      enemyManager.spawnRoamer(spec);
+      timers[i] = zone.interval;
+      cursor = (i + 1) % zones.length;
+      break;
+    }
+  }
 
   function spawn(player) {
     const spec = chooseEncounter(arena, player, enemyManager.enemies, random);
@@ -54,11 +121,12 @@ export function createEncounters({ arena, enemyManager, random = Math.random }) 
 
   return {
     preparation,
+    refreshSpawns,
     get open() { return open; },
     reset(mode) {
       open = gameMode(mode) === 'open';
       preparation.reset();
-      delay = open ? 5 + random() * 4 : 0;
+      refreshSpawns();
       if (open) enemyManager.clearPreloadedWaves();
     },
     stage(wave) {
@@ -71,6 +139,7 @@ export function createEncounters({ arena, enemyManager, random = Math.random }) 
     populate(wave, player) {
       if (!open) return enemyManager.spawnWave(wave);
       enemyManager.clearAllEnemies();
+      if (settings?.custom) return;
       spawn(player);
       spawn(player);
     },
@@ -81,6 +150,10 @@ export function createEncounters({ arena, enemyManager, random = Math.random }) 
     tick(dt, player, inWard, lockedEnemy) {
       if (!open) return preparation.tick(dt);
       if (inWard) return false;
+      if (settings?.custom) {
+        tickZones(dt, player, lockedEnemy);
+        return false;
+      }
       delay -= dt;
       if (delay <= 0) {
         enemyManager.retireDistantRoamers(player, lockedEnemy);

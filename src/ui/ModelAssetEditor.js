@@ -1,3 +1,4 @@
+import { createSpawnEditor } from './SpawnEditor.js';
 import { createPaintHistory } from '../assets/PaintHistory.js';
 import { bossForTarget } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
@@ -149,6 +150,7 @@ function formatTargetLabel(target) {
 }
 
 export function createModelAssetEditor({
+  spawnEditor,
   assetManager,
   loadingScreen,
   onApplied,
@@ -157,6 +159,7 @@ export function createModelAssetEditor({
   onLog,
 }) {
   const modalEl = document.getElementById('model-editor-modal');
+  const zones = createSpawnEditor(modalEl, spawnEditor, scheduleViewportResize);
   const btnCloseEl = document.getElementById('btn-close-model-editor');
   const targetSelectEl = document.getElementById('me-target-select');
   const rigBadgeEl = document.getElementById('me-rig-badge');
@@ -687,6 +690,7 @@ export function createModelAssetEditor({
         return;
       }
       rafId = requestAnimationFrame(tick);
+      if (zones.active) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) * 0.001));
       lastTs = now;
 
@@ -2883,7 +2887,7 @@ export function createModelAssetEditor({
 
   btnVpUndoEl?.addEventListener('click', undoPaint);
   modalEl?.addEventListener('keydown', (event) => {
-    if (activeTab !== 'vertex' || event.target.matches('input, textarea, select')) return;
+    if (zones.active || activeTab !== 'vertex' || event.target.matches('input, textarea, select')) return;
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === 'KeyZ') {
       event.preventDefault();
       undoPaint();
@@ -3042,7 +3046,7 @@ export function createModelAssetEditor({
   }
 
   function close() {
-    if (!modalEl || !openState || !canDiscard()) return;
+    if (!modalEl || !openState || !canDiscard() || !zones.leave()) return;
     loadVersion++;
     openState = false;
     modalEl.classList.add('hidden');

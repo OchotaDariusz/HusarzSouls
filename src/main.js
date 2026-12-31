@@ -1,3 +1,4 @@
+import { createSpawnStore } from './systems/SpawnZones.js';
 import { strikePower, incomingFactor, CRITICAL_FACTOR, SHATTER_FACTOR } from './systems/CombatProfile.js';
 import { bosses, bossKeyForWave } from './scene/BossProfiles.js';
 import * as THREE from './engine/index.js';
@@ -714,7 +715,8 @@ async function initHusarSouls() {
 
   const deathHistory = loadDeathHistory();
   const runRecords = createRunRecords();
-  const encounters = createEncounters({ arena, enemyManager });
+  const spawnStore = createSpawnStore(arena);
+  const encounters = createEncounters({ arena, enemyManager, spawnStore });
   const { preparation } = encounters;
   let waveCombatSec = 0;
 
@@ -1215,6 +1217,7 @@ async function initHusarSouls() {
         },
         async (update) => {
           arena.setWorldMap(nextMap);
+          if (encounters.open) encounters.refreshSpawns();
           if (!gameState.started) camState.pitch = startingPitch();
           resolveArenaBounds(player.pos, 0.48, arena);
           for (const enemy of enemyManager.getAliveEnemies()) {
@@ -1511,6 +1514,7 @@ async function initHusarSouls() {
   });
 
   modelEditor = createModelAssetEditor({
+    spawnEditor: { arena, spawnStore, player, onSave: encounters.refreshSpawns },
     assetManager,
     loadingScreen,
     onOpen: () => {

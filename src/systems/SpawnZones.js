@@ -1,0 +1,64 @@
+export const ENEMY_TYPES = {
+  cultist: 'Hollow Cultist',
+  elder: 'Hollow Elder',
+  eliteCultist: 'Elite Cultist',
+  eliteElder: 'Elite Elder',
+  boss: 'Arch-Hollow Prelate',
+  colossus: 'Cinder Colossus',
+};
+export const MAX_ZONES = 24;
+export const MAX_POPULATION = 24;
+
+function integer(value, min, max, fallback) {
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
+}
+
+export function spawnSettings(input, radius) {
+  const zones = [];
+  const edge = Math.floor(radius - 3);
+  for (const zone of Array.isArray(input?.zones) ? input.zones : []) {
+    if (!zone || !Number.isSafeInteger(zone.id) || zone.id < 1 ||
+        zones.some(z => z.id === zone.id) || typeof zone.type !== 'string' || !Object.hasOwn(ENEMY_TYPES, zone.type) ||
+        !Number.isFinite(zone.x) || !Number.isFinite(zone.z)) continue;
+    const scale = Math.min(1, edge / Math.hypot(zone.x, zone.z));
+    zones.push({
+      id: zone.id, type: zone.type, enabled: zone.enabled !== false,
+      x: Math.trunc(zone.x * scale), z: Math.trunc(zone.z * scale),
+      radius: integer(zone.radius, 3, edge, 12),
+      interval: integer(zone.interval, 1, 300, 10),
+      limit: integer(zone.limit, 1, MAX_POPULATION, 3),
+    });
+    if (zones.length === MAX_ZONES) break;
+  }
+  return {
+    custom: input?.custom === true,
+    limit: integer(input?.limit, 0, MAX_POPULATION, 5),
+    zones,
+  };
+}
+
+export function createSpawnStore(arena) {
+  const cache = new Map();
+  const key = () => 'husar_spawns_v1_' + arena.getWorldMap();
+  const normalize = value => spawnSettings(value, arena.getWaveRadius(20));
+  return {
+    read() {
+      if (!cache.has(key())) {
+        let saved;
+        try { saved = JSON.parse(localStorage.getItem(key())); } catch { /* Session only */ }
+        cache.set(key(), normalize(saved));
+      }
+      return normalize(cache.get(key()));
+    },
+    save(value) {
+      const settings = normalize(value);
+      cache.set(key(), settings);
+      try {
+        localStorage.setItem(key(), JSON.stringify(settings));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}

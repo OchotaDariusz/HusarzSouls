@@ -19,4 +19,12 @@ Reviewed the studio, renderer, model handoff and vertex painter from `c1e4239`. 
 - Undo covers paint operations. Geometry and rig rebuilds clear paint history because they can replace the affected meshes. History retains up to 18 gestures with a 32 MiB target, allowing one larger gesture.
 - Run `node --test tests/editor-imports.test.js tests/editor-paint.test.js` for model isolation, import validation, picking, paint and undo.
 - For a visual regression check, move the knight on X with Bones enabled, cancel a target change, fill and undo the mesh, then resize the window. The skeleton should track the knight and the editor should remain operable without horizontal scrolling.
-- Very large imported meshes still require a triangle scan for picking. Test representative production assets before setting size limits. Animation authoring, persistent scene editing and spawn-point editing are outside the current model editor.
+- Very large imported meshes still require a triangle scan for picking. Test representative production assets before setting size limits. Animation authoring and persistent mesh editing remain outside the model editor.
+
+## Open World spawn zones
+
+Choose a battleground on the title screen, then open **Developer Tools → 3D Editor → Spawn Zones**. The map uses metres with north along negative Z. Click to add a zone, drag its number to move it, or use the numbered list and coordinate fields. Terrain markers show currently loaded blockers. The game also checks hazards and obstacles loaded later.
+
+- Each map stores up to 24 circular zones on this device. Each zone has one enemy type, radius, enabled flag, interval (1–300 game seconds) and living limit (1–24). Overlap zones for mixed groups. Moving enemies still count against their original zone.
+- **Apply & save** restarts the timers. The first spawn waits for the full interval. The map limit (0–24) counts all living roamers. Lower limits prevent new arrivals and leave current fights intact. The ward pauses timers. Spawns need clear ground 15–50 m from the player and only one boss can be alive.
+- With custom zones enabled, a zero map limit or no enabled zones stops new spawns. Uncheck **Use custom zones** to restore random encounters without deleting zones. **Reset to defaults** clears the layout when saved. Neither mode affects waves or practice.
