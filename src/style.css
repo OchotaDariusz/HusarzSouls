@@ -8018,3 +8018,24 @@ summary:focus-visible {
 }
 
 
+
+/* Keep the taller bosses and their health bars visible on compact displays. */
+#hud-root:has(.boss-hp-container:not(.hidden)) .hud-onboarding-tip {
+  display: none;
+}
+
+@media (max-width: 1200px) {
+  #hud-root:has(.boss-hp-container:not(.hidden)) .hud-top-left-cluster {
+    transform: scale(calc(var(--hud-scale, 1) * 0.8));
+  }
+
+  #hud-root:has(.boss-hp-container:not(.hidden)) .hud-bars-column {
+    width: min(282px, 30vw);
+    min-width: 192px;
+  }
+
+  .practice-hud-panel:not(.hidden) ~ .hud-bottom-bar .boss-hp-container {
+    margin-left: clamp(0px, 1040px - 100vw, 260px);
+    max-width: calc(100vw - 290px);
+  }
+}
