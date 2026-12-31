@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { GLTFLoader, Scene, Vector3 } from '../src/engine/index.js';
+import { GLTFLoader, Matrix4, Scene, Vector3 } from '../src/engine/index.js';
 import { createCultistEnemyManager } from '../src/scene/CultistEnemyManager.js';
 import { STRIKE_CONTACT } from '../src/scene/EnemyAnimation.js';
 
@@ -9,6 +9,9 @@ const assets = new URL('../public/', import.meta.url);
 const { enemies } = JSON.parse(await readFile(new URL('assets/asset-manifest.json', assets)));
 const glb = await readFile(new URL(enemies.cultist.modelUrl, assets));
 const zombie = await new GLTFLoader()._parseBuffer(Uint8Array.from(glb).buffer);
+
+const elderBytes = await readFile(new URL(enemies.elder.modelUrl, assets));
+const elder = await new GLTFLoader()._parseBuffer(Uint8Array.from(elderBytes).buffer);
 
 async function setup() {
   // Exercise the real manager in Node without decoding the fallback sprites.
@@ -22,6 +25,7 @@ async function setup() {
   delete globalThis.document;
   manager.setCustomEnemyModel('cultist', zombie);
   manager.setCustomEnemyModel('boss', zombie);
+  manager.setCustomEnemyModel('elder', elder);
   return manager;
 }
 
@@ -29,12 +33,12 @@ const action = e => e.customModelState.animation.activeAction;
 const clip = e => action(e).getClip().name;
 const camera = new Vector3(0, 3, 19);
 
-test('both slots use a skinned model with independently animated wave instances', async () => {
+test('zombies and bosses use a skinned model with independently animated wave instances', async () => {
   assert.equal(enemies.cultist.modelUrl, enemies.boss.modelUrl);
   const m = await setup();
   await m.preloadWave(2);
   m.spawnWave(2);
-  const [a, b] = m.enemies;
+  const [a, b] = m.enemies.filter(e => e.assetKey === 'cultist');
   const mesh = e => e.customModelState.model.getObjectByName('Zombie_Body');
   assert.ok(mesh(m.getActiveBoss()).isSkinnedMesh);
   assert.notEqual(mesh(a).geometry, mesh(b).geometry);
@@ -111,4 +115,66 @@ test('boss contact tracks both phase timings and the riposte window interrupts r
   m.consumeRiposte(e);
   tick(0.1);
   assert.equal(clip(e), 'Stagger');
+});
+
+test('mixed waves preserve distinct rigs and replacing the Elder leaves zombies untouched', async () => {
+  const m = await setup();
+  m.spawnWave(1);
+  assert.deepEqual(m.enemies.map(e => e.assetKey), ['cultist', 'elder', 'cultist']);
+  await m.preloadWave(2);
+  m.spawnWave(2);
+  const elders = m.enemies.filter(e => e.assetKey === 'elder');
+  assert.equal(elders.length, 2);
+  const [a, b] = elders;
+  const mesh = e => e.customModelState.model.getObjectByName('Elder_Body');
+  assert.equal(a.name, 'Hollow Elder');
+  assert.ok(mesh(a).isSkinnedMesh && mesh(a).geometry.attributes.position.count <= 9000);
+  assert.notEqual(mesh(a).skeleton.bones[0], mesh(b).skeleton.bones[0]);
+  assert.notEqual(mesh(a).geometry, mesh(b).geometry);
+  const zombieState = m.enemies[0].customModelState;
+  const bossState = m.getActiveBoss().customModelState;
+  m.clearCustomEnemyAsset('elder');
+  assert.equal(a.customModelState, null);
+  assert.equal(b.billboardMesh.visible, true);
+  m.setCustomEnemyModel('elder', elder);
+  assert.ok(mesh(a) && mesh(b));
+  assert.equal(m.enemies[0].customModelState, zombieState);
+  assert.equal(m.getActiveBoss().customModelState, bossState);
+});
+
+test('Elder practice lunge extends both hands during the single damage event', async () => {
+  const m = await setup();
+  m.spawnPracticeTargets({ preset: 'elder', aiActive: true });
+  const e = m.enemies[0];
+  const model = e.customModelState.model;
+  const reach = () => {
+    model.updateWorldMatrix(true, true);
+    const inverse = new Matrix4().copy(model.matrixWorld).invert();
+    return ['LeftHand', 'RightHand'].map(side => {
+      const hand = model.getObjectByName('mixamorig:' + side);
+      return hand.getWorldPosition(new Vector3()).applyMatrix4(inverse).z;
+    });
+  };
+  let hits = 0;
+  const tick = dt => m.update(dt, 1, new Vector3(0, 0, 16.7), camera, () => hits++);
+  tick(0.01);
+  assert.equal(clip(e), 'Windup');
+  tick(e.windupDuration);
+  assert.equal(clip(e), 'Strike');
+  const raised = reach();
+  tick(e.strikeDuration * (STRIKE_CONTACT - 0.01));
+  assert.equal(hits, 0);
+  tick(e.strikeDuration * 0.011);
+  assert.equal(hits, 1);
+  assert.ok(reach().every((z, i) => z > 0.45 && z > raised[i] + 0.25));
+  tick(e.strikeDuration * (1 - STRIKE_CONTACT));
+  assert.equal(clip(e), 'Recover');
+  assert.equal(hits, 1);
+  m.applyDamage(e, 8, null, 0.8);
+  tick(0.05);
+  assert.equal(clip(e), 'Stagger');
+  e.isPracticeDummy = false;
+  m.applyDamage(e, e.maxHp);
+  tick(0.1);
+  assert.equal(clip(e), 'Death');
 });

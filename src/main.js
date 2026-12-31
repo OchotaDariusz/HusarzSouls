@@ -599,7 +599,7 @@ function initHusarSouls() {
   };
 
   const practiceState = {
-    preset: 'dummy', // 'dummy' | 'cultist' | 'boss'
+    preset: 'dummy', // 'dummy' | 'cultist' | 'elder' | 'boss'
     aiActive: false,
     infResources: true,
     lastHitLabel: '—',
@@ -1593,7 +1593,7 @@ function initHusarSouls() {
   }
 
   function setPracticePreset(preset) {
-    const valid = preset === 'boss' ? 'boss' : preset === 'cultist' ? 'cultist' : 'dummy';
+    const valid = ['cultist', 'elder', 'boss'].includes(preset) ? preset : 'dummy';
     practiceState.preset = valid;
     if (valid !== 'dummy' && !practiceState.aiActive) {
       practiceState.aiActive = true;

@@ -49,6 +49,17 @@
       "modelUrl": "./assets/models/zombie.glb",
       "targetHeight": 1.98,
       "rotationY": 0,
+      "textures": {
+        "color": null,
+        "normal": null,
+        "roughness": null,
+        "metalness": null
+      }
+    },
+    "elder": {
+      "modelUrl": "./assets/models/elder.glb",
+      "targetHeight": 1.98,
+      "rotationY": 0,
       "sprites": {
         "front": "assets/aistudio/ChatGPT_Image_Sep_26__2026__06_24_34_PM-6_8ea8376b.png",
         "back": "assets/aistudio/ChatGPT_Image_Sep_26__2026__06_24_34_PM-5_164d8b6f.png",

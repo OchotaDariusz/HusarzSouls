@@ -97,13 +97,17 @@ export function createCultistEnemyManager(scene, arena) {
   let warmupProbe = null;
   let nextEnemyId = 1;
   const defaultTextures = { front: null, back: null, side: null };
-  let textures = { front: null, back: null, side: null };
   let texturesReady = false;
 
   const customEnemyAssets = {
     cultist: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
+    elder: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
     boss: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
   };
+
+  function resolveAssetKey(target) {
+    return Object.hasOwn(customEnemyAssets, target) ? target : 'cultist';
+  }
 
   // Download all 3 sprites in parallel, then chroma-key one per frame so startup stays smooth
   const texturesPromise = (async () => {
@@ -121,22 +125,17 @@ export function createCultistEnemyManager(scene, arena) {
     defaultTextures.front = front;
     defaultTextures.back = back;
     defaultTextures.side = side;
-    textures = {
-      front: customEnemyAssets.cultist.customSprites.front || front,
-      back: customEnemyAssets.cultist.customSprites.back || back,
-      side: customEnemyAssets.cultist.customSprites.side || side,
-    };
     texturesReady = true;
     for (const enemy of enemies) {
       if (!enemy.customModelState) {
-        enemy.billboardMat.map = textures.front;
+        enemy.billboardMat.map = defaultTextures.front;
         enemy.billboardMat.needsUpdate = true;
       }
     }
     for (const entry of preloadedWaves.values()) {
       for (const enemy of entry.enemies) {
         if (!enemy.customModelState) {
-          enemy.billboardMat.map = textures.front;
+          enemy.billboardMat.map = defaultTextures.front;
           enemy.billboardMat.needsUpdate = true;
         }
       }
@@ -150,6 +149,9 @@ export function createCultistEnemyManager(scene, arena) {
 
   const slashArcGeo = new THREE.RingGeometry(1.34, 1.75, 22, 1, -Math.PI * 0.8, Math.PI * 0.6);
   slashArcGeo.rotateX(-Math.PI / 2);
+
+  const elderArcGeo = new THREE.RingGeometry(1.19, 1.28, 22, 1, -Math.PI * 0.64, Math.PI * 0.28);
+  elderArcGeo.rotateX(-Math.PI / 2);
 
   const telegraphGeo = new THREE.RingGeometry(0.68, 0.85, 24);
   const staggerRingGeo = new THREE.RingGeometry(0.32, 0.46, 20);
@@ -258,6 +260,7 @@ export function createCultistEnemyManager(scene, arena) {
     x,
     z,
     isBoss = false,
+    assetKey = isBoss ? 'boss' : 'cultist',
     wave = 1,
     isPracticeDummy = false,
     practicePassive = false,
@@ -275,7 +278,8 @@ export function createCultistEnemyManager(scene, arena) {
     const attackDamage = isBoss
       ? Math.round(28 + Math.max(0, wave - 2) * 5.5)
       : Math.round(16 + Math.max(0, wave - 1) * 4.2);
-    const name = customName || (isBoss ? 'Arch-Hollow Prelate' : 'Hollow Cultist');
+    const isElder = assetKey === 'elder';
+    const name = customName || (isBoss ? 'Arch-Hollow Prelate' : isElder ? 'Hollow Elder' : 'Hollow Cultist');
 
     const root = new THREE.Group();
     root.position.set(x, 0, z);
@@ -297,7 +301,7 @@ export function createCultistEnemyManager(scene, arena) {
 
     // Directional Chroma-Keyed Sprite Billboard (using the 3 user-attached orthographic sheets)
     const billboardMat = new THREE.MeshStandardMaterial({
-      map: textures.front,
+      map: defaultTextures.front,
       transparent: true,
       alphaTest: 0.14,
       roughness: 0.78,
@@ -339,7 +343,7 @@ export function createCultistEnemyManager(scene, arena) {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const enemySlashMesh = new THREE.Mesh(slashArcGeo, enemySlashMat);
+    const enemySlashMesh = new THREE.Mesh(isElder ? elderArcGeo : slashArcGeo, enemySlashMat);
     enemySlashMesh.position.y = 1.05 * scale;
     enemySlashMesh.scale.setScalar(scale);
     root.add(enemySlashMesh);
@@ -417,14 +421,15 @@ export function createCultistEnemyManager(scene, arena) {
     const enemy = {
       id: nextEnemyId++,
       name,
+      assetKey,
       isBoss,
       scale,
       radius: 0.55 * scale,
       maxHp,
       hp: maxHp,
       attackDamage,
-      attackRange: isBoss ? 2.65 : 2.1,
-      moveSpeed: isBoss ? 2.85 : 2.55 + Math.random() * 0.45,
+      attackRange: isBoss ? 2.65 : isElder ? 2.35 : 2.1,
+      moveSpeed: isBoss ? 2.85 : isElder ? 2.4 : 2.55 + Math.random() * 0.45,
       facingYaw: Math.atan2(-x, -z),
       state: 'chase', // 'chase' | 'windup' | 'strike' | 'recover' | 'staggered' | 'dead'
       stateTimer: 0,
@@ -439,9 +444,9 @@ export function createCultistEnemyManager(scene, arena) {
       justBecameRiposteVulnerable: false,
       phase2: false,
       justEnteredPhase2: false,
-      windupDuration: isBoss ? 0.72 : 0.6,
-      strikeDuration: 0.24,
-      recoverDuration: isBoss ? 0.88 : 1.05,
+      windupDuration: isBoss ? 0.72 : isElder ? 0.82 : 0.6,
+      strikeDuration: isElder ? 0.32 : 0.24,
+      recoverDuration: isBoss ? 0.88 : isElder ? 1.2 : 1.05,
       didStrikeDamage: false,
       hitFlashTimer: 0,
       hazardCooldown: 0,
@@ -472,7 +477,6 @@ export function createCultistEnemyManager(scene, arena) {
       hpFillMesh,
     };
 
-    const assetKey = isBoss ? 'boss' : 'cultist';
     if (customEnemyAssets[assetKey]?.modelTemplate) {
       attachCustomModelToEnemy(enemy, customEnemyAssets[assetKey]);
     } else if (customEnemyAssets[assetKey]?.textures?.color) {
@@ -535,6 +539,7 @@ export function createCultistEnemyManager(scene, arena) {
         x: Math.cos(angle) * spawnRadius,
         z: Math.sin(angle) * spawnRadius,
         isBoss: false,
+        assetKey: i % 2 === 1 ? 'elder' : 'cultist',
         wave: waveNum,
       });
     }
@@ -548,6 +553,7 @@ export function createCultistEnemyManager(scene, arena) {
         x: Math.cos(bossAngle) * bossR,
         z: Math.sin(bossAngle) * bossR,
         isBoss: true,
+        assetKey: 'boss',
         wave: waveNum,
       });
     }
@@ -613,7 +619,7 @@ export function createCultistEnemyManager(scene, arena) {
     for (let i = 0; i < specs.length; i++) {
       const spec = specs[i];
       let enemy = null;
-      const matchIdx = stagedList.findIndex((e) => e.isBoss === spec.isBoss);
+      const matchIdx = stagedList.findIndex((e) => e.assetKey === spec.assetKey);
       if (matchIdx !== -1) {
         enemy = stagedList.splice(matchIdx, 1)[0];
         enemy.root.position.set(spec.x, 0, spec.z);
@@ -989,7 +995,14 @@ export function createCultistEnemyManager(scene, arena) {
         e.billboardMesh.position.y = (1 - p) * 0.1;
         e.billboardMesh.rotation.z = 0.16 * Math.sin(p * Math.PI);
 
-        e.enemySlashMesh.rotation.y = e.facingYaw + (p - STRIKE_CONTACT) * 1.8;
+        if (e.assetKey === 'elder') {
+          // Follow the downward sweep of the Elder's two-handed lunge.
+          e.enemySlashMesh.rotation.y = e.facingYaw;
+          e.enemySlashMesh.position.y = 1.85 - 1.4 * p;
+          e.enemySlashMesh.scale.setScalar(1 - Math.abs(p - STRIKE_CONTACT) * 0.7);
+        } else {
+          e.enemySlashMesh.rotation.y = e.facingYaw + (p - STRIKE_CONTACT) * 1.8;
+        }
         e.enemySlashMat.opacity = Math.sin(p * Math.PI) * 0.85;
 
         if (!e.didStrikeDamage && p >= STRIKE_CONTACT) {
@@ -1049,11 +1062,12 @@ export function createCultistEnemyManager(scene, arena) {
         updateModel(e, dt, elapsed, speed);
       } else {
         e.billboardMesh.rotation.y = billboardYaw;
-        const assetKey = e.isBoss ? 'boss' : 'cultist';
+        const { assetKey } = e;
         const customSprites = customEnemyAssets[assetKey]?.customSprites || {};
-        const frontTex = customSprites.front || customEnemyAssets[assetKey]?.textures?.color || textures.front;
-        const backTex = customSprites.back || frontTex || textures.back;
-        const sideTex = customSprites.side || frontTex || textures.side;
+        const override = customSprites.front || customEnemyAssets[assetKey]?.textures?.color;
+        const frontTex = override || defaultTextures.front;
+        const backTex = customSprites.back || override || defaultTextures.back;
+        const sideTex = customSprites.side || override || defaultTextures.side;
 
         if (texturesReady || frontTex) {
           tmpForward.set(Math.sin(e.facingYaw), 0, Math.cos(e.facingYaw));
@@ -1096,11 +1110,11 @@ export function createCultistEnemyManager(scene, arena) {
   }
 
   function setCustomEnemyModel(target = 'cultist', { scene: modelScene, animations = [], textures: texMap = {} }) {
-    const key = target === 'boss' ? 'boss' : 'cultist';
+    const key = resolveAssetKey(target);
     let resolvedAnimations = animations || [];
     if (modelScene && !inspectModelSkeleton(modelScene).hasSkeleton) {
       const rigResult = ensureSkeletonForModel(modelScene, {
-        target: key === 'boss' ? 'enemy:boss' : 'enemy:cultist',
+        target: `enemy:${key}`,
         animations: resolvedAnimations,
       });
       resolvedAnimations = rigResult.animations || resolvedAnimations;
@@ -1114,14 +1128,14 @@ export function createCultistEnemyManager(scene, arena) {
 
     clearPreloadedWaves();
     for (const enemy of enemies) {
-      if ((key === 'boss' && enemy.isBoss) || (key === 'cultist' && !enemy.isBoss)) {
+      if (enemy.assetKey === key) {
         attachCustomModelToEnemy(enemy, customEnemyAssets[key]);
       }
     }
   }
 
   function setCustomEnemyTextures(target = 'cultist', texMap = {}) {
-    const key = target === 'boss' ? 'boss' : 'cultist';
+    const key = resolveAssetKey(target);
     const asset = customEnemyAssets[key];
     for (const [slot, tex] of Object.entries(texMap || {})) {
       if (!tex) continue;
@@ -1137,7 +1151,7 @@ export function createCultistEnemyManager(scene, arena) {
 
     clearPreloadedWaves();
     for (const enemy of enemies) {
-      if ((key === 'boss' && enemy.isBoss) || (key === 'cultist' && !enemy.isBoss)) {
+      if (enemy.assetKey === key) {
         if (enemy.customModelState?.model) {
           applyTexturesToEnemyModel(enemy.customModelState.model, asset.textures);
         } else {
@@ -1152,11 +1166,11 @@ export function createCultistEnemyManager(scene, arena) {
   }
 
   function clearCustomEnemyAsset(target = 'cultist') {
-    const key = target === 'boss' ? 'boss' : 'cultist';
+    const key = resolveAssetKey(target);
     customEnemyAssets[key] = { modelTemplate: null, animations: [], textures: {}, customSprites: {} };
     clearPreloadedWaves();
     for (const enemy of enemies) {
-      if ((key === 'boss' && enemy.isBoss) || (key === 'cultist' && !enemy.isBoss)) {
+      if (enemy.assetKey === key) {
         attachCustomModelToEnemy(enemy, null);
         if (defaultTextures.front) {
           enemy.billboardMat.map = defaultTextures.front;
@@ -1204,8 +1218,8 @@ export function createCultistEnemyManager(scene, arena) {
     clearAllEnemies();
     waveHasProgress = false;
     const isBossPreset = preset === 'boss';
-    const isCultistPreset = preset === 'cultist';
-    const passive = preset === 'dummy' ? !aiActive : !aiActive;
+    const isCultistPreset = preset === 'cultist' || preset === 'elder';
+    const passive = !aiActive;
 
     if (isBossPreset) {
       const boss = createEnemy({
@@ -1227,7 +1241,8 @@ export function createCultistEnemyManager(scene, arena) {
         wave: 1,
         isPracticeDummy: true,
         practicePassive: passive,
-        customName: 'Sparring Cultist',
+        assetKey: preset,
+        customName: preset === 'elder' ? 'Sparring Elder' : 'Sparring Cultist',
         maxHpOverride: 135,
       });
       resolveArenaBounds(cultist.root.position, cultist.radius, arena);
@@ -1246,6 +1261,7 @@ export function createCultistEnemyManager(scene, arena) {
       const sideDummy = createEnemy({
         x: 2.8,
         z: 16.0,
+        assetKey: 'elder',
         isBoss: false,
         wave: 1,
         isPracticeDummy: true,
@@ -1305,7 +1321,7 @@ export function createCultistEnemyManager(scene, arena) {
     getActiveBoss,
     setCustomEnemyModel,
     getCustomEnemyModel: (target = 'cultist') => {
-      const key = target === 'boss' ? 'boss' : 'cultist';
+      const key = resolveAssetKey(target);
       const asset = customEnemyAssets[key];
       return asset?.modelTemplate
         ? { scene: asset.modelTemplate, animations: asset.animations || [] }

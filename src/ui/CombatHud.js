@@ -10,6 +10,13 @@ const BESTIARY_ENTRIES = {
     weakness: 'Backstab Criticals (1.65x), Shield Parries (1.55s Stagger), Heavy Combo Strikes 3-5',
     lore: 'Once devout wardens of the Ash Spire, their flesh withered into parchment as they drank cinder-ash to outlive the fading flame.',
   },
+  'Hollow Elder': {
+    rank: 'ASH CITADEL ELDER',
+    isBoss: false,
+    masteryTarget: 25,
+    weakness: 'Dodge the two-handed lunge and strike during the long recovery.',
+    lore: 'The oldest wardens still wear the robes in which they were buried. Their hands rise together in a final gesture of prayer.',
+  },
   'Arch-Hollow Prelate': {
     rank: 'CITADEL BOSS · PHASE II AT 50% HP',
     isBoss: true,
@@ -19,7 +26,7 @@ const BESTIARY_ENTRIES = {
   },
 };
 
-const ENEMY_NAME_PATTERN = /(Arch-Hollow Prelate|Hollow Cultist)/g;
+const ENEMY_NAME_PATTERN = /(Arch-Hollow Prelate|Hollow Cultist|Hollow Elder)/g;
 
 export function createCombatHud({
   onStart,
@@ -133,7 +140,7 @@ export function createCombatHud({
   const summaryBestiaryListEl = document.getElementById('summary-bestiary-list');
 
   function loadBestiaryDefeats() {
-    const base = { 'Hollow Cultist': 0, 'Arch-Hollow Prelate': 0 };
+    const base = Object.fromEntries(Object.keys(BESTIARY_ENTRIES).map(name => [name, 0]));
     try {
       const raw = localStorage.getItem(BESTIARY_DEFEATS_STORAGE_KEY);
       if (!raw) return base;
@@ -345,6 +352,7 @@ export function createCombatHud({
       const isModelSlot =
         item.key === 'player' ||
         item.key === 'enemy:cultist' ||
+        item.key === 'enemy:elder' ||
         item.key === 'enemy:boss' ||
         item.key === 'world:shape';
 
@@ -489,7 +497,7 @@ export function createCombatHud({
     setAssetModalVisible(false);
     const val = assetTargetSelectEl?.value;
     const target =
-      val === 'player' || val === 'enemy:cultist' || val === 'enemy:boss' || val === 'world:shape'
+      val === 'player' || val === 'enemy:cultist' || val === 'enemy:elder' || val === 'enemy:boss' || val === 'world:shape'
         ? val
         : 'player';
     onOpenModelEditor?.(target);
@@ -1830,7 +1838,7 @@ export function createCombatHud({
    */
   function logCombatEvent(text, type = 'outgoing') {
     const textStr = String(text || '');
-    const slainMatch = textStr.match(/Slain\s+(Arch-Hollow Prelate|Hollow Cultist)\b/i);
+    const slainMatch = textStr.match(/Slain\s+(Arch-Hollow Prelate|Hollow Cultist|Hollow Elder)\b/i);
     if (slainMatch) {
       const matchedKey = Object.keys(BESTIARY_ENTRIES).find(
         (k) => k.toLowerCase() === slainMatch[1].toLowerCase()
