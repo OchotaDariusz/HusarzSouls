@@ -1,3 +1,4 @@
+import { createSoundBank } from './SoundBank.js';
 import { createVfxEventBudget } from '../systems/VfxBudget.js';
 
 export function createCombatAudio(vfxBudget = null) {
@@ -5,6 +6,10 @@ export function createCombatAudio(vfxBudget = null) {
   let ctx = null;
   let masterGain = null;
   let spatialGain = null;
+  let samples = null;
+  let fireLoop = null;
+  let firePanner = null;
+  let stepDistance = 0;
   let windGain = null;
   let windSource = null;
   let muted = true;
@@ -37,7 +42,7 @@ export function createCombatAudio(vfxBudget = null) {
     masterGain.connect(ctx.destination);
 
     spatialGain = ctx.createGain();
-    spatialGain.gain.value = 0.88;
+    spatialGain.gain.value = 0;
     spatialGain.connect(masterGain);
 
     initAdaptiveMusicBus();
@@ -45,6 +50,17 @@ export function createCombatAudio(vfxBudget = null) {
     initialized = true;
     startAmbientWind();
     initSpatialEmitters();
+
+    samples = createSoundBank(ctx, masterGain, createSpatialPanner);
+    samples.ready.then(() => {
+      // Retain the directional gusts but crossfade out the synthesized wind bed.
+      if (samples.loop('wind', spatialGain, 0.14)) {
+        windGain.gain.setTargetAtTime(0, ctx.currentTime, 0.18);
+        windSource.stop(ctx.currentTime + 1);
+      }
+      firePanner = createSpatialPanner(2.1, 21, 1.55);
+      fireLoop = samples.loop('fire', firePanner, 0);
+    });
   }
 
   function initAdaptiveMusicBus() {
@@ -129,7 +145,7 @@ export function createCombatAudio(vfxBudget = null) {
 
     windSource.connect(filter);
     filter.connect(windGain);
-    windGain.connect(masterGain);
+    windGain.connect(spatialGain);
     windSource.start();
   }
 
@@ -378,6 +394,8 @@ export function createCombatAudio(vfxBudget = null) {
     if (!ctx || muted || !npc) return;
     const now = ctx.currentTime;
     const id = npc.id || 'halvar';
+    if (!audioBudget.tryConsumeSoundEvent('npc', 500)) return;
+    if (samples.play(id, isEntryGreeting ? 0.62 : 0.28, 0.97 + Math.random() * 0.06, npc)) return;
 
     const panner = createSpatialPanner(1.8, 12.5, 1.45);
     setPannerPosition(panner, npc.x || 0, 1.55, npc.z || 0, now);
@@ -588,11 +606,16 @@ export function createCombatAudio(vfxBudget = null) {
 
     // 2. Update Pooled Fire Crackle Emitters (Burning Ember Hazard Zones + Central Bonfire)
     const fireCoords = [];
+    if (fireLoop && !arena?.bonfirePos) fireLoop.gain.setTargetAtTime(0, now, 0.15);
     if (arena?.bonfirePos) {
       const bx = arena.bonfirePos.x;
       const bz = arena.bonfirePos.z;
       const distSq = (bx - playerPos.x) ** 2 + (bz - playerPos.z) ** 2;
-      if (distSq <= 22 * 22) {
+      if (fireLoop) {
+        setPannerPosition(firePanner, bx, 0.45, bz, now);
+        const proximity = Math.max(0, 1 - Math.sqrt(distSq) / 22);
+        fireLoop.gain.setTargetAtTime(0.35 * proximity, now, 0.12);
+      } else if (distSq <= 22 * 22) {
         fireCoords.push({ x: bx, y: 0.45, z: bz, distSq, intensity: 0.72, isHearth: true });
       }
     }
@@ -735,6 +758,7 @@ export function createCombatAudio(vfxBudget = null) {
 
   function setMuted(nextMuted) {
     muted = nextMuted;
+    if (muted) samples?.stopVoices();
     if (!muted) {
       ensureContext();
       if (ctx && ctx.state === 'suspended') {
@@ -760,9 +784,44 @@ export function createCombatAudio(vfxBudget = null) {
     }
   }
 
+  function playUiConfirm() {
+    if (muted || !ctx || !audioBudget.tryConsumeSoundEvent('confirm', 60)) return;
+    const confirm = () => {
+      if (!muted && !samples.play('confirm', 0.3)) playSkillSwap();
+    };
+    // A first click may also be the gesture that resumes the browser's audio context.
+    if (ctx.state === 'suspended') ctx.resume().then(confirm).catch(() => {});
+    else confirm();
+  }
+
+  function playEnemyWindup(enemy) {
+    if (muted || !ctx) return;
+    const cue = enemy.isBoss ? 'boss' : enemy.assetKey === 'elder' ? 'elder' : 'zombie';
+    if (!audioBudget.tryConsumeSoundEvent(cue, 140)) return;
+    const position = enemy.root.position;
+    if (!samples.play(cue, enemy.isBoss ? 0.85 : 0.62, enemy.phase2 ? 1.12 : 1, position)) {
+      playSpatialHollowGroan(position.x, 1.4, position.z, 3);
+    }
+  }
+
+  // Steps follow resolved travel, so walking into a wall cannot generate a running cadence.
+  function updateFootsteps(distance, blocking) {
+    if (muted || !ctx || distance <= 0.0001) {
+      stepDistance = 0;
+      return;
+    }
+    const stride = blocking ? 1.2 : 1.51;
+    stepDistance += distance;
+    if (stepDistance < stride) return;
+    stepDistance %= stride;
+    if (!audioBudget.tryConsumeSoundEvent('step', 120)) return;
+    samples.play('step', blocking ? 0.2 : 0.27, 0.93 + Math.random() * 0.14);
+  }
+
   function playSwing(comboStep = 1) {
     if (muted || !ctx) return;
     if (!audioBudget.tryConsumeSoundEvent('swing', 40)) return;
+    if (samples.play(comboStep === 5 ? 'heavy' : 'swing', 0.56, 1.1 - comboStep * 0.04)) return;
     const now = ctx.currentTime;
     const dur = comboStep === 5 ? 0.34 : 0.18 + comboStep * 0.02;
 
@@ -806,6 +865,7 @@ export function createCombatAudio(vfxBudget = null) {
   function playHit(comboStep = 1, heavy = false) {
     if (muted || !ctx) return;
     if (!audioBudget.tryConsumeSoundEvent('hit', 38)) return;
+    if (samples.play('hit', heavy ? 0.88 : 0.68, heavy ? 0.81 : 0.97 + Math.random() * 0.09)) return;
     const now = ctx.currentTime;
 
     // Low impact thud
@@ -846,6 +906,7 @@ export function createCombatAudio(vfxBudget = null) {
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
+    if (samples.play('parry', 0.86)) return;
     const now = ctx.currentTime;
     const pitchJitter = 0.985 + Math.random() * 0.03;
 
@@ -977,6 +1038,7 @@ export function createCombatAudio(vfxBudget = null) {
     }
     if (muted || !ctx) return;
     if (!audioBudget.tryConsumeSoundEvent('block', 45)) return;
+    if (samples.play('block', 0.73, 0.96 + Math.random() * 0.08)) return;
     const now = ctx.currentTime;
     const freqs = [410, 620];
     for (const f of freqs) {
@@ -996,6 +1058,7 @@ export function createCombatAudio(vfxBudget = null) {
 
   function playRoll() {
     if (muted || !ctx) return;
+    if (!audioBudget.tryConsumeSoundEvent('roll', 100) || samples.play('roll', 0.52)) return;
     const now = ctx.currentTime;
 
     // 1. Airy wind-swoosh sweep as the knight lunges into the roll
@@ -1068,6 +1131,7 @@ export function createCombatAudio(vfxBudget = null) {
   function playPlayerHurt() {
     if (muted || !ctx) return;
     if (!audioBudget.tryConsumeSoundEvent('playerHurt', 65)) return;
+    if (samples.play('hurt', 0.67)) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -1158,9 +1222,10 @@ export function createCombatAudio(vfxBudget = null) {
     noise.stop(now + 0.17);
   }
 
-  function playEnemyDeath() {
+  function playEnemyDeath(enemy) {
     if (muted || !ctx) return;
     if (!audioBudget.tryConsumeSoundEvent('enemyDeath', 50)) return;
+    if (samples.play('death', 0.64, enemy?.isBoss ? 0.73 : enemy?.assetKey === 'elder' ? 1.13 : 1, enemy?.root.position)) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -1224,6 +1289,7 @@ export function createCombatAudio(vfxBudget = null) {
 
   function playLockOn() {
     if (muted || !ctx) return;
+    if (!audioBudget.tryConsumeSoundEvent('lock', 80) || samples.play('lock', 0.44)) return;
     const now = ctx.currentTime;
 
     // High-pitched crystalline lock-on ping
@@ -1613,6 +1679,7 @@ export function createCombatAudio(vfxBudget = null) {
 
   function playSanctuaryPurchase() {
     if (!ctx || muted) return;
+    if (!audioBudget.tryConsumeSoundEvent('purchase', 80) || samples.play('purchase', 0.44)) return;
     const now = ctx.currentTime;
     [523.25, 659.25, 783.99].forEach((f, idx) => {
       const osc = ctx.createOscillator();
@@ -1805,6 +1872,7 @@ export function createCombatAudio(vfxBudget = null) {
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
+    if (!audioBudget.tryConsumeSoundEvent('flask', 100) || samples.play('flask', 0.54)) return;
     const now = ctx.currentTime;
     // Crisp crystalline uncork + warm golden restoration chime
     const notes = [523.25, 659.25, 783.99, 1046.5];
@@ -1844,6 +1912,8 @@ export function createCombatAudio(vfxBudget = null) {
 
   function playHeavyRelease(isSunder = false) {
     if (!ctx || muted || !masterGain) return;
+    if (!audioBudget.tryConsumeSoundEvent('heavy', 80)) return;
+    if (samples.play('heavy', isSunder ? 0.85 : 0.73, isSunder ? 0.78 : 0.96)) return;
     const now = ctx.currentTime;
     const sub = ctx.createOscillator();
     sub.type = 'sine';
@@ -1894,6 +1964,7 @@ export function createCombatAudio(vfxBudget = null) {
 
   function playSoulLance() {
     if (!ctx || muted || !masterGain) return;
+    if (!audioBudget.tryConsumeSoundEvent('lance', 80) || samples.play('lance', 0.68)) return;
     const now = ctx.currentTime;
     [523.25, 783.99, 1046.5].forEach((f, idx) => {
       const osc = ctx.createOscillator();
@@ -2077,6 +2148,9 @@ export function createCombatAudio(vfxBudget = null) {
     unlock,
     setMuted,
     isMuted,
+    playUiConfirm,
+    playEnemyWindup,
+    updateFootsteps,
     playSwing,
     playHit,
     playCriticalHit,

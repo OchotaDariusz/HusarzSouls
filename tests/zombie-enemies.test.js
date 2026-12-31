@@ -13,13 +13,13 @@ const zombie = await new GLTFLoader()._parseBuffer(Uint8Array.from(glb).buffer);
 const elderBytes = await readFile(new URL(enemies.elder.modelUrl, assets));
 const elder = await new GLTFLoader()._parseBuffer(Uint8Array.from(elderBytes).buffer);
 
-async function setup() {
+async function setup(onWindup) {
   // Exercise the real manager in Node without decoding the fallback sprites.
   globalThis.Image = class { set src(url) { this.onerror(); } };
   globalThis.document = { createElement: () => ({
     getContext: () => ({ fillRect() {}, beginPath() {}, arc() {}, fill() {} }),
   }) };
-  const manager = createCultistEnemyManager(new Scene(), { arenaRadius: 40, obstacles: [] });
+  const manager = createCultistEnemyManager(new Scene(), { arenaRadius: 40, obstacles: [] }, onWindup);
   await manager.texturesPromise;
   delete globalThis.Image;
   delete globalThis.document;
@@ -61,7 +61,8 @@ test('zombies and bosses use a skinned model with independently animated wave in
 });
 
 test('passive, safe area, chase, hit, interrupted windup and practice refill', async () => {
-  const m = await setup();
+  const warnings = [];
+  const m = await setup(enemy => warnings.push(enemy));
   m.spawnPracticeTargets({ preset: 'cultist' });
   const e = m.enemies[0];
   const tick = (z, safe = false) => m.update(1 / 60, 1, new Vector3(0, 0, z), camera, assert.fail, safe);
@@ -75,11 +76,16 @@ test('passive, safe area, chase, hit, interrupted windup and practice refill', a
   m.applyDamage(e, 3);
   tick(0);
   assert.equal(clip(e), 'Hit');
+  assert.equal(warnings.length, 0);
   tick(15);
   assert.equal(clip(e), 'Windup');
+  tick(15);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0], e);
   m.applyDamage(e, 0, null, 1.55);
   tick(15);
   assert.equal(clip(e), 'Stagger');
+  assert.equal(warnings.length, 1);
   m.setPracticeAiActive(false);
   m.refillPracticeTargets();
   tick(15);

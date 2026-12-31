@@ -91,7 +91,7 @@ function loadRawImage(url) {
   });
 }
 
-export function createCultistEnemyManager(scene, arena) {
+export function createCultistEnemyManager(scene, arena, onWindup = null) {
   const enemies = [];
   const preloadedWaves = new Map();
   let preloadGeneration = 0;
@@ -1180,6 +1180,7 @@ export function createCultistEnemyManager(scene, arena) {
           // Begin telegraphed windup
           e.state = 'windup';
           e.stateTimer = e.windupDuration;
+          onWindup?.(e);
           e.didStrikeDamage = false;
         }
       } else if (e.state === 'windup') {

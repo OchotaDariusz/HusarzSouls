@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createSoundBank } from '../src/audio/SoundBank.js';
+import { effectFiles } from '../src/audio/effectFiles.js';
+
+test('every sound has a playable mono PCM file with headroom', async () => {
+  const paths = Object.values(effectFiles).flat();
+  assert.equal(new Set(paths).size, paths.length);
+  assert.deepEqual([...new Set(paths.map(p => p.split('/')[0]))].sort(),
+    ['characters', 'combat', 'enemies', 'npcs', 'ui', 'world']);
+  for (const path of paths) {
+    const data = await readFile(new URL('../public/assets/audio/' + path, import.meta.url));
+    assert.equal(data.toString('ascii', 0, 4), 'RIFF', path);
+    assert.equal(data.toString('ascii', 8, 12), 'WAVE', path);
+    assert.equal(data.readUInt16LE(20), 1, path);
+    assert.equal(data.readUInt16LE(22), 1, path);
+    assert.equal(data.readUInt32LE(24), 44100, path);
+    assert.equal(data.readUInt16LE(34), 16, path);
+    assert.equal(data.toString('ascii', 36, 40), 'data', path);
+    assert.equal(data.readUInt32LE(40), data.length - 44, path);
+    let peak = 0;
+    for (let i = 44; i < data.length; i += 2) peak = Math.max(peak, Math.abs(data.readInt16LE(i)));
+    assert.ok(peak > 1000 && peak < 32000, path);
+  }
+});
+
+function audioFixture() {
+  const played = [];
+  const node = () => ({
+    connect(to) { this.to = to; },
+    disconnect() { this.to = null; },
+  });
+  const ctx = {
+    state: 'running',
+    currentTime: 0,
+    decodeAudioData: async bytes => bytes,
+    createGain: () => ({ ...node(), gain: { setTargetAtTime(v) { this.value = v; } } }),
+    createBufferSource: () => ({
+      ...node(), playbackRate: {},
+      start() { played.push(this); },
+      stop() { this.stopped = true; this.onended?.(); },
+    }),
+  };
+  return { ctx, played, output: node(), panner: { ...node(), positionX: {}, positionY: {}, positionZ: {} } };
+}
+
+test('limited concurrent loads, no delayed replay, and fallback on a failed asset', async t => {
+  const { ctx, output, played } = audioFixture();
+  const warn = t.mock.method(console, 'warn', () => {});
+  let pending = 0, peak = 0;
+  const bank = createSoundBank(ctx, output, null, { hit: ['a','b','c','d','e'], roll: ['missing'] }, async path => {
+    peak = Math.max(peak, ++pending);
+    await Promise.resolve();
+    pending--;
+    if (path.endsWith('missing')) throw Error('missing');
+    return path;
+  });
+  assert.equal(bank.play('hit', 1), false);
+  await bank.ready;
+  assert.equal(peak, 4);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(bank.play('roll', 1), false);
+  assert.equal(bank.loop('missing', output, 1), null);
+  assert.equal(played.length, 0);
+  assert.equal(bank.play('hit', 1), true);
+  assert.equal(played.length, 1);
+});
+
+test('one-shots alternate, pan, release slots and stop on mute without restarting loops', async () => {
+  const { ctx, output, played, panner } = audioFixture();
+  const bank = createSoundBank(ctx, output, () => panner, { boss: ['a','b'], wind: ['wind'] }, async p => p);
+  await bank.ready;
+  const loop = bank.loop('wind', output, 0.1);
+  assert.equal(loop.gain.value, 0.1);
+  assert.equal(played[0].loop, true);
+  bank.play('boss', 0.7, 1.12, { x: 2, z: -4 });
+  assert.equal(played[1].to.to, panner);
+  assert.equal(panner.positionZ.value, -4);
+  assert.equal(played[1].playbackRate.value, 1.12);
+  for (let i = 0; i < 20; i++) assert.equal(bank.play('boss', 1), true);
+  assert.equal(played.length, 17);
+  for (let i = 2; i < played.length; i++) assert.notEqual(played[i].buffer, played[i - 1].buffer);
+  played[1].onended();
+  assert.equal(played[1].to, null);
+  bank.play('boss', 1);
+  assert.equal(played.length, 18);
+  bank.stopVoices();
+  assert.ok(played.slice(2).every(source => source.stopped));
+  assert.ok(!played[0].stopped);
+});

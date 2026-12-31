@@ -364,7 +364,6 @@ async function initHusarSouls() {
   const arena = buildCitadelArena(scene);
   arena.setWorldMap(settings.worldMap);
   const knight = buildHusarKnight(scene);
-  const enemyManager = createCultistEnemyManager(scene, arena);
   const soulEchoMesh = buildSoulEcho(scene);
   const soulSiphon = createSoulSiphonTether(scene);
   const tmpSiphonBladePos = new THREE.Vector3();
@@ -372,6 +371,14 @@ async function initHusarSouls() {
   const tmpVfxOrigin = new THREE.Vector3();
   const audio = createCombatAudio(vfxBudget);
   audio.setMuted(!settings.audioEnabled);
+  const enemyManager = createCultistEnemyManager(scene, arena, audio.playEnemyWindup);
+  document.addEventListener('click', event => {
+    const button = event.target.closest?.('button');
+    if (!button || button.disabled) return;
+    if (button.matches('[id^="btn-welcome-"], [role="tab"], [data-practice-preset], [data-me-tab], .practice-action-btn')) {
+      audio.playUiConfirm();
+    }
+  });
   const armory = createArmorySystem();
   let derivedStats = armory.getDerivedStats();
   let assetManager = null;
@@ -990,7 +997,7 @@ async function initHusarSouls() {
     onEquipPlayerItem: (uid) => {
       const res = armory.equipItem(uid);
       if (res?.ok) {
-        audio.playSanctuaryPurchase();
+        audio.playUiConfirm();
         syncEquipmentStatsAndVisuals();
         if (res.message) hud.logCombatEvent(`⚒ ${res.message}`, 'special');
       }
@@ -1066,7 +1073,7 @@ async function initHusarSouls() {
         if (res.ok) audio.playSanctuaryPurchase();
       } else if (action === 'equip') {
         res = armory.equipItem(payload.uid);
-        if (res.ok) audio.playSanctuaryPurchase();
+        if (res.ok) audio.playUiConfirm();
       } else if (action === 'sell') {
         res = armory.sellItem(payload.uid);
         if (res.ok) audio.playSanctuaryPurchase();
@@ -1174,7 +1181,7 @@ async function initHusarSouls() {
       hud.showAchievementToast?.(ach);
       hud.logCombatEvent(`★ Milestone Unlocked: ${ach.title} — ${ach.description}`, 'special');
       if (!audio.isMuted()) {
-        audio.playSanctuaryPurchase?.();
+        audio.playUiConfirm();
       }
     }
   }
@@ -3245,7 +3252,7 @@ async function initHusarSouls() {
                   ? 32 + gameState.wave * 5
                   : 16 + gameState.wave * 3,
             });
-            audio.playEnemyDeath();
+            audio.playEnemyDeath(enemy);
             hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
             if (camState.lockedEnemy === enemy) camState.lockedEnemy = null;
             hud.logCombatEvent(
@@ -3597,7 +3604,7 @@ async function initHusarSouls() {
                 ? 32 + gameState.wave * 5
                 : 16 + gameState.wave * 3,
           });
-          audio.playEnemyDeath();
+          audio.playEnemyDeath(enemy);
           hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
           if (isHeavyAttack) {
             triggerSoulShatter(enemy.root.position, enemy.scale, enemy.isBoss);
@@ -3712,7 +3719,7 @@ async function initHusarSouls() {
                 ? 32 + gameState.wave * 5
                 : 16 + gameState.wave * 3,
           });
-          audio.playEnemyDeath();
+          audio.playEnemyDeath(enemy);
           hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
           triggerSoulShatter(enemy.root.position, enemy.scale, enemy.isBoss);
           if (camState.lockedEnemy === enemy) camState.lockedEnemy = null;
@@ -3849,7 +3856,7 @@ async function initHusarSouls() {
                 ? 32 + gameState.wave * 5
                 : 16 + gameState.wave * 3,
           });
-          audio.playEnemyDeath();
+          audio.playEnemyDeath(enemy);
           hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
           triggerSoulShatter(enemy.root.position, enemy.scale, enemy.isBoss);
           if (camState.lockedEnemy === enemy) camState.lockedEnemy = null;
@@ -4168,6 +4175,8 @@ async function initHusarSouls() {
       }
 
       // Player Movement / Rest / Estus / Roll / Heavy Charge / Attack State Machine
+      const stepX = player.pos.x;
+      const stepZ = player.pos.z;
       let currentSpeed = 0;
       if (player.isResting) {
         player.restTimer += dt;
@@ -4389,6 +4398,11 @@ async function initHusarSouls() {
 
       player.moveSpeed = currentSpeed;
       resolveArenaBounds(player.pos, 0.48, arena);
+
+      audio.updateFootsteps(
+        currentSpeed > 0 ? Math.min(currentSpeed * dt, Math.hypot(player.pos.x - stepX, player.pos.z - stepZ)) : 0,
+        player.isBlocking
+      );
 
       // Bonfire Safe Area Check & Current-Wave Reset on Entry (disabled during Practice Mode)
       const inSafeArea = !gameState.practiceMode && isPlayerInSafeArea();
