@@ -7,6 +7,7 @@ import {
   createNpcIcon,
   createUiIcon,
 } from './RpgIcons.js';
+import { VFX_LIMITS, createVfxEventBudget } from '../systems/VfxBudget.js';
 
 const BESTIARY_DEFEATS_STORAGE_KEY = 'husar_souls_bestiary_defeats_v1';
 
@@ -80,7 +81,9 @@ export function createCombatHud({
   onResetPractice,
   onRefillPractice,
   loadingScreen,
+  vfxBudget = null,
 }) {
+  const hudVfxBudget = vfxBudget || createVfxEventBudget();
   const hpFillEl = document.getElementById('hud-hp-fill');
   const hpTrailEl = document.getElementById('hud-hp-trail');
   const hpTextEl = document.getElementById('hud-hp-text');
@@ -474,7 +477,7 @@ export function createCombatHud({
   );
 
   let bannerTimeout = null;
-  const MAX_LOG_ENTRIES = 8;
+  const MAX_LOG_ENTRIES = VFX_LIMITS.maxHudLogEventsPerFrame;
 
   btnWelcomeStart?.addEventListener('click', () => onStart?.());
   btnWelcomePractice?.addEventListener('click', () => onEnterPractice?.());
@@ -3120,6 +3123,9 @@ export function createCombatHud({
     }
 
     if (!combatLogEl) return;
+    const isPriorityLog = type === 'critical' || type === 'system';
+    if (!hudVfxBudget.tryConsumeLogEvent({ priority: isPriorityLog })) return;
+
     const entry = document.createElement('div');
     entry.className = `combat-log-entry is-${type}`;
 
@@ -3127,9 +3133,20 @@ export function createCombatHud({
     let removeTimer = null;
     let hovered = false;
 
+    function cancelTimers() {
+      if (fadeTimer) {
+        clearTimeout(fadeTimer);
+        fadeTimer = null;
+      }
+      if (removeTimer) {
+        clearTimeout(removeTimer);
+        removeTimer = null;
+      }
+    }
+    entry._cancelTimers = cancelTimers;
+
     function scheduleDecay() {
-      if (fadeTimer) clearTimeout(fadeTimer);
-      if (removeTimer) clearTimeout(removeTimer);
+      cancelTimers();
       fadeTimer = setTimeout(() => {
         if (!hovered) entry.classList.add('is-fading');
       }, 3200);
@@ -3149,8 +3166,7 @@ export function createCombatHud({
         span.textContent = part;
         span.addEventListener('mouseenter', () => {
           hovered = true;
-          if (fadeTimer) clearTimeout(fadeTimer);
-          if (removeTimer) clearTimeout(removeTimer);
+          cancelTimers();
           entry.classList.remove('is-fading');
           showBestiaryTooltip(part, span);
         });
@@ -3169,7 +3185,10 @@ export function createCombatHud({
 
     while (combatLogEl.children.length > MAX_LOG_ENTRIES) {
       const oldest = combatLogEl.firstChild;
-      if (oldest) combatLogEl.removeChild(oldest);
+      if (oldest) {
+        oldest._cancelTimers?.();
+        combatLogEl.removeChild(oldest);
+      }
     }
 
     scheduleDecay();
@@ -3293,7 +3312,8 @@ export function createCombatHud({
     }
   }
 
-  const MAX_BLOOD_DROPS = 26;
+  const MAX_BLOOD_DROPS = VFX_LIMITS.maxHudBloodDrops;
+  let lastBloodSplatterMs = 0;
 
   function triggerBloodSplatter(intensity = 1.0) {
     if (!bloodCtx || !bloodCanvas) return;
@@ -3301,32 +3321,42 @@ export function createCombatHud({
     const h = bloodCanvas.height;
     bloodEdgeAlpha = Math.min(1.0, Math.max(bloodEdgeAlpha, 0.72 * intensity));
 
-    const loadScale = bloodDrops.length > 10 ? 0.5 : 1.0;
-    const rawCount = Math.round((16 + 10 * intensity) * loadScale);
-    const available = Math.max(4, MAX_BLOOD_DROPS - bloodDrops.length);
-    const dropCount = Math.min(rawCount, available);
-    const colors = ['#780912', '#9e0e1a', '#59040b', '#ba1824'];
-    for (let i = 0; i < dropCount; i++) {
-      // Bias droplets toward screen perimeter so center vision stays legible
-      const angle = Math.random() * Math.PI * 2;
-      const edgeDist = 0.56 + Math.random() * 0.44;
-      const cx = w * 0.5 + Math.cos(angle) * w * 0.48 * edgeDist;
-      const cy = h * 0.5 + Math.sin(angle) * h * 0.48 * edgeDist;
-      const size = (6 + Math.random() * 20) * (0.75 + 0.35 * intensity);
+    const nowMs = performance.now();
+    const canSpawnDrops =
+      !(nowMs - lastBloodSplatterMs < 85 && bloodDrops.length >= 10) &&
+      hudVfxBudget.tryConsumeHudEvent({ priority: true });
 
-      bloodDrops.push({
-        x: cx,
-        y: cy,
-        rx: size * (0.7 + Math.random() * 0.6),
-        ry: size * (0.7 + Math.random() * 0.6),
-        rot: Math.random() * Math.PI,
-        dripSpeed: 12 + Math.random() * 38,
-        trailLen: Math.random() * 14,
-        life: 0.75 + Math.random() * 0.55,
-        age: 0,
-        maxAlpha: 0.52 + Math.random() * 0.32,
-        color: colors[i % colors.length],
-      });
+    if (canSpawnDrops) {
+      const available = Math.max(0, MAX_BLOOD_DROPS - bloodDrops.length);
+      if (available > 0) {
+        lastBloodSplatterMs = nowMs;
+        const loadScale = bloodDrops.length > 10 ? 0.5 : 1.0;
+        const rawCount = Math.round((16 + 10 * intensity) * loadScale);
+        const dropCount = Math.min(rawCount, available);
+        const colors = ['#780912', '#9e0e1a', '#59040b', '#ba1824'];
+        for (let i = 0; i < dropCount; i++) {
+          // Bias droplets toward screen perimeter so center vision stays legible
+          const angle = Math.random() * Math.PI * 2;
+          const edgeDist = 0.56 + Math.random() * 0.44;
+          const cx = w * 0.5 + Math.cos(angle) * w * 0.48 * edgeDist;
+          const cy = h * 0.5 + Math.sin(angle) * h * 0.48 * edgeDist;
+          const size = (6 + Math.random() * 20) * (0.75 + 0.35 * intensity);
+
+          bloodDrops.push({
+            x: cx,
+            y: cy,
+            rx: size * (0.7 + Math.random() * 0.6),
+            ry: size * (0.7 + Math.random() * 0.6),
+            rot: Math.random() * Math.PI,
+            dripSpeed: 12 + Math.random() * 38,
+            trailLen: Math.random() * 14,
+            life: 0.75 + Math.random() * 0.55,
+            age: 0,
+            maxAlpha: 0.52 + Math.random() * 0.32,
+            color: colors[i % colors.length],
+          });
+        }
+      }
     }
 
     if (!bloodAnimRunning) {
@@ -3445,8 +3475,11 @@ export function createCombatHud({
   const soulFxCanvas = document.getElementById('soul-fx-canvas');
   const soulFxCtx = soulFxCanvas ? soulFxCanvas.getContext('2d') : null;
   const soulParticles = [];
-  const MAX_SOUL_PARTICLES = 36;
+  const MAX_SOUL_PARTICLES = VFX_LIMITS.maxHudSoulParticles;
   let lastSoulCollectBurstMs = 0;
+  let lastSoulAbsorbUiMs = 0;
+  let cachedSoulRect = null;
+  let cachedSoulRectMs = 0;
   const soulOrbStampCache = new Map();
   let soulArrivalFlareStamp = null;
   let soulFxRunning = false;
@@ -3454,6 +3487,22 @@ export function createCombatHud({
   let soulAbsorbTimer = null;
   let soulConsumeTimer = null;
   const tmpConsumeWorld = new THREE.Vector3();
+
+  function getSoulMeterTargetRect(nowMs = performance.now()) {
+    if (!cachedSoulRect || nowMs - cachedSoulRectMs > 120) {
+      const rect = (soulTrackEl || soulContainerEl)?.getBoundingClientRect();
+      if (rect && rect.width > 0) {
+        cachedSoulRect = {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+        };
+      }
+      cachedSoulRectMs = nowMs;
+    }
+    return cachedSoulRect;
+  }
 
   function getSoulOrbStamp(color) {
     let stamp = soulOrbStampCache.get(color);
@@ -3518,6 +3567,7 @@ export function createCombatHud({
     if (!soulFxCanvas) return;
     soulFxCanvas.width = window.innerWidth;
     soulFxCanvas.height = window.innerHeight;
+    cachedSoulRect = null;
   }
   resizeSoulFxCanvas();
   window.addEventListener('resize', resizeSoulFxCanvas);
@@ -3532,6 +3582,9 @@ export function createCombatHud({
   }
 
   function triggerSoulAbsorptionFeedback({ pct = 4, amount = 4, isBoss = false } = {}) {
+    const nowMs = performance.now();
+    if (!isBoss && nowMs - lastSoulAbsorbUiMs < 55) return;
+    lastSoulAbsorbUiMs = nowMs;
     pulseSoulMeterAbsorb();
     if (!soulAbsorptionBadgeEl) return;
     soulAbsorptionBadgeEl.classList.add('is-triggered');
@@ -3569,7 +3622,7 @@ export function createCombatHud({
     soulFxCtx.clearRect(0, 0, w, h);
 
     // Resolve live target coordinates inside the top-left SOUL METER bar (for 'collect' particles)
-    const targetRect = (soulTrackEl || soulContainerEl)?.getBoundingClientRect();
+    const targetRect = getSoulMeterTargetRect(ts);
     const meterTargetX = targetRect ? targetRect.left + targetRect.width * 0.55 : 150;
     const meterTargetY = targetRect ? targetRect.top + targetRect.height * 0.5 : 88;
 
@@ -3709,6 +3762,7 @@ export function createCombatHud({
 
   function triggerParryImpactBurst(worldPos, camera = null) {
     if (!soulFxCtx || !soulFxCanvas || !worldPos || !camera) return;
+    if (!hudVfxBudget.tryConsumeHudEvent({ priority: true })) return;
     tmpProj.copy(worldPos).project(camera);
 
     const w = soulFxCanvas.width;
@@ -3722,11 +3776,11 @@ export function createCombatHud({
 
     const palette = ['#ffffff', '#ffe87a', '#ffb838', '#fff4b8'];
     const baseCount = soulParticles.length > 14 ? 12 : 22;
-    const room = MAX_SOUL_PARTICLES - soulParticles.length;
+    const room = Math.max(0, MAX_SOUL_PARTICLES - soulParticles.length);
     if (room < baseCount) {
       soulParticles.splice(0, Math.min(soulParticles.length, baseCount - room));
     }
-    const count = Math.min(baseCount, MAX_SOUL_PARTICLES);
+    const count = Math.min(baseCount, Math.max(0, MAX_SOUL_PARTICLES - soulParticles.length));
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
       const speed = 420 + Math.random() * 520;
@@ -3761,6 +3815,7 @@ export function createCombatHud({
     { delayOffset = 0, useExactY = false } = {}
   ) {
     if (!soulFxCtx || !soulFxCanvas || !worldPos || !camera) return;
+    if (!hudVfxBudget.tryConsumeHudEvent({ priority: isBoss })) return;
     const nowMs = performance.now();
     const isOverlappingBurst = nowMs - lastSoulCollectBurstMs < 95 && soulParticles.length >= 6;
     if (isOverlappingBurst && soulParticles.length >= MAX_SOUL_PARTICLES - 2) {
@@ -3783,7 +3838,7 @@ export function createCombatHud({
       startY = Math.max(40, Math.min(h - 40, startY));
     }
 
-    const targetRect = (soulTrackEl || soulContainerEl)?.getBoundingClientRect();
+    const targetRect = getSoulMeterTargetRect(nowMs);
     const targetX = targetRect ? targetRect.left + targetRect.width * 0.55 : 150;
     const targetY = targetRect ? targetRect.top + targetRect.height * 0.5 : 88;
 
@@ -3835,10 +3890,11 @@ export function createCombatHud({
 
   function triggerSoulConsumptionParticles(getTargetWorldPos, camera = null, meterFillRatio = 0.6) {
     if (!soulFxCtx || !soulFxCanvas || !camera || typeof getTargetWorldPos !== 'function') return;
+    if (!hudVfxBudget.tryConsumeHudEvent({ priority: true })) return;
 
     const w = soulFxCanvas.width;
     const h = soulFxCanvas.height;
-    const meterRect = (soulTrackEl || soulContainerEl)?.getBoundingClientRect();
+    const meterRect = getSoulMeterTargetRect();
     const barLeft = meterRect ? meterRect.left : 90;
     const barWidth = meterRect ? meterRect.width : 190;
     const barY = meterRect ? meterRect.top + meterRect.height * 0.5 : 88;
@@ -3854,8 +3910,14 @@ export function createCombatHud({
     pulseSoulMeterConsume();
 
     const baseCount = soulParticles.length > 14 ? 12 : 22;
-    const available = Math.max(6, MAX_SOUL_PARTICLES - soulParticles.length);
+    let available = Math.max(0, MAX_SOUL_PARTICLES - soulParticles.length);
+    if (available < 6) {
+      const needed = Math.min(6 - available, soulParticles.length);
+      soulParticles.splice(0, needed);
+      available = Math.max(0, MAX_SOUL_PARTICLES - soulParticles.length);
+    }
     const count = Math.min(baseCount, available);
+    if (count <= 0) return;
     const palette = ['#7ef2ff', '#ffffff', '#38c8ff', '#a985ff'];
     for (let i = 0; i < count; i++) {
       const frac = i / Math.max(1, count - 1);
@@ -4410,6 +4472,11 @@ export function createCombatHud({
     triggerStaminaDepletedFlash,
     triggerEstusEmptyFlash,
     getActiveVfxCount: () => soulParticles.length + bloodDrops.length,
+    getVfxStats: () => ({
+      ...hudVfxBudget.getStats(),
+      hudSoulParticles: soulParticles.length,
+      hudBloodDrops: bloodDrops.length,
+    }),
     updateBonfirePrompt,
     updateSoulEchoPrompt,
     updateNpcInteractPrompt,

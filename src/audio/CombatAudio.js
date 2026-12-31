@@ -1,4 +1,7 @@
-export function createCombatAudio() {
+import { createVfxEventBudget } from '../systems/VfxBudget.js';
+
+export function createCombatAudio(vfxBudget = null) {
+  const audioBudget = vfxBudget || createVfxEventBudget();
   let ctx = null;
   let masterGain = null;
   let spatialGain = null;
@@ -707,6 +710,7 @@ export function createCombatAudio() {
 
   function playSwing(comboStep = 1) {
     if (muted || !ctx) return;
+    if (!audioBudget.tryConsumeSoundEvent('swing', 40)) return;
     const now = ctx.currentTime;
     const dur = comboStep === 5 ? 0.34 : 0.18 + comboStep * 0.02;
 
@@ -749,6 +753,7 @@ export function createCombatAudio() {
 
   function playHit(comboStep = 1, heavy = false) {
     if (muted || !ctx) return;
+    if (!audioBudget.tryConsumeSoundEvent('hit', 38)) return;
     const now = ctx.currentTime;
 
     // Low impact thud
@@ -785,6 +790,7 @@ export function createCombatAudio() {
 
   function playParryClang() {
     if (muted || !ctx || !masterGain) return;
+    if (!audioBudget.tryConsumeSoundEvent('parry', 55)) return;
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
@@ -918,6 +924,7 @@ export function createCombatAudio() {
       return;
     }
     if (muted || !ctx) return;
+    if (!audioBudget.tryConsumeSoundEvent('block', 45)) return;
     const now = ctx.currentTime;
     const freqs = [410, 620];
     for (const f of freqs) {
@@ -1008,6 +1015,7 @@ export function createCombatAudio() {
 
   function playPlayerHurt() {
     if (muted || !ctx) return;
+    if (!audioBudget.tryConsumeSoundEvent('playerHurt', 65)) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -1048,6 +1056,7 @@ export function createCombatAudio() {
 
   function playCriticalHit() {
     if (muted || !ctx) return;
+    if (!audioBudget.tryConsumeSoundEvent('crit', 45)) return;
     const now = ctx.currentTime;
 
     // Deep critical bass punch
@@ -1099,6 +1108,7 @@ export function createCombatAudio() {
 
   function playEnemyDeath() {
     if (muted || !ctx) return;
+    if (!audioBudget.tryConsumeSoundEvent('enemyDeath', 50)) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -1324,6 +1334,7 @@ export function createCombatAudio() {
 
   function playShatter() {
     if (muted || !ctx) return;
+    if (!audioBudget.tryConsumeSoundEvent('shatter', 50)) return;
     const now = ctx.currentTime;
 
     // 1. Sharp crack & cascading crystalline shard bursts
@@ -1448,6 +1459,7 @@ export function createCombatAudio() {
 
   function playHazardHit(type = 'embers') {
     if (!ctx || muted) return;
+    if (!audioBudget.tryConsumeSoundEvent('hazard', 65)) return;
     const now = ctx.currentTime;
 
     if (type === 'spikes') {
@@ -1513,6 +1525,7 @@ export function createCombatAudio() {
 
   function playSoulShatter() {
     if (!ctx || muted) return;
+    if (!audioBudget.tryConsumeSoundEvent('soulShatter', 60)) return;
     playShatter();
     const now = ctx.currentTime;
 

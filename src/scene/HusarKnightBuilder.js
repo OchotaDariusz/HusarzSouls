@@ -372,6 +372,7 @@ void getEmission() {
     blending: THREE.AdditiveBlending,
   });
   const bladeAuraMesh = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.116, 1.2), bladeAuraMat);
+  bladeAuraMesh.visible = false;
   blade.add(bladeAuraMesh);
 
   // 3D Particle Emitter attached directly to the player's sword for Soul Consumption
@@ -416,6 +417,7 @@ void getEmission() {
   });
   const swordSoulPoints = new THREE.Points(swordSoulGeo, swordSoulMat);
   swordSoulPoints.frustumCulled = false;
+  swordSoulPoints.visible = false;
   swordPivot.add(swordSoulPoints);
 
   let currentBladeScale = 1.0;
@@ -484,6 +486,7 @@ void getEmission() {
   );
   blockWardMesh.position.set(-0.06, 0, 0);
   blockWardMesh.rotation.y = Math.PI / 2;
+  blockWardMesh.visible = false;
   shieldPivot.add(blockWardMesh);
 
   // Legs
@@ -524,6 +527,7 @@ void getEmission() {
   });
   const slashArcMesh = new THREE.Mesh(slashArcGeo, slashArcMat);
   slashArcMesh.position.y = 1.15;
+  slashArcMesh.visible = false;
   root.add(slashArcMesh);
 
   const flask = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 10), new THREE.MeshStandardMaterial({
@@ -561,6 +565,7 @@ void getEmission() {
   });
   const shockwaveMesh = new THREE.Mesh(shockwaveGeo, shockwaveMat);
   shockwaveMesh.position.y = 0.06;
+  shockwaveMesh.visible = false;
   root.add(shockwaveMesh);
 
   // Elevated Astral Blade-Wave Ring + Glowing Soul Aura Dome for 'Soul Cleave' [E]
@@ -576,6 +581,7 @@ void getEmission() {
   });
   const soulWaveMesh = new THREE.Mesh(soulWaveGeo, soulWaveMat);
   soulWaveMesh.position.y = 1.05;
+  soulWaveMesh.visible = false;
   root.add(soulWaveMesh);
 
   const soulAuraGeo = new THREE.SphereGeometry(0.95, 20, 16);
@@ -590,6 +596,7 @@ void getEmission() {
   });
   const soulAuraMesh = new THREE.Mesh(soulAuraGeo, soulAuraMat);
   soulAuraMesh.position.y = 1.12;
+  soulAuraMesh.visible = false;
   root.add(soulAuraMesh);
 
   // Active Skill Buff Auras (Speedup Rush Ring & Defense Bastion Ward)
@@ -605,6 +612,7 @@ void getEmission() {
   });
   const speedAuraMesh = new THREE.Mesh(speedAuraGeo, speedAuraMat);
   speedAuraMesh.position.y = 0.14;
+  speedAuraMesh.visible = false;
   root.add(speedAuraMesh);
 
   const defenseWardGeo = new THREE.TorusGeometry(0.86, 0.036, 10, 36);
@@ -618,6 +626,7 @@ void getEmission() {
   });
   const defenseWardMesh = new THREE.Mesh(defenseWardGeo, defenseWardMat);
   defenseWardMesh.position.y = 1.05;
+  defenseWardMesh.visible = false;
   root.add(defenseWardMesh);
 
   let shockwaveTimer = 0;
@@ -905,6 +914,7 @@ void getEmission() {
       swordSoulPositions[i * 3 + 1] = -999;
     }
     swordSoulGeo.attributes.position.needsUpdate = true;
+    swordSoulPoints.visible = true;
   }
 
   function getBladeWorldPosition(targetVec) {
@@ -1373,6 +1383,16 @@ void getEmission() {
       swordSoulGeo.attributes.position.needsUpdate = true;
       swordSoulGeo.attributes.color.needsUpdate = true;
     }
+
+    slashArcMesh.visible = slashArcMat.opacity > 0.002;
+    shockwaveMesh.visible = shockwaveMat.opacity > 0.002;
+    soulWaveMesh.visible = soulWaveMat.opacity > 0.002;
+    soulAuraMesh.visible = soulAuraMat.opacity > 0.002;
+    blockWardMesh.visible = blockWardMesh.material.opacity > 0.002;
+    bladeAuraMesh.visible = bladeAuraMat.opacity > 0.002;
+    speedAuraMesh.visible = speedAuraMat.opacity > 0.002;
+    defenseWardMesh.visible = defenseWardMat.opacity > 0.002;
+    swordSoulPoints.visible = hasActiveSwordParticles;
   }
 
   function setVfxWarmupState(active, transparentGhost = false) {
@@ -1385,6 +1405,15 @@ void getEmission() {
       bladeAuraMat.opacity = 0.05;
       speedAuraMat.opacity = 0.05;
       defenseWardMat.opacity = 0.05;
+      slashArcMesh.visible = true;
+      shockwaveMesh.visible = true;
+      soulWaveMesh.visible = true;
+      soulAuraMesh.visible = true;
+      blockWardMesh.visible = true;
+      bladeAuraMesh.visible = true;
+      speedAuraMesh.visible = true;
+      defenseWardMesh.visible = true;
+      swordSoulPoints.visible = true;
       ghostUniforms.uIFrameActive.value = transparentGhost ? 0.5 : 0.0;
       for (const m of knightMaterials) {
         m.transparent = Boolean(transparentGhost);
@@ -1400,6 +1429,15 @@ void getEmission() {
       bladeAuraMat.opacity = 0;
       speedAuraMat.opacity = 0;
       defenseWardMat.opacity = 0;
+      slashArcMesh.visible = false;
+      shockwaveMesh.visible = false;
+      soulWaveMesh.visible = false;
+      soulAuraMesh.visible = false;
+      blockWardMesh.visible = false;
+      bladeAuraMesh.visible = false;
+      speedAuraMesh.visible = false;
+      defenseWardMesh.visible = false;
+      swordSoulPoints.visible = false;
       ghostUniforms.uIFrameActive.value = 0.0;
       for (const m of knightMaterials) {
         m.transparent = false;

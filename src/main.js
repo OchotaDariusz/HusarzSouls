@@ -20,6 +20,7 @@ import { createLoadingScreen } from './ui/LoadingScreen.js';
 import { createGameAssetManager } from './assets/GameAssetManager.js';
 import { createVfxPreloader } from './assets/VfxPreloader.js';
 import { createArmorySystem } from './systems/ArmorySystem.js';
+import { VFX_LIMITS, createVfxEventBudget } from './systems/VfxBudget.js';
 
 const SOUL_SPECIAL_COST = 35;
 const ACTIVE_SKILLS = {
@@ -322,7 +323,9 @@ async function initHusarSouls() {
   const soulEchoMesh = buildSoulEcho(scene);
   const soulSiphon = createSoulSiphonTether(scene);
   const tmpSiphonBladePos = new THREE.Vector3();
-  const audio = createCombatAudio();
+  const vfxBudget = createVfxEventBudget();
+  const tmpVfxOrigin = new THREE.Vector3();
+  const audio = createCombatAudio(vfxBudget);
   audio.setMuted(!settings.audioEnabled);
   const armory = createArmorySystem();
   let derivedStats = armory.getDerivedStats();
@@ -359,11 +362,12 @@ async function initHusarSouls() {
   let frameSpectralSpawns = 0;
   let lastShatterVfxMs = 0;
   let lastShockwaveVfxMs = 0;
-  const MAX_SPARKS_PER_FRAME = 32;
-  const MAX_SPECTRAL_PER_FRAME = 68;
+  const MAX_SPARKS_PER_FRAME = VFX_LIMITS.maxSparksPerFrame;
+  const MAX_SPECTRAL_PER_FRAME = VFX_LIMITS.maxSpectralPerFrame;
 
   function getVfxPressure() {
     const hudLoad = hud?.getActiveVfxCount ? hud.getActiveVfxCount() / 36 : 0;
+    const budgetStats = vfxBudget.getStats();
     return Math.min(
       1,
       Math.max(
@@ -371,25 +375,37 @@ async function initHusarSouls() {
         activeSpectralCount / spectralCount,
         hudLoad,
         frameSparkSpawns / MAX_SPARKS_PER_FRAME,
-        frameSpectralSpawns / MAX_SPECTRAL_PER_FRAME
+        frameSpectralSpawns / MAX_SPECTRAL_PER_FRAME,
+        budgetStats.frameEvents / VFX_LIMITS.maxEventsPerFrame
       )
     );
   }
 
-  function triggerKnightShockwave(colorHex = 0x5ce0ff, duration = 0.45, withSoulWave = false) {
+  function triggerKnightShockwave(
+    colorHex = 0x5ce0ff,
+    duration = 0.45,
+    withSoulWave = false,
+    { priority = false } = {}
+  ) {
     const nowMs = performance.now();
-    if (nowMs - lastShockwaveVfxMs < 95) return;
+    if (nowMs - lastShockwaveVfxMs < 95) return false;
+    if (!vfxBudget.tryConsumeEvent({ weight: 1, burst: withSoulWave, priority }, nowMs)) {
+      return false;
+    }
     lastShockwaveVfxMs = nowMs;
     knight.triggerShockwave(colorHex, duration, withSoulWave);
+    return true;
   }
 
-  function spawnSparks(origin, colorHex = 0xffd27a, count = 14) {
+  function spawnSparks(origin, colorHex = 0xffd27a, count = 14, { priority = false } = {}) {
+    const nowMs = performance.now();
     const pressure = getVfxPressure();
     if (count <= 1) {
       if (pressure > 0.55 || frameSparkSpawns >= 18) return;
     }
     const frameRemaining = MAX_SPARKS_PER_FRAME - frameSparkSpawns;
     if (frameRemaining <= 0) return;
+    if (!vfxBudget.tryConsumeEvent({ weight: 1, priority }, nowMs)) return;
 
     let finalCount = count;
     if (count > 1) {
@@ -401,7 +417,7 @@ async function initHusarSouls() {
             : 1.0;
       finalCount = Math.max(3, Math.round(count * scale));
     }
-    finalCount = Math.min(finalCount, frameRemaining);
+    finalCount = vfxBudget.reserveParticles('sparks', Math.min(finalCount, frameRemaining), nowMs);
     if (finalCount <= 0) return;
 
     sparkMat.color.setHex(colorHex);
@@ -426,11 +442,18 @@ async function initHusarSouls() {
   }
 
   function spawnRadialSparks(center, radius, colorHex = 0x70ecff, count = 14) {
+    const nowMs = performance.now();
     const pressure = getVfxPressure();
     const frameRemaining = MAX_SPARKS_PER_FRAME - frameSparkSpawns;
     if (frameRemaining <= 0) return;
+    if (!vfxBudget.tryConsumeEvent({ weight: 1, burst: true }, nowMs)) return;
     const scale = pressure > 0.6 ? 0.45 : pressure > 0.32 ? 0.7 : 1.0;
-    const finalCount = Math.min(frameRemaining, Math.max(4, Math.round(count * scale)));
+    const finalCount = vfxBudget.reserveParticles(
+      'sparks',
+      Math.min(frameRemaining, Math.max(4, Math.round(count * scale))),
+      nowMs
+    );
+    if (finalCount <= 0) return;
     sparkMat.color.setHex(colorHex);
     for (let i = 0; i < finalCount; i++) {
       const idx = sparkCursor;
@@ -506,13 +529,17 @@ async function initHusarSouls() {
   scene.add(spectralPoints);
 
   let spectralCursor = 0;
-  function spawnSpectralParticles(center, radius, count = 85, palette = 'soul') {
+  function spawnSpectralParticles(center, radius, count = 85, palette = 'soul', { priority = false } = {}) {
+    const nowMs = performance.now();
     const pressure = getVfxPressure();
     if (count <= 2) {
       if (pressure > 0.55 || frameSpectralSpawns >= 28) return;
     }
     const frameRemaining = MAX_SPECTRAL_PER_FRAME - frameSpectralSpawns;
     if (frameRemaining <= 0) return;
+    if (!vfxBudget.tryConsumeEvent({ weight: count > 2 ? 2 : 1, burst: count > 2, priority }, nowMs)) {
+      return;
+    }
 
     let finalCount = count;
     if (count > 2) {
@@ -524,7 +551,7 @@ async function initHusarSouls() {
             : 1.0;
       finalCount = Math.max(6, Math.round(count * scale));
     }
-    finalCount = Math.min(finalCount, frameRemaining);
+    finalCount = vfxBudget.reserveParticles('spectral', Math.min(finalCount, frameRemaining), nowMs);
     if (finalCount <= 0) return;
 
     for (let i = 0; i < finalCount; i++) {
@@ -1015,6 +1042,7 @@ async function initHusarSouls() {
       refillPracticeVitals();
     },
     loadingScreen,
+    vfxBudget,
   });
   hud.updateDeaths(gameState.deaths);
   hud.setMuteState(audio.isMuted());
@@ -1246,10 +1274,10 @@ async function initHusarSouls() {
     const isStackedShatter = nowMs - lastShatterVfxMs < 240;
     lastShatterVfxMs = nowMs;
 
-    const burstOrigin = new THREE.Vector3(worldPos.x, 1.15 * enemyScale, worldPos.z);
-    if (isStackedShatter) {
+    tmpVfxOrigin.set(worldPos.x, 1.15 * enemyScale, worldPos.z);
+    if (isStackedShatter || !vfxBudget.tryConsumeEvent({ weight: 2, burst: true, priority: isBoss }, nowMs)) {
       // Throttled follow-up burst when multi-target Soul Cleave slays several foes simultaneously
-      spawnSparks(burstOrigin, 0x72f4ff, 8);
+      spawnSparks(tmpVfxOrigin, 0x72f4ff, 6);
       return;
     }
 
@@ -1258,9 +1286,9 @@ async function initHusarSouls() {
     camState.shake = Math.max(camState.shake, isBoss ? 0.34 : 0.24);
 
     // 3D Explosion of Particles + Expanding Shatter Shockwave Ring
-    spawnSpectralParticles(worldPos, isBoss ? 3.2 : 2.35, isBoss ? 72 : 48, 'soul');
-    spawnSparks(burstOrigin, 0x72f4ff, isBoss ? 24 : 18);
-    spawnSparks(burstOrigin, 0xffe074, isBoss ? 14 : 10);
+    spawnSpectralParticles(worldPos, isBoss ? 3.2 : 2.35, isBoss ? 72 : 48, 'soul', { priority: true });
+    spawnSparks(tmpVfxOrigin, 0x72f4ff, isBoss ? 24 : 18, { priority: true });
+    spawnSparks(tmpVfxOrigin, 0xffe074, isBoss ? 14 : 10, { priority: true });
     hud.triggerSoulCollectionParticles(worldPos, enemyScale, camera, true);
 
     shatterRingMesh.position.set(worldPos.x, 0.24, worldPos.z);
@@ -2522,7 +2550,7 @@ async function initHusarSouls() {
         audio.playParryClang();
         const parrySoul = grantSoulAndCurrency({ meterBase: 20, purseBonus: 6 });
         camState.shake = Math.max(camState.shake, 0.28);
-        knight.triggerShockwave(0xffe066, 0.38, false);
+        triggerKnightShockwave(0xffe066, 0.38, false, { priority: true });
 
         // Compute clash point between player guard and enemy strike for radial parry impact
         parryImpactWorldPos
@@ -2538,7 +2566,7 @@ async function initHusarSouls() {
         parryImpactTimer = parryImpactDuration;
         parrySlowMoTimer = parrySlowMoDuration;
 
-        spawnSparks(parryImpactWorldPos, 0xfff0a0, 34);
+        spawnSparks(parryImpactWorldPos, 0xfff0a0, 34, { priority: true });
         hud.triggerParryImpactBurst(parryImpactWorldPos, camera);
         // Stagger attacker on parry
         const pushDir = new THREE.Vector3(
@@ -2563,11 +2591,8 @@ async function initHusarSouls() {
           enemy.justStaggered = false;
           audio.playRiposteOpen();
           camState.shake = Math.max(camState.shake, 0.28);
-          spawnSparks(
-            new THREE.Vector3(enemy.root.position.x, 1.35 * enemy.scale, enemy.root.position.z),
-            0xffe45e,
-            28
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.35 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xffe45e, 28, { priority: true });
           hud.showBanner('STUN BROKEN — CRITICAL RIPOSTE OPEN!', 2200);
           hud.logCombatEvent(`✦ STUN BROKEN! ${enemy.name} vulnerable to Riposte!`, 'critical');
         }
@@ -2582,11 +2607,8 @@ async function initHusarSouls() {
       player.hp = Math.max(0, player.hp - chipDmg);
       audio.playBlock(false);
       camState.shake = 0.09;
-      spawnSparks(
-        new THREE.Vector3(player.pos.x, 1.1, player.pos.z),
-        defenseBuffActive ? 0xffe284 : 0xffd27a,
-        12
-      );
+      tmpVfxOrigin.set(player.pos.x, 1.1, player.pos.z);
+      spawnSparks(tmpVfxOrigin, defenseBuffActive ? 0xffe284 : 0xffd27a, 12);
       hud.logCombatEvent(
         `🛡 Blocked ${enemy.name} → You -${chipDmg} HP (${blockedAmt} blocked${defenseBuffActive ? ' · AEGIS' : ''})`,
         'blocked'
@@ -2599,11 +2621,8 @@ async function initHusarSouls() {
       camState.shake = defenseBuffActive ? 0.1 : 0.22;
       audio.playPlayerHurt();
       hud.triggerBloodSplatter(Math.min(1.25, 0.75 + mitigatedIncoming / 35));
-      spawnSparks(
-        new THREE.Vector3(player.pos.x, 1.05, player.pos.z),
-        defenseBuffActive ? 0xffd25a : 0xff3b48,
-        12
-      );
+      tmpVfxOrigin.set(player.pos.x, 1.05, player.pos.z);
+      spawnSparks(tmpVfxOrigin, defenseBuffActive ? 0xffd25a : 0xff3b48, 12);
       const aegisPct = defStats ? Math.round(defStats.mitigation * 100) : 0;
       hud.logCombatEvent(
         `🩸 ${enemy.name} → You -${mitigatedIncoming} HP${defenseBuffActive ? ` (AEGIS -${aegisPct}%)` : ''}`,
@@ -2614,7 +2633,7 @@ async function initHusarSouls() {
     if (player.hp <= 0 && !gameState.dead) {
       if (gameState.practiceMode) {
         player.hp = player.maxHp;
-        knight.triggerShockwave(0x5ef7b8, 0.35, false);
+        triggerKnightShockwave(0x5ef7b8, 0.35, false);
         hud.logCombatEvent('✦ Practice Arena: Lethal hit absorbed & HP restored', 'special');
       } else {
         triggerPlayerDeath(enemy.name || 'Hollow Cultist');
@@ -2750,11 +2769,8 @@ async function initHusarSouls() {
           );
           arena.triggerHazardVisual(h);
           audio.playHazardHit(h.type);
-          spawnSparks(
-            new THREE.Vector3(enemy.root.position.x, 0.85 * enemy.scale, enemy.root.position.z),
-            isSpikes ? 0xe0e8ff : 0xff7b24,
-            14
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 0.85 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, isSpikes ? 0xe0e8ff : 0xff7b24, 10);
           hud.logCombatEvent(
             isSpikes
               ? `▲ Spike Trap → ${enemy.name} -${dealt} HP`
@@ -2768,7 +2784,7 @@ async function initHusarSouls() {
             camState.shake = Math.max(camState.shake, 0.32);
             hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
             hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
-            spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss');
+            spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss', { priority: true });
           }
 
           if (enemy.state === 'dead') {
@@ -2878,15 +2894,8 @@ async function initHusarSouls() {
           audio.playShatter();
           hud.triggerWhiteFlash(0.28);
           camState.shake = Math.max(camState.shake, 0.2);
-          spawnSparks(
-            new THREE.Vector3(
-              enemy.root.position.x,
-              1.2 * enemy.scale,
-              enemy.root.position.z
-            ),
-            0xf2fbff,
-            22
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xf2fbff, 22);
         }
 
         const soulBase =
@@ -2923,15 +2932,17 @@ async function initHusarSouls() {
             isBoss: enemy.isBoss,
           });
           // Stage 2: Energy wisps surge from the weapon blade up into the HUD Soul Meter
-          knight.getBladeWorldPosition(tmpSiphonBladePos);
-          hud.triggerSoulCollectionParticles(
-            tmpSiphonBladePos,
-            1.0,
-            camera,
-            enemy.isBoss,
-            isChainedLight ? 5 : 4,
-            { delayOffset: 0.14, useExactY: true }
-          );
+          if (player.hitEnemiesThisSwing.size <= VFX_LIMITS.maxBurstEventsPerFrame) {
+            knight.getBladeWorldPosition(tmpSiphonBladePos);
+            hud.triggerSoulCollectionParticles(
+              tmpSiphonBladePos,
+              1.0,
+              camera,
+              enemy.isBoss,
+              isChainedLight ? 5 : 4,
+              { delayOffset: 0.14, useExactY: true }
+            );
+          }
           if (player.hitEnemiesThisSwing.size <= 1) {
             spawnSparks(tmpSiphonBladePos, 0x62e8ff, isChainedLight ? 7 : 5);
           }
@@ -2944,15 +2955,8 @@ async function initHusarSouls() {
         if (isRiposte) {
           audio.playCriticalHit();
           camState.shake = Math.max(camState.shake, 0.34);
-          spawnSparks(
-            new THREE.Vector3(
-              enemy.root.position.x,
-              1.25 * enemy.scale,
-              enemy.root.position.z
-            ),
-            0xffe14d,
-            34
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.25 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xffe14d, 34, { priority: true });
           hud.logCombatEvent(
             `★ CRITICAL RIPOSTE! Strike ${strike.step}/5 → ${enemy.name} -${dmgDealt} HP`,
             'critical'
@@ -2960,15 +2964,8 @@ async function initHusarSouls() {
         } else if (isBackstab) {
           audio.playCriticalHit();
           camState.shake = Math.max(camState.shake, 0.22);
-          spawnSparks(
-            new THREE.Vector3(
-              enemy.root.position.x,
-              1.18 * enemy.scale,
-              enemy.root.position.z
-            ),
-            0xff66e5,
-            24
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.18 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xff66e5, 24);
           hud.logCombatEvent(
             `★ CRITICAL BACKSTAB! Strike ${strike.step}/5 → ${enemy.name} -${dmgDealt} HP`,
             'critical'
@@ -2976,15 +2973,8 @@ async function initHusarSouls() {
         } else if (isWeaponCrit) {
           audio.playCriticalHit();
           camState.shake = Math.max(camState.shake, 0.16);
-          spawnSparks(
-            new THREE.Vector3(
-              enemy.root.position.x,
-              1.15 * enemy.scale,
-              enemy.root.position.z
-            ),
-            0xffb838,
-            20
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.15 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xffb838, 20);
           hud.logCombatEvent(
             `★ WEAPON CRIT! Strike ${strike.step}/5 → ${enemy.name} -${dmgDealt} HP`,
             'critical'
@@ -2992,15 +2982,8 @@ async function initHusarSouls() {
         } else {
           audio.playHit(strike.step, strike.step >= 4);
           camState.shake = Math.max(camState.shake, 0.06 + strike.step * 0.028);
-          spawnSparks(
-            new THREE.Vector3(
-              enemy.root.position.x,
-              1.1 * enemy.scale,
-              enemy.root.position.z
-            ),
-            strike.slashColor,
-            12 + strike.step * 2
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.1 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, strike.slashColor, 12 + strike.step * 2);
           const isFinisher = strike.step === 5;
           hud.logCombatEvent(
             `⚔ Strike ${strike.step}/5 (${strike.name}) → ${enemy.name} -${dmgDealt} HP`,
@@ -3013,15 +2996,8 @@ async function initHusarSouls() {
           enemy.justStaggered = false;
           audio.playRiposteOpen();
           camState.shake = Math.max(camState.shake, 0.28);
-          spawnSparks(
-            new THREE.Vector3(
-              enemy.root.position.x,
-              1.35 * enemy.scale,
-              enemy.root.position.z
-            ),
-            0xffe45e,
-            28
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.35 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xffe45e, 28, { priority: true });
           hud.showBanner('STUN BROKEN — CRITICAL RIPOSTE OPEN!', 2200);
           hud.logCombatEvent(`✦ STUN BROKEN! ${enemy.name} vulnerable to Riposte!`, 'critical');
         } else if (enemy.justStaggered) {
@@ -3036,17 +3012,14 @@ async function initHusarSouls() {
           camState.shake = Math.max(camState.shake, 0.32);
           hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
           hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
-          spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss');
+          spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss', { priority: true });
         }
 
         if (enemy.justPracticeBroken) {
           enemy.justPracticeBroken = false;
           audio.playShatter();
-          spawnSparks(
-            new THREE.Vector3(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z),
-            0x72f4ff,
-            24
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0x72f4ff, 24);
           if (isHeavyAttack) {
             triggerSoulShatter(enemy.root.position, enemy.scale, enemy.isBoss);
           }
@@ -3079,10 +3052,10 @@ async function initHusarSouls() {
         (derivedStats.heavyDamageMult || 1.0)
     );
     const specialRange = 4.4 + (derivedStats.reachBonus || 0) * 0.6;
-    triggerKnightShockwave(0x52e0ff, 0.55, true);
+    triggerKnightShockwave(0x52e0ff, 0.55, true, { priority: true });
     camState.shake = 0.28;
     // Spawn lingering spectral particles across the Soul Cleave area that slowly drift up and dissipate
-    spawnSpectralParticles(player.pos, specialRange * 0.92, 54, 'soul');
+    spawnSpectralParticles(player.pos, specialRange * 0.92, 54, 'soul', { priority: true });
     // Compact radial burst of Soul sparks expanding around player
     spawnRadialSparks(player.pos, 1.15, 0x70ecff, 14);
 
@@ -3117,41 +3090,29 @@ async function initHusarSouls() {
         if (wasStaggered) {
           audio.playShatter();
           hud.triggerWhiteFlash(0.28);
-          spawnSparks(
-            new THREE.Vector3(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z),
-            0xf2fbff,
-            hitCount <= 2 ? 14 : 6
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xf2fbff, hitCount <= 2 ? 14 : 6);
         }
         if (isRiposte) {
           enemyManager.consumeRiposte(enemy);
           audio.playCriticalHit();
-          spawnSparks(
-            new THREE.Vector3(enemy.root.position.x, 1.25 * enemy.scale, enemy.root.position.z),
-            0xffe14d,
-            hitCount <= 2 ? 18 : 8
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.25 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xffe14d, hitCount <= 2 ? 18 : 8);
           hud.logCombatEvent(
             `★ CRITICAL RIPOSTE CLEAVE! → ${enemy.name} -${dmg} HP`,
             'critical'
           );
         } else if (isCritical) {
           audio.playCriticalHit();
-          spawnSparks(
-            new THREE.Vector3(enemy.root.position.x, 1.2, enemy.root.position.z),
-            0xff66e5,
-            hitCount <= 2 ? 15 : 7
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.2, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xff66e5, hitCount <= 2 ? 15 : 7);
           hud.logCombatEvent(
             `★ CRITICAL SOUL CLEAVE! → ${enemy.name} -${dmg} HP`,
             'critical'
           );
         } else {
-          spawnSparks(
-            new THREE.Vector3(enemy.root.position.x, 1.15, enemy.root.position.z),
-            0x66e6ff,
-            hitCount <= 2 ? 10 : 5
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.15, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0x66e6ff, hitCount <= 2 ? 10 : 5);
           hud.logCombatEvent(
             `✧ Soul Cleave → ${enemy.name} -${dmg} HP`,
             'special'
@@ -3162,11 +3123,8 @@ async function initHusarSouls() {
           enemy.justStaggered = false;
           audio.playRiposteOpen();
           camState.shake = Math.max(camState.shake, 0.28);
-          spawnSparks(
-            new THREE.Vector3(enemy.root.position.x, 1.35 * enemy.scale, enemy.root.position.z),
-            0xffe45e,
-            28
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.35 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0xffe45e, 28, { priority: true });
           hud.showBanner('STUN BROKEN — CRITICAL RIPOSTE OPEN!', 2200);
           hud.logCombatEvent(`✦ STUN BROKEN! ${enemy.name} vulnerable to Riposte!`, 'critical');
         } else if (enemy.justStaggered) {
@@ -3179,16 +3137,13 @@ async function initHusarSouls() {
           camState.shake = Math.max(camState.shake, 0.32);
           hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
           hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
-          spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss');
+          spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss', { priority: true });
         }
         if (enemy.justPracticeBroken) {
           enemy.justPracticeBroken = false;
           audio.playShatter();
-          spawnSparks(
-            new THREE.Vector3(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z),
-            0x72f4ff,
-            24
-          );
+          tmpVfxOrigin.set(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z);
+          spawnSparks(tmpVfxOrigin, 0x72f4ff, 24);
           triggerSoulShatter(enemy.root.position, enemy.scale, enemy.isBoss);
           hud.logCombatEvent(`✦ ${enemy.name} broken! HP replenished for training`, 'special');
         } else if (enemy.state === 'dead') {
@@ -3233,6 +3188,7 @@ async function initHusarSouls() {
       lastTime = now;
       return;
     }
+    vfxBudget.beginFrame(now);
     frameSparkSpawns = 0;
     frameSpectralSpawns = 0;
     const rawDt = Math.min(0.05, (now - lastTime) * 0.001);

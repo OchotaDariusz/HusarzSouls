@@ -2,6 +2,7 @@ import * as THREE from '../engine/index.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
 import { createEnemyAnimation, DEATH_DURATION, HIT_DURATION, STRIKE_CONTACT } from './EnemyAnimation.js';
+import { VFX_LIMITS } from '../systems/VfxBudget.js';
 
 const ASSET_BASE = import.meta.env?.BASE_URL || './';
 const SPRITE_PATHS = {
@@ -159,7 +160,20 @@ export function createCultistEnemyManager(scene, arena) {
   const bossAuraShroudGeo = new THREE.CylinderGeometry(0.55, 1.05, 2.25, 18, 1, true);
   const hpBgGeo = new THREE.PlaneGeometry(0.92, 0.09);
   const hpFillGeo = new THREE.PlaneGeometry(0.88, 0.06);
+  const sharedShadowMat = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+  });
+  const sharedHpBgMat = new THREE.MeshBasicMaterial({
+    color: 0x100c12,
+    transparent: true,
+    opacity: 0.82,
+  });
   let waveHasProgress = false;
+  let lastActiveVfxRingCount = 0;
+  const vfxRingCandidates = [];
 
   function applyTexturesToEnemyModel(modelScene, texMap) {
     if (!modelScene || !texMap) return;
@@ -285,15 +299,7 @@ export function createCultistEnemyManager(scene, arena) {
     root.position.set(x, 0, z);
 
     // Ground shadow
-    const shadow = new THREE.Mesh(
-      shadowGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0x000000,
-        transparent: true,
-        opacity: 0.52,
-        depthWrite: false,
-      })
-    );
+    const shadow = new THREE.Mesh(shadowGeo, sharedShadowMat);
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.015;
     shadow.scale.setScalar(scale);
@@ -332,6 +338,7 @@ export function createCultistEnemyManager(scene, arena) {
     telegraphRing.rotation.x = -Math.PI / 2;
     telegraphRing.position.y = 0.03;
     telegraphRing.scale.setScalar(scale);
+    telegraphRing.visible = false;
     root.add(telegraphRing);
 
     // Enemy Attack Slash Arc
@@ -346,6 +353,7 @@ export function createCultistEnemyManager(scene, arena) {
     const enemySlashMesh = new THREE.Mesh(isElder ? elderArcGeo : slashArcGeo, enemySlashMat);
     enemySlashMesh.position.y = 1.05 * scale;
     enemySlashMesh.scale.setScalar(scale);
+    enemySlashMesh.visible = false;
     root.add(enemySlashMesh);
 
     // Overhead Staggered Halo Ring (visible during 'staggered' animation state)
@@ -361,6 +369,7 @@ export function createCultistEnemyManager(scene, arena) {
     staggerRingMesh.rotation.x = -Math.PI / 2;
     staggerRingMesh.position.y = 2.08 * scale;
     staggerRingMesh.scale.setScalar(scale);
+    staggerRingMesh.visible = false;
     root.add(staggerRingMesh);
 
     // Boss Phase 2 Dark Aura (Ground Abyssal Ring + Rising Shadow Shroud)
@@ -380,6 +389,7 @@ export function createCultistEnemyManager(scene, arena) {
       bossAuraRingMesh.rotation.x = -Math.PI / 2;
       bossAuraRingMesh.position.y = 0.025;
       bossAuraRingMesh.scale.setScalar(scale);
+      bossAuraRingMesh.visible = false;
       root.add(bossAuraRingMesh);
 
       bossAuraShroudMat = new THREE.MeshBasicMaterial({
@@ -392,6 +402,7 @@ export function createCultistEnemyManager(scene, arena) {
       bossAuraShroudMesh = new THREE.Mesh(bossAuraShroudGeo, bossAuraShroudMat);
       bossAuraShroudMesh.position.y = 1.12 * scale;
       bossAuraShroudMesh.scale.setScalar(scale);
+      bossAuraShroudMesh.visible = false;
       root.add(bossAuraShroudMesh);
     }
 
@@ -401,10 +412,7 @@ export function createCultistEnemyManager(scene, arena) {
     if (!isBoss) {
       hpGroup = new THREE.Group();
       hpGroup.position.y = 2.28 * scale;
-      const bg = new THREE.Mesh(
-        hpBgGeo,
-        new THREE.MeshBasicMaterial({ color: 0x100c12, transparent: true, opacity: 0.82 })
-      );
+      const bg = new THREE.Mesh(hpBgGeo, sharedHpBgMat);
       hpFillMesh = new THREE.Mesh(
         hpFillGeo,
         new THREE.MeshBasicMaterial({ color: 0xc92a35 })
@@ -464,6 +472,7 @@ export function createCultistEnemyManager(scene, arena) {
       billboardMat,
       customModelPivot,
       customModelState: null,
+      telegraphRing,
       telegraphMat,
       enemySlashMesh,
       enemySlashMat,
@@ -502,7 +511,9 @@ export function createCultistEnemyManager(scene, arena) {
     detachModel(enemy);
     if (enemy.hpGroup) {
       for (const child of enemy.hpGroup.children) {
-        child.material?.dispose?.();
+        if (child.material && child.material !== sharedHpBgMat) {
+          child.material.dispose?.();
+        }
       }
     }
   }
@@ -667,6 +678,9 @@ export function createCultistEnemyManager(scene, arena) {
         enemy.telegraphMat.opacity = 0;
         enemy.enemySlashMat.opacity = 0;
         enemy.staggerRingMat.opacity = 0;
+        enemy.telegraphRing.visible = false;
+        enemy.enemySlashMesh.visible = false;
+        enemy.staggerRingMesh.visible = false;
         return dmg;
       }
       enemy.state = 'dead';
@@ -677,8 +691,13 @@ export function createCultistEnemyManager(scene, arena) {
       enemy.telegraphMat.opacity = 0;
       enemy.enemySlashMat.opacity = 0;
       enemy.staggerRingMat.opacity = 0;
+      enemy.telegraphRing.visible = false;
+      enemy.enemySlashMesh.visible = false;
+      enemy.staggerRingMesh.visible = false;
       if (enemy.bossAuraRingMat) enemy.bossAuraRingMat.opacity = 0;
       if (enemy.bossAuraShroudMat) enemy.bossAuraShroudMat.opacity = 0;
+      if (enemy.bossAuraRingMesh) enemy.bossAuraRingMesh.visible = false;
+      if (enemy.bossAuraShroudMesh) enemy.bossAuraShroudMesh.visible = false;
       if (enemy.hpGroup) enemy.hpGroup.visible = false;
       return dmg;
     }
@@ -775,7 +794,33 @@ export function createCultistEnemyManager(scene, arena) {
     }
   }
 
+  function syncEnemyVfxVisibility(e, allowVfx = true) {
+    const showTelegraph = allowVfx && e.telegraphMat.opacity > 0.002;
+    const showSlash = allowVfx && e.enemySlashMat.opacity > 0.002;
+    const showStagger = allowVfx && e.staggerRingMat.opacity > 0.002;
+    const showBossRing = allowVfx && Boolean(e.bossAuraRingMat && e.bossAuraRingMat.opacity > 0.002);
+    const showBossShroud = allowVfx && Boolean(e.bossAuraShroudMat && e.bossAuraShroudMat.opacity > 0.002);
+
+    e.telegraphRing.visible = showTelegraph;
+    e.enemySlashMesh.visible = showSlash;
+    e.staggerRingMesh.visible = showStagger;
+    if (e.bossAuraRingMesh) e.bossAuraRingMesh.visible = showBossRing;
+    if (e.bossAuraShroudMesh) e.bossAuraShroudMesh.visible = showBossShroud;
+
+    return (
+      (showTelegraph ? 1 : 0) +
+      (showSlash ? 1 : 0) +
+      (showStagger ? 1 : 0) +
+      (showBossRing ? 1 : 0) +
+      (showBossShroud ? 1 : 0)
+    );
+  }
+
   function update(dt, elapsed, playerPos, cameraPos, onEnemyStrikePlayer, playerInSafeArea = false) {
+    vfxRingCandidates.length = 0;
+    let activeRingCount = 0;
+    const enforceCap = enemies.length > VFX_LIMITS.maxActiveEnemyVfxRings;
+
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
 
@@ -1106,7 +1151,46 @@ export function createCultistEnemyManager(scene, arena) {
           e.hpFillMesh.position.x = -(1 - ratio) * 0.44;
         }
       }
+
+      e._lastDistToPlayer = dist;
+      const wantsVfx =
+        e.telegraphMat.opacity > 0.002 ||
+        e.enemySlashMat.opacity > 0.002 ||
+        e.staggerRingMat.opacity > 0.002 ||
+        Boolean(e.bossAuraRingMat && e.bossAuraRingMat.opacity > 0.002) ||
+        Boolean(e.bossAuraShroudMat && e.bossAuraShroudMat.opacity > 0.002);
+
+      if (!enforceCap) {
+        activeRingCount += syncEnemyVfxVisibility(e, true);
+      } else {
+        syncEnemyVfxVisibility(e, false);
+        if (wantsVfx) {
+          vfxRingCandidates.push(e);
+        }
+      }
     }
+
+    if (enforceCap && vfxRingCandidates.length > 0) {
+      if (vfxRingCandidates.length > 1) {
+        vfxRingCandidates.sort(
+          (a, b) => (b.isBoss - a.isBoss) || (a._lastDistToPlayer - b._lastDistToPlayer)
+        );
+      }
+      for (let k = 0; k < vfxRingCandidates.length; k++) {
+        const candidate = vfxRingCandidates[k];
+        if (activeRingCount >= VFX_LIMITS.maxActiveEnemyVfxRings) break;
+        const needed =
+          (candidate.telegraphMat.opacity > 0.002 ? 1 : 0) +
+          (candidate.enemySlashMat.opacity > 0.002 ? 1 : 0) +
+          (candidate.staggerRingMat.opacity > 0.002 ? 1 : 0) +
+          (candidate.bossAuraRingMat?.opacity > 0.002 ? 1 : 0) +
+          (candidate.bossAuraShroudMat?.opacity > 0.002 ? 1 : 0);
+        if (activeRingCount + needed <= VFX_LIMITS.maxActiveEnemyVfxRings || activeRingCount === 0) {
+          activeRingCount += syncEnemyVfxVisibility(candidate, true);
+        }
+      }
+    }
+    lastActiveVfxRingCount = activeRingCount;
   }
 
   function setCustomEnemyModel(target = 'cultist', { scene: modelScene, animations = [], textures: texMap = {} }) {
@@ -1195,8 +1279,13 @@ export function createCultistEnemyManager(scene, arena) {
       probe.telegraphMat.opacity = 0.05;
       probe.enemySlashMat.opacity = 0.05;
       probe.staggerRingMat.opacity = 0.05;
+      probe.telegraphRing.visible = true;
+      probe.enemySlashMesh.visible = true;
+      probe.staggerRingMesh.visible = true;
       if (probe.bossAuraRingMat) probe.bossAuraRingMat.opacity = 0.05;
       if (probe.bossAuraShroudMat) probe.bossAuraShroudMat.opacity = 0.05;
+      if (probe.bossAuraRingMesh) probe.bossAuraRingMesh.visible = true;
+      if (probe.bossAuraShroudMesh) probe.bossAuraShroudMesh.visible = true;
       const idx = enemies.indexOf(probe);
       if (idx !== -1) enemies.splice(idx, 1);
       warmupProbe = probe;
@@ -1299,6 +1388,9 @@ export function createCultistEnemyManager(scene, arena) {
       enemy.telegraphMat.opacity = 0;
       enemy.enemySlashMat.opacity = 0;
       enemy.staggerRingMat.opacity = 0;
+      enemy.telegraphRing.visible = false;
+      enemy.enemySlashMesh.visible = false;
+      enemy.staggerRingMesh.visible = false;
     }
   }
 
@@ -1312,6 +1404,7 @@ export function createCultistEnemyManager(scene, arena) {
     setPracticeAiActive,
     refillPracticeTargets,
     hasWaveProgressed: () => waveHasProgress,
+    getActiveVfxRingCount: () => lastActiveVfxRingCount,
     setWarmupProbeActive,
     warmupVfx,
     applyDamage,
