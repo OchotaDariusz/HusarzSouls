@@ -147,6 +147,7 @@ function clampHudOpacity(value) {
 function loadGameSettings() {
   const defaults = {
     worldMap: 'citadel',
+    knightVariant: 'female',
     audioEnabled: true,
     bloomEnabled: true,
     shadowQuality: 'high',
@@ -159,6 +160,7 @@ function loadGameSettings() {
     const parsed = JSON.parse(raw);
     return {
       worldMap: worldMapId(parsed?.worldMap),
+      knightVariant: parsed?.knightVariant === 'male' ? 'male' : 'female',
       audioEnabled: parsed?.audioEnabled !== false,
       bloomEnabled: parsed?.bloomEnabled !== false,
       shadowQuality: parsed?.shadowQuality === 'balanced' ? 'balanced' : 'high',
@@ -176,6 +178,7 @@ function saveGameSettings(settings) {
       SETTINGS_STORAGE_KEY,
       JSON.stringify({
         worldMap: worldMapId(settings.worldMap),
+        knightVariant: settings.knightVariant,
         audioEnabled: settings.audioEnabled !== false,
         bloomEnabled: settings.bloomEnabled !== false,
         shadowQuality: settings.shadowQuality === 'balanced' ? 'balanced' : 'high',
@@ -1476,12 +1479,24 @@ async function initHusarSouls() {
 
   await externalAssetLoaderPromise;
   assetManager = createGameAssetManager({
+    knightVariant: settings.knightVariant,
     renderer,
     arena,
     knight,
     enemyManager,
     onLog: (msg, type) => hud.logCombatEvent(msg, type),
   });
+  const chooser = document.getElementById('knight-choice');
+  const choices = [...chooser.querySelectorAll('input')];
+  for (const input of choices) input.checked = input.value === settings.knightVariant;
+  chooser.disabled = !assetManager.selectKnight;
+  chooser.addEventListener('change', ({ target }) => {
+    settings.knightVariant = target.value;
+    assetManager.selectKnight(target.value);
+    hud.renderAssetSlots();
+    saveGameSettings(settings);
+  });
+
   modelEditor = createModelAssetEditor({
     assetManager,
     loadingScreen,
@@ -1526,6 +1541,19 @@ async function initHusarSouls() {
   vfxPreloader.run((status) => {
     lastPreloaderStatus = status;
     hud.updatePreloader(status);
+  }).then(() => {
+    for (const input of choices) input.disabled = !assetManager.hasKnight?.(input.value);
+    if (choices.some(input => input.disabled)) {
+      const fallback = choices.find(input => !input.disabled);
+      if (fallback && !fallback.checked) {
+        fallback.checked = true;
+        assetManager.selectKnight(fallback.value);
+        hud.renderAssetSlots();
+      }
+      chooser.querySelector('small').textContent = fallback
+        ? 'One knight could not be loaded.'
+        : 'Knight models unavailable. Using the default armor.';
+    }
   });
 
   let nextWavePreloadHandle = null;

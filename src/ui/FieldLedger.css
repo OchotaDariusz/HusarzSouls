@@ -113,6 +113,33 @@
 .title-extras .welcome-controls-grid { grid-template-columns: 1fr; }
 .title-extras p { max-width: 65ch; }
 .title-actions .welcome-subtitle { margin: 16px 0 8px; color: var(--silver); font: 500 16px/1.5 var(--body); }
+#knight-choice { border: 0; padding: 0; margin: 12px 0 0; min-width: 0; }
+#knight-choice legend { padding: 0; margin: 0 0 6px; }
+#knight-choice small { color: var(--silver); }
+.knight-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.knight-options label {
+  display: flex;
+  align-items: center;
+  gap: clamp(5px, 1vw, 12px);
+  border: 1px solid var(--line);
+  padding-right: 8px;
+  color: var(--silver);
+  font: 700 15px var(--body);
+  cursor: pointer;
+}
+.knight-options img { width: min(34%,64px); height: auto; }
+.knight-options label:hover { background: var(--raised); }
+.knight-options input { margin-left: auto; accent-color: var(--accent); }
+.knight-options label:has(:checked) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--raised);
+}
+.knight-options label:has(:focus-visible) { outline: 2px solid var(--copy); outline-offset: 2px; }
+.knight-options label:has(:disabled) { opacity: .55; cursor: wait; }
+@media (max-width: 400px) {
+  .knight-options label { font-size: 13px; padding-right: 4px; min-height: 44px; }
+}
 .title-actions .welcome-map-row { display: grid; grid-template-columns: 1fr; gap: 4px; margin: 0 0 12px; }
 .title-actions .welcome-map-card {
   display: grid;
