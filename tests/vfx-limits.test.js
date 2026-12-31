@@ -202,12 +202,18 @@ test('CultistEnemyManager caps active enemy VFX rings and hides idle VFX meshes 
     assert.ok(manager.getActiveVfxRingCount() <= VFX_LIMITS.maxActiveEnemyVfxRings);
     assert.ok(manager.getActiveVfxRingCount() > 0);
 
-    // Zero-opacity idle enemies must keep VFX meshes hidden.
+    // Zero-opacity idle enemies must keep transient VFX meshes hidden; only persistent elite auras remain visible.
     for (const enemy of manager.enemies) {
       enemy.state = 'chase';
       enemy.stateTimer = 0;
     }
     manager.update(0.016, 1.1, new Vector3(0, 0, 0), new Vector3(0, 4, 14), () => {});
-    assert.equal(manager.getActiveVfxRingCount(), 0);
+    const expectedEliteRings = manager.enemies.filter((e) => e.isElite && !e.isBoss).length * 2;
+    assert.equal(manager.getActiveVfxRingCount(), expectedEliteRings);
+    for (const enemy of manager.enemies) {
+      assert.equal(enemy.telegraphRing.visible, false);
+      assert.equal(enemy.enemySlashMesh.visible, false);
+      assert.equal(enemy.staggerRingMesh.visible, false);
+    }
   });
 });

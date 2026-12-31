@@ -184,6 +184,12 @@ export function createSkillIcon(skillId, color = null, className = 'rpg-svg-icon
       svg.appendChild(svgEl('circle', { cx: '12', cy: '12', r: '2.4' }));
       break;
     }
+    case 'lance': {
+      // Piercing Soul Lance spear thrust
+      svg.appendChild(svgEl('path', { d: 'M20 4l-4.5 9.5-5-5L20 4z', fill: 'currentColor', 'fill-opacity': '0.28' }));
+      svg.appendChild(svgEl('path', { d: 'M4 20l9-9M7.5 13.5l3 3M11 7l1.8 1.8' }));
+      break;
+    }
     case 'offensive':
     default: {
       // Soul Cleave crescent blade wave

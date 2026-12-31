@@ -206,6 +206,11 @@ export function createCombatHud({
   const comboHitNameEl = document.getElementById('combo-hit-name');
   const comboWindowFillEl = document.getElementById('combo-window-fill');
 
+  const heavyChargeWidgetEl = document.getElementById('heavy-charge-widget');
+  const heavyChargeLabelEl = document.getElementById('heavy-charge-label');
+  const heavyChargePctEl = document.getElementById('heavy-charge-pct');
+  const heavyChargeFillEl = document.getElementById('heavy-charge-fill');
+
   const bonfireInteractWidgetEl = document.getElementById('bonfire-interact-widget');
   const btnRestBonfireEl = document.getElementById('btn-rest-bonfire');
   const bonfireRestWrapEl = document.getElementById('bonfire-rest-progress-wrap');
@@ -2319,6 +2324,19 @@ export function createCombatHud({
             `DURATION ${skillStats?.defense?.duration ?? 7}s`,
           ],
         },
+        {
+          id: 'lance',
+          key: '4',
+          name: 'SOUL LANCE',
+          cost: 30,
+          color: '#38f2d8',
+          desc: 'Fires a piercing spectral lance beam forward that impales every foe in its path with high stagger and stun break. Scales with Magic Power & Weapon ATK.',
+          stats: [
+            `DAMAGE: ${skillStats?.lance?.damage ?? 50}`,
+            `RANGE: ${(skillStats?.lance?.range ?? 7.4).toFixed(1)}m LINE`,
+            `PIERCES ALL FOES · +38 STUN`,
+          ],
+        },
       ];
 
       const skGrid = document.createElement('div');
@@ -2428,6 +2446,7 @@ export function createCombatHud({
           ['offensive', 'Soul Cleave [1] + [E]'],
           ['speedup', 'Quicksilver Rush [2] + [E]'],
           ['defense', 'Aegis Bastion [3] + [E]'],
+          ['lance', 'Soul Lance [4] + [E]'],
         ];
         const doneCount = drillDefs.filter(([k]) => practiceState?.drills?.[k]).length;
         playerMenuBodyEl.appendChild(
@@ -3015,26 +3034,27 @@ export function createCombatHud({
         <span><kbd>${PLAYSTATION_PROMPTS.camera}</kbd> Camera</span>
         <span><kbd>${PLAYSTATION_PROMPTS.roll}</kbd> Roll</span>
         <span><kbd>${PLAYSTATION_PROMPTS.block}</kbd> Block / Parry</span>
-        <span><kbd>${PLAYSTATION_PROMPTS.attack}</kbd> 5-Hit Combo</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.attack}</kbd> Combo</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.heavyAttack}</kbd> Heavy</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.dashStrike}</kbd> Dash-Strike</span>
         <span><kbd>${PLAYSTATION_PROMPTS.skill}</kbd> Skill</span>
         <span><kbd>${PLAYSTATION_PROMPTS.estus}</kbd> Estus</span>
         <span><kbd>${PLAYSTATION_PROMPTS.cycleSkill}</kbd> Swap Skill</span>
-        <span><kbd>${PLAYSTATION_PROMPTS.interact}</kbd> Bonfire / NPC</span>
         <span><kbd>${PLAYSTATION_PROMPTS.lockOn}</kbd> Lock-On</span>
         <span><kbd>${PLAYSTATION_PROMPTS.menu}</kbd> Menu</span>
-        <span><kbd>${PLAYSTATION_PROMPTS.records}</kbd> Records</span>
       `;
     } else {
       controlsStripEl.innerHTML = `
         <span><kbd>WASD</kbd> Move</span>
-        <span><kbd>SPACE</kbd> 8-Way Roll</span>
-        <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Shield Block</span>
-        <span><kbd>R-SHIFT</kbd> / <kbd>LMB</kbd> 5-Hit Combo</span>
+        <span><kbd>SPACE</kbd> Roll</span>
+        <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Block / Parry</span>
+        <span><kbd>LMB</kbd> 5-Hit Combo</span>
+        <span><kbd>V</kbd> / <kbd>Shift+LMB</kbd> Heavy (Hold)</span>
+        <span><kbd>SPACE→LMB</kbd> / <kbd>G</kbd> Dash-Strike</span>
         <span><kbd>E</kbd> Active Skill</span>
-        <span><kbd>H</kbd> Estus Flask</span>
-        <span><kbd>R</kbd> / <kbd>1-3</kbd> Swap Skill</span>
+        <span><kbd>H</kbd> Estus</span>
+        <span><kbd>R</kbd> / <kbd>1-4</kbd> Swap Skill</span>
         <span><kbd>F</kbd> Bonfire / NPC</span>
-        <span><kbd>B</kbd> Sanctuary</span>
         <span><kbd>Q</kbd> Lock-On</span>
       `;
     }
@@ -3120,7 +3140,7 @@ export function createCombatHud({
     soulCost,
     activeSkillId = 'offensive',
     activeSkillShort = 'CLEAVE',
-    activeSkillCosts = { offensive: 35, speedup: 25, defense: 30 },
+    activeSkillCosts = { offensive: 35, speedup: 25, defense: 30, lance: 30 },
     speedBuffTimer = 0,
     speedBuffPct = 35,
     defenseBuffTimer = 0,
@@ -3133,7 +3153,7 @@ export function createCombatHud({
     kills,
     aliveEnemiesCount = 0,
     practiceDrillsDone = 0,
-    practiceDrillsTotal = 8,
+    practiceDrillsTotal = 9,
     soulsBalance = 0,
     soulShatterTimer = 0,
     estusCharges = 3,
@@ -3161,6 +3181,7 @@ export function createCombatHud({
       soulReadyBadgeEl.classList.toggle('hidden', !ready);
       soulReadyBadgeEl.classList.toggle('is-speed', activeSkillId === 'speedup');
       soulReadyBadgeEl.classList.toggle('is-defense', activeSkillId === 'defense');
+      soulReadyBadgeEl.classList.toggle('is-lance', activeSkillId === 'lance');
       soulReadyBadgeEl.textContent = `${activeSkillShort} [E] READY`;
     }
 
@@ -3301,6 +3322,27 @@ export function createCombatHud({
     if (comboWindowFillEl) {
       comboWindowFillEl.style.width = `${Math.max(0, Math.min(100, windowRatio * 100)).toFixed(1)}%`;
     }
+  }
+
+  function updateHeavyCharge({ active = false, progress = 0, sunderReady = false, comboBoost = false } = {}) {
+    if (!heavyChargeWidgetEl) return;
+    if (!active) {
+      heavyChargeWidgetEl.classList.add('hidden');
+      heavyChargeWidgetEl.classList.remove('is-sunder-ready');
+      return;
+    }
+    heavyChargeWidgetEl.classList.remove('hidden');
+    heavyChargeWidgetEl.classList.toggle('is-sunder-ready', Boolean(sunderReady));
+    const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
+    if (heavyChargeLabelEl) {
+      heavyChargeLabelEl.textContent = sunderReady
+        ? 'SUNDER SLAM READY'
+        : comboBoost
+          ? 'COMBO HEAVY CHARGE'
+          : 'CHARGING HEAVY';
+    }
+    if (heavyChargePctEl) heavyChargePctEl.textContent = `${pct}%`;
+    if (heavyChargeFillEl) heavyChargeFillEl.style.width = `${pct}%`;
   }
 
   function updateBossBar(boss) {
@@ -4891,6 +4933,7 @@ export function createCombatHud({
     updatePracticeHud,
     updateDeaths,
     updateCombo,
+    updateHeavyCharge,
     updateBossBar,
     updateLockOnReticle,
     updateParryWindow,

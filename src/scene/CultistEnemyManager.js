@@ -158,8 +158,40 @@ export function createCultistEnemyManager(scene, arena) {
   const staggerRingGeo = new THREE.RingGeometry(0.32, 0.46, 20);
   const bossAuraRingGeo = new THREE.RingGeometry(0.75, 1.55, 32);
   const bossAuraShroudGeo = new THREE.CylinderGeometry(0.55, 1.05, 2.25, 18, 1, true);
+  const eliteAuraRingGeo = new THREE.RingGeometry(0.72, 1.18, 28);
+  const eliteCrownGeo = new THREE.RingGeometry(0.24, 0.37, 6);
   const hpBgGeo = new THREE.PlaneGeometry(0.92, 0.09);
   const hpFillGeo = new THREE.PlaneGeometry(0.88, 0.06);
+
+  const ELITE_AFFIX_LIST = [
+    {
+      id: 'crimson',
+      prefix: 'Bloodbound',
+      colorHex: 0xe63946,
+      emissiveHex: 0x5c0c18,
+      hpMult: 1.75,
+      dmgMult: 1.24,
+      spdMult: 1.06,
+    },
+    {
+      id: 'astral',
+      prefix: 'Astral',
+      colorHex: 0x38d9ff,
+      emissiveHex: 0x0e4466,
+      hpMult: 1.65,
+      dmgMult: 1.15,
+      spdMult: 1.18,
+    },
+    {
+      id: 'gilded',
+      prefix: 'Gilded',
+      colorHex: 0xffc845,
+      emissiveHex: 0x614408,
+      hpMult: 1.95,
+      dmgMult: 1.2,
+      spdMult: 0.98,
+    },
+  ];
   const sharedShadowMat = new THREE.MeshBasicMaterial({
     color: 0x000000,
     transparent: true,
@@ -254,7 +286,7 @@ export function createCultistEnemyManager(scene, arena) {
       pivot.rotation.x = e.state === 'dead' ? -(1 - e.deathTimer / DEATH_DURATION) * Math.PI / 2
         : e.state === 'strike' ? 0.22 : e.state === 'windup' ? -0.14 : e.state === 'staggered' ? -0.22 : 0;
     }
-    const feedback = e.state !== 'dead' && (e.hitFlashTimer > 0 || e.riposteVulnerable || e.phase2 || e.state === 'staggered');
+    const feedback = e.state !== 'dead' && (e.hitFlashTimer > 0 || e.riposteVulnerable || e.phase2 || e.isElite || e.state === 'staggered');
     if (!feedback && !e.customModelState.hasFeedback) return;
     e.customModelState.hasFeedback = feedback;
     for (const { material, glow, intensity } of materials) {
@@ -274,6 +306,8 @@ export function createCultistEnemyManager(scene, arena) {
     x,
     z,
     isBoss = false,
+    isElite = false,
+    eliteAffix = null,
     assetKey = isBoss ? 'boss' : 'cultist',
     wave = 1,
     isPracticeDummy = false,
@@ -282,18 +316,24 @@ export function createCultistEnemyManager(scene, arena) {
     maxHpOverride = null,
     staged = false,
   }) {
-    const scale = isBoss ? 1.42 : 1.0 + Math.random() * 0.08;
-    const maxHp =
-      maxHpOverride != null
-        ? maxHpOverride
-        : isBoss
-          ? Math.round(310 * Math.pow(1.25, Math.max(0, wave - 2)))
-          : Math.round(85 * Math.pow(1.22, Math.max(0, wave - 1)));
-    const attackDamage = isBoss
-      ? Math.round(28 + Math.max(0, wave - 2) * 5.5)
-      : Math.round(16 + Math.max(0, wave - 1) * 4.2);
+    const eliteSpec = isElite && !isBoss
+      ? (typeof eliteAffix === 'string'
+          ? ELITE_AFFIX_LIST.find((a) => a.id === eliteAffix)
+          : eliteAffix) || ELITE_AFFIX_LIST[(Math.max(1, wave) + nextEnemyId) % ELITE_AFFIX_LIST.length]
+      : null;
+    const scale = isBoss ? 1.42 : eliteSpec ? 1.18 : 1.0 + Math.random() * 0.08;
+    const baseMaxHp = isBoss
+      ? Math.round(310 * Math.pow(1.25, Math.max(0, wave - 2)))
+      : Math.round(85 * Math.pow(1.22, Math.max(0, wave - 1)) * (eliteSpec ? eliteSpec.hpMult : 1.0));
+    const maxHp = maxHpOverride != null ? maxHpOverride : baseMaxHp;
+    const attackDamage = Math.round(
+      (isBoss
+        ? 28 + Math.max(0, wave - 2) * 5.5
+        : 16 + Math.max(0, wave - 1) * 4.2) * (eliteSpec ? eliteSpec.dmgMult : 1.0)
+    );
     const isElder = assetKey === 'elder';
-    const name = customName || (isBoss ? 'Arch-Hollow Prelate' : isElder ? 'Hollow Elder' : 'Hollow Cultist');
+    const baseName = isBoss ? 'Arch-Hollow Prelate' : isElder ? 'Hollow Elder' : 'Hollow Cultist';
+    const name = customName || (eliteSpec ? `${eliteSpec.prefix} ${baseName}` : baseName);
 
     const root = new THREE.Group();
     root.position.set(x, 0, z);
@@ -406,21 +446,58 @@ export function createCultistEnemyManager(scene, arena) {
       root.add(bossAuraShroudMesh);
     }
 
+    // Mini-Boss Elite Unique Aura (Ground sigil ring + floating hexagonal crown)
+    let eliteAuraRingMesh = null;
+    let eliteAuraRingMat = null;
+    let eliteCrownMesh = null;
+    let eliteCrownMat = null;
+    if (eliteSpec) {
+      eliteAuraRingMat = new THREE.MeshBasicMaterial({
+        color: eliteSpec.colorHex,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      eliteAuraRingMesh = new THREE.Mesh(eliteAuraRingGeo, eliteAuraRingMat);
+      eliteAuraRingMesh.rotation.x = -Math.PI / 2;
+      eliteAuraRingMesh.position.y = 0.028;
+      eliteAuraRingMesh.scale.setScalar(scale);
+      eliteAuraRingMesh.visible = true;
+      root.add(eliteAuraRingMesh);
+
+      eliteCrownMat = new THREE.MeshBasicMaterial({
+        color: eliteSpec.colorHex,
+        transparent: true,
+        opacity: 0.65,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      eliteCrownMesh = new THREE.Mesh(eliteCrownGeo, eliteCrownMat);
+      eliteCrownMesh.rotation.x = -Math.PI / 2;
+      eliteCrownMesh.position.y = 2.02 * scale;
+      eliteCrownMesh.scale.setScalar(scale);
+      eliteCrownMesh.visible = true;
+      root.add(eliteCrownMesh);
+    }
+
     // Floating 3D HP Bar above non-boss enemies
     let hpFillMesh = null;
     let hpGroup = null;
     if (!isBoss) {
       hpGroup = new THREE.Group();
-      hpGroup.position.y = 2.28 * scale;
+      hpGroup.position.y = (eliteSpec ? 2.42 : 2.28) * scale;
       const bg = new THREE.Mesh(hpBgGeo, sharedHpBgMat);
       hpFillMesh = new THREE.Mesh(
         hpFillGeo,
-        new THREE.MeshBasicMaterial({ color: 0xc92a35 })
+        new THREE.MeshBasicMaterial({ color: eliteSpec ? eliteSpec.colorHex : 0xc92a35 })
       );
       hpFillMesh.position.z = 0.005;
       hpGroup.add(bg);
       hpGroup.add(hpFillMesh);
-      hpGroup.visible = false;
+      hpGroup.visible = Boolean(eliteSpec);
       root.add(hpGroup);
     }
 
@@ -431,19 +508,23 @@ export function createCultistEnemyManager(scene, arena) {
       name,
       assetKey,
       isBoss,
+      isElite: Boolean(eliteSpec),
+      eliteAffix: eliteSpec ? eliteSpec.id : null,
+      eliteColorHex: eliteSpec ? eliteSpec.colorHex : null,
+      eliteEmissiveHex: eliteSpec ? eliteSpec.emissiveHex : null,
       scale,
       radius: 0.55 * scale,
       maxHp,
       hp: maxHp,
       attackDamage,
-      attackRange: isBoss ? 2.65 : isElder ? 2.35 : 2.1,
-      moveSpeed: isBoss ? 2.85 : isElder ? 2.4 : 2.55 + Math.random() * 0.45,
+      attackRange: isBoss ? 2.65 : isElder ? 2.35 : eliteSpec ? 2.25 : 2.1,
+      moveSpeed: (isBoss ? 2.85 : isElder ? 2.4 : 2.55 + Math.random() * 0.45) * (eliteSpec ? eliteSpec.spdMult : 1.0),
       facingYaw: Math.atan2(-x, -z),
       state: 'chase', // 'chase' | 'windup' | 'strike' | 'recover' | 'staggered' | 'dead'
       stateTimer: 0,
       staggerDuration: 0.9,
       justStaggered: false,
-      maxStun: isBoss ? 100 + Math.max(0, wave - 2) * 15 : 100,
+      maxStun: isBoss ? 100 + Math.max(0, wave - 2) * 15 : eliteSpec ? 115 : 100,
       stun: 0,
       stunDecayDelay: 0,
       riposteVulnerable: false,
@@ -452,7 +533,7 @@ export function createCultistEnemyManager(scene, arena) {
       justBecameRiposteVulnerable: false,
       phase2: false,
       justEnteredPhase2: false,
-      windupDuration: isBoss ? 0.72 : isElder ? 0.82 : 0.6,
+      windupDuration: isBoss ? 0.72 : isElder ? 0.82 : eliteSpec ? 0.58 : 0.6,
       strikeDuration: isElder ? 0.32 : 0.24,
       recoverDuration: isBoss ? 0.88 : isElder ? 1.2 : 1.05,
       didStrikeDamage: false,
@@ -482,6 +563,10 @@ export function createCultistEnemyManager(scene, arena) {
       bossAuraRingMat,
       bossAuraShroudMesh,
       bossAuraShroudMat,
+      eliteAuraRingMesh,
+      eliteAuraRingMat,
+      eliteCrownMesh,
+      eliteCrownMat,
       hpGroup,
       hpFillMesh,
     };
@@ -508,6 +593,8 @@ export function createCultistEnemyManager(scene, arena) {
     enemy.staggerRingMat?.dispose?.();
     enemy.bossAuraRingMat?.dispose?.();
     enemy.bossAuraShroudMat?.dispose?.();
+    enemy.eliteAuraRingMat?.dispose?.();
+    enemy.eliteCrownMat?.dispose?.();
     detachModel(enemy);
     if (enemy.hpGroup) {
       for (const child of enemy.hpGroup.children) {
@@ -546,10 +633,16 @@ export function createCultistEnemyManager(scene, arena) {
     const specs = [];
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + waveNum * 0.7;
+      const isElite = i === count - 1 || (waveNum >= 4 && i === 2);
+      const eliteAffix = isElite
+        ? ELITE_AFFIX_LIST[(waveNum + i) % ELITE_AFFIX_LIST.length].id
+        : null;
       specs.push({
         x: Math.cos(angle) * spawnRadius,
         z: Math.sin(angle) * spawnRadius,
         isBoss: false,
+        isElite,
+        eliteAffix,
         assetKey: i % 2 === 1 ? 'elder' : 'cultist',
         wave: waveNum,
       });
@@ -630,7 +723,9 @@ export function createCultistEnemyManager(scene, arena) {
     for (let i = 0; i < specs.length; i++) {
       const spec = specs[i];
       let enemy = null;
-      const matchIdx = stagedList.findIndex((e) => e.assetKey === spec.assetKey);
+      const matchIdx = stagedList.findIndex(
+        (e) => e.assetKey === spec.assetKey && Boolean(e.isElite) === Boolean(spec.isElite)
+      );
       if (matchIdx !== -1) {
         enemy = stagedList.splice(matchIdx, 1)[0];
         enemy.root.position.set(spec.x, 0, spec.z);
@@ -700,6 +795,10 @@ export function createCultistEnemyManager(scene, arena) {
       if (enemy.bossAuraShroudMat) enemy.bossAuraShroudMat.opacity = 0;
       if (enemy.bossAuraRingMesh) enemy.bossAuraRingMesh.visible = false;
       if (enemy.bossAuraShroudMesh) enemy.bossAuraShroudMesh.visible = false;
+      if (enemy.eliteAuraRingMat) enemy.eliteAuraRingMat.opacity = 0;
+      if (enemy.eliteCrownMat) enemy.eliteCrownMat.opacity = 0;
+      if (enemy.eliteAuraRingMesh) enemy.eliteAuraRingMesh.visible = false;
+      if (enemy.eliteCrownMesh) enemy.eliteCrownMesh.visible = false;
       if (enemy.hpGroup) enemy.hpGroup.visible = false;
       return dmg;
     }
@@ -802,19 +901,25 @@ export function createCultistEnemyManager(scene, arena) {
     const showStagger = allowVfx && e.staggerRingMat.opacity > 0.002;
     const showBossRing = allowVfx && Boolean(e.bossAuraRingMat && e.bossAuraRingMat.opacity > 0.002);
     const showBossShroud = allowVfx && Boolean(e.bossAuraShroudMat && e.bossAuraShroudMat.opacity > 0.002);
+    const showEliteRing = allowVfx && Boolean(e.eliteAuraRingMat && e.eliteAuraRingMat.opacity > 0.002);
+    const showEliteCrown = allowVfx && Boolean(e.eliteCrownMat && e.eliteCrownMat.opacity > 0.002);
 
     e.telegraphRing.visible = showTelegraph;
     e.enemySlashMesh.visible = showSlash;
     e.staggerRingMesh.visible = showStagger;
     if (e.bossAuraRingMesh) e.bossAuraRingMesh.visible = showBossRing;
     if (e.bossAuraShroudMesh) e.bossAuraShroudMesh.visible = showBossShroud;
+    if (e.eliteAuraRingMesh) e.eliteAuraRingMesh.visible = showEliteRing;
+    if (e.eliteCrownMesh) e.eliteCrownMesh.visible = showEliteCrown;
 
     return (
       (showTelegraph ? 1 : 0) +
       (showSlash ? 1 : 0) +
       (showStagger ? 1 : 0) +
       (showBossRing ? 1 : 0) +
-      (showBossShroud ? 1 : 0)
+      (showBossShroud ? 1 : 0) +
+      (showEliteRing ? 1 : 0) +
+      (showEliteCrown ? 1 : 0)
     );
   }
 
@@ -889,6 +994,9 @@ export function createCultistEnemyManager(scene, arena) {
       } else if (e.phase2) {
         e.billboardMat.emissive.setHex(0x4b082c);
         e.billboardMat.emissiveIntensity = 0.85 + 0.35 * Math.sin(elapsed * 8.5);
+      } else if (e.isElite && e.eliteEmissiveHex) {
+        e.billboardMat.emissive.setHex(e.eliteEmissiveHex);
+        e.billboardMat.emissiveIntensity = (e.state === 'windup' ? 1.05 : 0.62) + 0.18 * Math.sin(elapsed * 5.2 + e.id);
       } else {
         e.billboardMat.emissive.setHex(e.isBoss ? 0x240609 : 0x050304);
         e.billboardMat.emissiveIntensity = e.state === 'windup' ? 0.9 : 0.3;
@@ -908,6 +1016,17 @@ export function createCultistEnemyManager(scene, arena) {
           1.0 + Math.sin(elapsed * 5.0) * 0.06,
           1.0 + pulse * 0.08
         );
+      }
+
+      // Mini-Boss Elite Unique Aura Animation
+      if (e.isElite && e.eliteAuraRingMat && e.eliteCrownMat) {
+        const ePulse = 0.5 + 0.5 * Math.sin(elapsed * 4.4 + e.id);
+        e.eliteAuraRingMat.opacity = 0.34 + ePulse * 0.22;
+        e.eliteAuraRingMesh.scale.setScalar(e.scale * (0.96 + ePulse * 0.12));
+        e.eliteAuraRingMesh.rotation.z += dt * 1.45;
+        e.eliteCrownMat.opacity = 0.52 + ePulse * 0.24;
+        e.eliteCrownMesh.position.y = (2.02 + Math.sin(elapsed * 3.2 + e.id) * 0.05) * e.scale;
+        e.eliteCrownMesh.rotation.z -= dt * 1.85;
       }
 
       // Apply Knockback Decay
@@ -1154,9 +1273,9 @@ export function createCultistEnemyManager(scene, arena) {
         }
       }
 
-      // Update floating HP bar
+      // Update floating HP bar (always visible once damaged, or slightly visible for Elites)
       if (e.hpGroup && e.hpFillMesh) {
-        const showHp = e.hp < e.maxHp;
+        const showHp = e.isElite || e.hp < e.maxHp;
         e.hpGroup.visible = showHp;
         if (showHp) {
           e.hpGroup.rotation.y = billboardYaw;
@@ -1172,7 +1291,9 @@ export function createCultistEnemyManager(scene, arena) {
         e.enemySlashMat.opacity > 0.002 ||
         e.staggerRingMat.opacity > 0.002 ||
         Boolean(e.bossAuraRingMat && e.bossAuraRingMat.opacity > 0.002) ||
-        Boolean(e.bossAuraShroudMat && e.bossAuraShroudMat.opacity > 0.002);
+        Boolean(e.bossAuraShroudMat && e.bossAuraShroudMat.opacity > 0.002) ||
+        Boolean(e.eliteAuraRingMat && e.eliteAuraRingMat.opacity > 0.002) ||
+        Boolean(e.eliteCrownMat && e.eliteCrownMat.opacity > 0.002);
 
       if (!enforceCap) {
         activeRingCount += syncEnemyVfxVisibility(e, true);
@@ -1187,7 +1308,7 @@ export function createCultistEnemyManager(scene, arena) {
     if (enforceCap && vfxRingCandidates.length > 0) {
       if (vfxRingCandidates.length > 1) {
         vfxRingCandidates.sort(
-          (a, b) => (b.isBoss - a.isBoss) || (a._lastDistToPlayer - b._lastDistToPlayer)
+          (a, b) => ((b.isBoss ? 2 : b.isElite ? 1 : 0) - (a.isBoss ? 2 : a.isElite ? 1 : 0)) || (a._lastDistToPlayer - b._lastDistToPlayer)
         );
       }
       for (let k = 0; k < vfxRingCandidates.length; k++) {
@@ -1198,7 +1319,9 @@ export function createCultistEnemyManager(scene, arena) {
           (candidate.enemySlashMat.opacity > 0.002 ? 1 : 0) +
           (candidate.staggerRingMat.opacity > 0.002 ? 1 : 0) +
           (candidate.bossAuraRingMat?.opacity > 0.002 ? 1 : 0) +
-          (candidate.bossAuraShroudMat?.opacity > 0.002 ? 1 : 0);
+          (candidate.bossAuraShroudMat?.opacity > 0.002 ? 1 : 0) +
+          (candidate.eliteAuraRingMat?.opacity > 0.002 ? 1 : 0) +
+          (candidate.eliteCrownMat?.opacity > 0.002 ? 1 : 0);
         if (activeRingCount + needed <= VFX_LIMITS.maxActiveEnemyVfxRings || activeRingCount === 0) {
           activeRingCount += syncEnemyVfxVisibility(candidate, true);
         }

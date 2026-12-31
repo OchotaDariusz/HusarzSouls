@@ -97,6 +97,56 @@ export const COMBO_STRIKES = [
   },
 ];
 
+export const SPECIAL_STRIKES = {
+  dash: {
+    step: 1,
+    name: 'HUSAR LUNGE THRUST',
+    damage: 25,
+    duration: 0.4,
+    hitStart: 0.22,
+    hitEnd: 0.72,
+    range: 3.35,
+    arcDot: 0.3,
+    lungeSpeed: 9.2,
+    stagger: 0.5,
+    staminaCost: 14,
+    slashColor: 0xffe082,
+    isHeavy: false,
+  },
+  heavyCleave: {
+    step: 4,
+    name: 'HEAVY SUNDER CLEAVE',
+    damage: 36,
+    duration: 0.48,
+    hitStart: 0.26,
+    hitEnd: 0.74,
+    range: 3.4,
+    arcDot: -0.15,
+    lungeSpeed: 5.4,
+    stagger: 0.68,
+    stunGain: 28,
+    staminaCost: 18,
+    slashColor: 0xff9f38,
+    isHeavy: true,
+  },
+  heavySunder: {
+    step: 5,
+    name: 'CHARGED SUNDER SLAM',
+    damage: 56,
+    duration: 0.56,
+    hitStart: 0.24,
+    hitEnd: 0.76,
+    range: 3.85,
+    arcDot: -0.45,
+    lungeSpeed: 6.6,
+    stagger: 1.15,
+    stunGain: 52,
+    staminaCost: 24,
+    slashColor: 0xff5a28,
+    isHeavy: true,
+  },
+};
+
 export function buildHusarKnight(scene) {
   const root = new THREE.Group();
   root.name = 'HusarKnight';
@@ -943,6 +993,10 @@ void getEmission() {
       isAttacking = false,
       comboStep = 1,
       attackProgress = 0,
+      isChargingHeavy = false,
+      heavyChargeProgress = 0,
+      isDashStrike = false,
+      isHeavyStrike = false,
       isSpecial = false,
       specialProgress = 0,
       isResting = false,
@@ -1136,8 +1190,20 @@ void getEmission() {
       slashArcMesh.scale.setScalar(1.45);
       slashArcMat.color.setHex(0x52e0ff);
       slashArcMat.opacity = swing * 0.92;
+    } else if (isChargingHeavy) {
+      // Heavy Charge Coiled Windup Stance
+      const cp = Math.max(0, Math.min(1, heavyChargeProgress));
+      const tremor = cp >= 0.75 ? Math.sin(elapsed * 32) * 0.025 : 0;
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(-0.25, -0.82, cp) + tremor;
+      torsoGroup.rotation.x = THREE.MathUtils.lerp(-0.08, -0.36, cp);
+      rShX = THREE.MathUtils.lerp(-1.35, -2.75, cp);
+      rShY = THREE.MathUtils.lerp(-0.2, -0.65, cp);
+      rShZ = 0.28;
+      rFaX = -0.35;
+      lShX = THREE.MathUtils.lerp(-0.9, -1.9, cp);
+      lShY = 0.35;
     } else if (isAttacking) {
-      // 5 Distinct Combo Animations!
+      // 5 Distinct Combo Animations + Dash-Strike / Heavy Sunder overrides!
       const p = attackProgress;
       const strike = COMBO_STRIKES[comboStep - 1] || COMBO_STRIKES[0];
       const swingActive = p >= strike.hitStart * 0.75 && p <= strike.hitEnd + 0.12;
@@ -1145,10 +1211,24 @@ void getEmission() {
         ? Math.sin(((p - strike.hitStart * 0.75) / (strike.hitEnd + 0.12 - strike.hitStart * 0.75)) * Math.PI)
         : 0;
 
-      slashArcMat.color.setHex(strike.slashColor);
-      slashArcMesh.scale.setScalar(1.0 + (comboStep - 1) * 0.12);
+      slashArcMat.color.setHex(
+        isDashStrike ? 0xffe082 : isHeavyStrike ? 0xff7028 : strike.slashColor
+      );
+      slashArcMesh.scale.setScalar(
+        isHeavyStrike ? 1.52 : isDashStrike ? 1.28 : 1.0 + (comboStep - 1) * 0.12
+      );
 
-      if (comboStep === 1) {
+      if (isDashStrike) {
+        const thrust = THREE.MathUtils.smoothstep(p, 0.1, 0.7);
+        bodyPivot.position.y += Math.sin(p * Math.PI) * 0.14;
+        torsoGroup.rotation.x = THREE.MathUtils.lerp(0.18, 0.38, thrust);
+        torsoGroup.rotation.y = THREE.MathUtils.lerp(-0.35, 0.45, thrust);
+        rShX = THREE.MathUtils.lerp(-1.45, -1.55, thrust);
+        rShY = THREE.MathUtils.lerp(-0.4, 0.2, thrust);
+        rFaX = THREE.MathUtils.lerp(-0.85, -0.08, thrust);
+        slashArcMesh.rotation.set(0.08, THREE.MathUtils.lerp(-0.45, 0.65, thrust), -0.18);
+        slashArcMat.opacity = slashAlpha * 0.92;
+      } else if (comboStep === 1) {
         // Strike 1: Diagonal Right-to-Left Slash
         const sweep = THREE.MathUtils.smoothstep(p, 0.18, 0.72);
         torsoGroup.rotation.y = THREE.MathUtils.lerp(-0.45, 0.65, sweep);
@@ -1320,6 +1400,14 @@ void getEmission() {
           swordSoulPositions[i * 3 + 2] = p.startZ;
         }
       }
+    } else if (isChargingHeavy) {
+      const cp = Math.max(0.08, Math.min(1, heavyChargeProgress));
+      _baseBladeColorTmp.setHex(baseBladeEmissiveHex);
+      _consumeTargetColor.setHex(cp >= 0.72 ? 0xff7028 : 0xffcc54);
+      bladeMat.emissive.copy(_baseBladeColorTmp).lerp(_consumeTargetColor, 0.35 + cp * 0.65);
+      bladeMat.emissiveIntensity = baseBladeEmissiveIntensity + cp * 2.25;
+      bladeAuraMat.color.setHex(cp >= 0.72 ? 0xff7a2e : 0xffcc54);
+      bladeAuraMat.opacity = 0.16 + cp * 0.58;
     } else if (bladeAuraMat.opacity > 0.002) {
       bladeMat.emissive.setHex(baseBladeEmissiveHex);
       bladeMat.emissiveIntensity = baseBladeEmissiveIntensity;

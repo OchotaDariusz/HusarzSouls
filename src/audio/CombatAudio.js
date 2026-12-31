@@ -17,6 +17,16 @@ export function createCombatAudio(vfxBudget = null) {
   let groanTimer = 2.6;
   let sharedCrackleNoiseBuf = null;
 
+  // Adaptive 4-Layer Music State
+  let musicBus = null;
+  let musicExploreGain = null;
+  let musicCombatGain = null;
+  let musicBossGain = null;
+  let musicPhase2Gain = null;
+  let musicStepAccum = 0;
+  let musicStepIndex = 0;
+  let musicIntensity = { explore: 1, combat: 0, boss: 0, phase2: 0 };
+
   function ensureContext() {
     if (ctx) return;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -30,9 +40,51 @@ export function createCombatAudio(vfxBudget = null) {
     spatialGain.gain.value = 0.88;
     spatialGain.connect(masterGain);
 
+    initAdaptiveMusicBus();
+
     initialized = true;
     startAmbientWind();
     initSpatialEmitters();
+  }
+
+  function initAdaptiveMusicBus() {
+    if (!ctx || musicBus) return;
+    musicBus = ctx.createGain();
+    musicBus.gain.value = 0.24;
+    musicBus.connect(masterGain);
+
+    musicExploreGain = ctx.createGain();
+    musicExploreGain.gain.value = 0.42;
+    musicExploreGain.connect(musicBus);
+
+    musicCombatGain = ctx.createGain();
+    musicCombatGain.gain.value = 0.0;
+    musicCombatGain.connect(musicBus);
+
+    musicBossGain = ctx.createGain();
+    musicBossGain.gain.value = 0.0;
+    musicBossGain.connect(musicBus);
+
+    musicPhase2Gain = ctx.createGain();
+    musicPhase2Gain.gain.value = 0.0;
+    musicPhase2Gain.connect(musicBus);
+
+    // Warm D-minor Gothic drone foundation (D2 + A2) routed into explore layer
+    const droneFilter = ctx.createBiquadFilter();
+    droneFilter.type = 'lowpass';
+    droneFilter.frequency.value = 240;
+    droneFilter.connect(musicExploreGain);
+
+    [73.42, 110.0].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.value = idx === 0 ? 0.18 : 0.11;
+      osc.connect(g);
+      g.connect(droneFilter);
+      osc.start();
+    });
   }
 
   function createNoiseBuffer(durationSec = 1.5) {
@@ -1773,6 +1825,254 @@ export function createCombatAudio(vfxBudget = null) {
     });
   }
 
+  function playHeavyChargePulse(isMax = false) {
+    if (!ctx || muted || !masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = isMax ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(isMax ? 587.33 : 392.0, now);
+    osc.frequency.exponentialRampToValueAtTime(isMax ? 880.0 : 493.88, now + 0.14);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(isMax ? 0.15 : 0.08, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function playHeavyRelease(isSunder = false) {
+    if (!ctx || muted || !masterGain) return;
+    const now = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(isSunder ? 145 : 115, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + (isSunder ? 0.34 : 0.24));
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(isSunder ? 0.34 : 0.24, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + (isSunder ? 0.36 : 0.26));
+    sub.connect(sg);
+    sg.connect(masterGain);
+    sub.start(now);
+    sub.stop(now + 0.38);
+
+    const blade = ctx.createOscillator();
+    blade.type = 'sawtooth';
+    blade.frequency.setValueAtTime(isSunder ? 420 : 320, now);
+    blade.frequency.exponentialRampToValueAtTime(110, now + 0.2);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 680;
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(isSunder ? 0.18 : 0.12, now);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    blade.connect(filter);
+    filter.connect(bg);
+    bg.connect(masterGain);
+    blade.start(now);
+    blade.stop(now + 0.24);
+  }
+
+  function playDashStrike() {
+    if (!ctx || muted || !masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(290, now + 0.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function playSoulLance() {
+    if (!ctx || muted || !masterGain) return;
+    const now = ctx.currentTime;
+    [523.25, 783.99, 1046.5].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'sawtooth' : 'sine';
+      osc.frequency.setValueAtTime(f * 1.15, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.65, now + 0.34);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1850;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.13 / (1 + idx * 0.35), now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(masterGain);
+      osc.start(now);
+      osc.stop(now + 0.38);
+    });
+  }
+
+  function playEliteDrop() {
+    if (!ctx || muted || !masterGain) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99, 987.77, 1174.66].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      const t0 = now + idx * 0.055;
+      osc.frequency.setValueAtTime(freq, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.13 / (1 + idx * 0.12), t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.56);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.58);
+    });
+  }
+
+  // D-minor / Phrygian musical motifs for 16-step adaptive gothic score
+  const MUSIC_HARP_NOTES = [293.66, 349.23, 440.0, 523.25, 440.0, 349.23, 329.63, 293.66];
+  const MUSIC_COMBAT_BASS = [146.83, 146.83, 174.61, 146.83, 130.81, 146.83, 116.54, 130.81];
+  const MUSIC_BOSS_BRASS = [73.42, 73.42, 87.31, 82.41, 65.41, 73.42, 58.27, 65.41];
+  const MUSIC_PHASE2_LEAD = [587.33, 622.25, 587.33, 440.0, 466.16, 440.0, 349.23, 440.0];
+
+  function scheduleMusicNote(targetGain, freq, type, duration, amp, filterHz = 950) {
+    if (!ctx || !targetGain || amp <= 0.002) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = filterHz;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(amp, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.connect(filter);
+    filter.connect(g);
+    g.connect(targetGain);
+    osc.start(now);
+    osc.stop(now + duration + 0.03);
+  }
+
+  function scheduleMusicDrum(targetGain, accent = false) {
+    if (!ctx || !targetGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(accent ? 105 : 78, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(accent ? 0.24 : 0.15, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(g);
+    g.connect(targetGain);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
+  function updateMusic(
+    dt,
+    { inCombat = false, bossActive = false, bossPhase2 = false, inSafeArea = false, paused = false, dead = false } = {}
+  ) {
+    if (!ctx || !musicBus || muted) return;
+    if (ctx.state === 'suspended') return;
+
+    const now = ctx.currentTime;
+    const busTarget = dead ? 0.04 : paused ? 0.09 : 0.24;
+    musicBus.gain.setTargetAtTime(busTarget, now, 0.25);
+
+    const targetExplore = inSafeArea ? 0.52 : bossActive ? 0.16 : inCombat ? 0.26 : 0.44;
+    const targetCombat = !inSafeArea && inCombat ? 0.48 : 0.0;
+    const targetBoss = !inSafeArea && bossActive ? 0.56 : 0.0;
+    const targetPhase2 = !inSafeArea && bossActive && bossPhase2 ? 0.46 : 0.0;
+
+    const lerpRate = Math.min(1, Math.max(0.01, dt * 1.8));
+    musicIntensity.explore += (targetExplore - musicIntensity.explore) * lerpRate;
+    musicIntensity.combat += (targetCombat - musicIntensity.combat) * lerpRate;
+    musicIntensity.boss += (targetBoss - musicIntensity.boss) * lerpRate;
+    musicIntensity.phase2 += (targetPhase2 - musicIntensity.phase2) * lerpRate;
+
+    musicExploreGain.gain.setTargetAtTime(musicIntensity.explore, now, 0.18);
+    musicCombatGain.gain.setTargetAtTime(musicIntensity.combat, now, 0.18);
+    musicBossGain.gain.setTargetAtTime(musicIntensity.boss, now, 0.18);
+    musicPhase2Gain.gain.setTargetAtTime(musicIntensity.phase2, now, 0.18);
+
+    if (paused || dead) return;
+
+    // Step tempo quickens subtly from calm 92 BPM -> combat 116 BPM -> boss 132 BPM
+    const stepInterval = bossPhase2 ? 0.21 : bossActive ? 0.24 : inCombat ? 0.27 : 0.36;
+    musicStepAccum += Math.min(0.1, dt);
+    if (musicStepAccum < stepInterval) return;
+    musicStepAccum -= stepInterval;
+
+    const step = musicStepIndex % 16;
+    const phraseIdx = Math.floor(musicStepIndex / 2) % 8;
+    musicStepIndex = (musicStepIndex + 1) % 64;
+
+    // Layer 1: Sanctuary / Exploration plucked lute/harp notes
+    if (musicIntensity.explore > 0.08 && step % 2 === 0) {
+      scheduleMusicNote(
+        musicExploreGain,
+        MUSIC_HARP_NOTES[phraseIdx],
+        'sine',
+        0.58,
+        0.11,
+        880
+      );
+    }
+
+    // Layer 2: Combat Tension ostinato & frame drum
+    if (musicIntensity.combat > 0.05) {
+      if (step % 4 === 0 || step === 10) {
+        scheduleMusicDrum(musicCombatGain, step === 0 || step === 8);
+      }
+      if (step % 2 === 0) {
+        scheduleMusicNote(
+          musicCombatGain,
+          MUSIC_COMBAT_BASS[phraseIdx],
+          'triangle',
+          0.32,
+          0.14,
+          620
+        );
+      }
+    }
+
+    // Layer 3: Boss Brass Fifths & Heavy Timpani
+    if (musicIntensity.boss > 0.05) {
+      if (step % 4 === 0) {
+        const root = MUSIC_BOSS_BRASS[phraseIdx];
+        scheduleMusicNote(musicBossGain, root, 'sawtooth', 0.65, 0.11, 420);
+        scheduleMusicNote(musicBossGain, root * 1.5, 'triangle', 0.6, 0.09, 540);
+      }
+      if (step % 2 === 0) {
+        scheduleMusicDrum(musicBossGain, step % 4 === 0);
+      }
+    }
+
+    // Layer 4: Boss Phase II Urgent Phrygian Lead
+    if (musicIntensity.phase2 > 0.05) {
+      scheduleMusicNote(
+        musicPhase2Gain,
+        MUSIC_PHASE2_LEAD[step % MUSIC_PHASE2_LEAD.length],
+        step % 2 === 0 ? 'triangle' : 'sine',
+        0.22,
+        0.09,
+        1350
+      );
+    }
+  }
+
   return {
     unlock,
     setMuted,
@@ -1785,6 +2085,11 @@ export function createCombatAudio(vfxBudget = null) {
     playSkillSwap,
     playSkillBuff,
     playEstusDrink,
+    playHeavyChargePulse,
+    playHeavyRelease,
+    playDashStrike,
+    playSoulLance,
+    playEliteDrop,
     playSanctuaryPurchase,
     playEnchantSuccess,
     playEnchantFail,
@@ -1807,5 +2112,6 @@ export function createCombatAudio(vfxBudget = null) {
     playArenaExpand,
     playHazardHit,
     updateSpatialAudio,
+    updateMusic,
   };
 }

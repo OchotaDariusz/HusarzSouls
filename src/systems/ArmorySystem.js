@@ -830,6 +830,87 @@ export function createArmorySystem() {
     };
   }
 
+  function grantEliteDrop({ wave = 1, isBoss = false, affixId = 'crimson' } = {}) {
+    const rollTierMax = Math.min(5, Math.max(1, Math.floor((wave + (isBoss ? 2 : 1)) / 2) + 1));
+    const minRarityIdx = isBoss ? 2 : affixId === 'gilded' ? 2 : 1; // Rare+ for boss/gilded, Uncommon+ for elites
+
+    // Prefer granting an unowned weapon/armor upgrade within tier window; otherwise upgrade equipped weapon or award bonus Souls
+    const ownedWeaponIds = new Set(state.weapons.map((w) => w.templateId));
+    const ownedArmorIds = new Set(state.armors.map((a) => a.templateId));
+    const weaponCandidates = WEAPON_TEMPLATES.filter(
+      (w) => w.cost > 0 && w.tier <= rollTierMax && !ownedWeaponIds.has(w.id)
+    );
+    const armorCandidates = ARMOR_TEMPLATES.filter(
+      (a) => a.cost > 0 && a.tier <= rollTierMax && !ownedArmorIds.has(a.id)
+    );
+
+    const dropGearRoll = Math.random();
+    if ((weaponCandidates.length > 0 || armorCandidates.length > 0) && dropGearRoll < (isBoss ? 0.85 : 0.68)) {
+      const pickWeapon =
+        weaponCandidates.length > 0 && (armorCandidates.length === 0 || Math.random() < 0.6);
+      if (pickWeapon) {
+        const tpl = weaponCandidates[Math.floor(Math.random() * weaponCandidates.length)];
+        const prefix = rollWeightedPrefix(WEAPON_PREFIXES, minRarityIdx);
+        const inst = createWeaponInstance(tpl.id, { prefix });
+        const bonusSouls = isBoss ? 35 : 18;
+        state.weapons.push(inst);
+        state.soulsBalance += bonusSouls;
+        saveState();
+        const display = getWeaponDisplay(inst);
+        return {
+          kind: 'weapon',
+          item: display,
+          bonusSouls,
+          message: `Found ${display.fullName} (Added to Items)`,
+        };
+      } else {
+        const tpl = armorCandidates[Math.floor(Math.random() * armorCandidates.length)];
+        const prefix = rollWeightedPrefix(ARMOR_PREFIXES, minRarityIdx);
+        const inst = createArmorInstance(tpl.id, { prefix });
+        const bonusSouls = isBoss ? 35 : 18;
+        state.armors.push(inst);
+        state.soulsBalance += bonusSouls;
+        saveState();
+        const display = getArmorDisplay(inst);
+        return {
+          kind: 'armor',
+          item: display,
+          bonusSouls,
+          message: `Found ${display.fullName} (Added to Items)`,
+        };
+      }
+    }
+
+    // Fallback: Runic Tempering Shard (+1 free enchant on equipped weapon if under +10) or Relic Prefix upgrade
+    const eqWeapon = state.weapons.find((w) => w.uid === state.equippedWeaponUid) || state.weapons[0];
+    if (eqWeapon && eqWeapon.enchantLevel < 10) {
+      eqWeapon.enchantLevel += 1;
+      if (!eqWeapon.prefix) {
+        eqWeapon.prefix = rollWeightedPrefix(WEAPON_PREFIXES, minRarityIdx);
+      }
+      const bonusSouls = (isBoss ? 65 : 34) + wave * 6;
+      state.soulsBalance += bonusSouls;
+      saveState();
+      const display = getWeaponDisplay(eqWeapon);
+      return {
+        kind: 'temper',
+        item: display,
+        bonusSouls,
+        message: `Runic Tempering Shard tempered ${display.fullName} (+${bonusSouls} ◈)`,
+      };
+    }
+
+    const bonusSouls = (isBoss ? 95 : 52) + wave * 10;
+    state.soulsBalance += bonusSouls;
+    saveState();
+    return {
+      kind: 'cache',
+      item: null,
+      bonusSouls,
+      message: `Soul Relic Cache (+${bonusSouls} ◈)`,
+    };
+  }
+
   return {
     getStateSnapshot: () => ({
       soulsBalance: state.soulsBalance,
@@ -855,5 +936,6 @@ export function createArmorySystem() {
     gamblePrefix,
     getMergePreview,
     mergeWeapons,
+    grantEliteDrop,
   };
 }

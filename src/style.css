@@ -1125,6 +1125,92 @@ body {
   transition: width 0.05s linear;
 }
 
+/* Heavy Charged Attack Meter */
+.heavy-charge-widget {
+  position: fixed;
+  left: 50%;
+  bottom: 126px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 220px;
+  padding: 6px 10px;
+  background: rgba(14, 10, 14, 0.84);
+  border: 1px solid rgba(255, 168, 68, 0.58);
+  border-radius: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7), 0 0 16px rgba(255, 142, 42, 0.22);
+  backdrop-filter: blur(4px);
+  z-index: 15;
+}
+
+.heavy-charge-widget.hidden {
+  display: none !important;
+}
+
+.heavy-charge-widget.is-sunder-ready {
+  border-color: rgba(255, 106, 56, 0.92);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.75), 0 0 22px rgba(255, 92, 42, 0.55);
+}
+
+.heavy-charge-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.heavy-charge-label {
+  font-family: 'Cinzel', serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #ffd388;
+}
+
+.heavy-charge-widget.is-sunder-ready .heavy-charge-label {
+  color: #ff9c66;
+  text-shadow: 0 0 10px rgba(255, 92, 42, 0.7);
+}
+
+.heavy-charge-pct {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff2d6;
+  font-variant-numeric: tabular-nums;
+}
+
+.heavy-charge-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.heavy-charge-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ffb444, #ff6b2b);
+  transition: width 0.04s linear;
+}
+
+.heavy-charge-widget.is-sunder-ready .heavy-charge-fill {
+  background: linear-gradient(90deg, #ff7a29, #ffe28a);
+}
+
+.heavy-charge-sunder-tick {
+  position: absolute;
+  left: 70%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 245, 210, 0.9);
+  box-shadow: 0 0 5px rgba(255, 255, 255, 0.8);
+}
+
 /* Bonfire Rest Interaction Prompt & 'Resting...' Progress Bar */
 .bonfire-interact-widget {
   display: flex;
@@ -4358,6 +4444,13 @@ body {
   box-shadow: 0 0 10px rgba(255, 206, 84, 0.36);
 }
 
+.skill-slot-chip[data-skill-id='lance'].is-selected {
+  border-color: rgba(56, 242, 216, 0.88);
+  background: linear-gradient(180deg, rgba(16, 68, 66, 0.92), rgba(10, 36, 38, 0.94));
+  color: #b8fff5;
+  box-shadow: 0 0 10px rgba(56, 242, 216, 0.38);
+}
+
 .skill-slot-chip.is-affordable .skill-chip-cost {
   color: #ffffff;
   opacity: 1;
@@ -4395,6 +4488,11 @@ body {
 .soul-ready-badge.is-defense {
   background: linear-gradient(90deg, #f5be42, #fff0ad);
   box-shadow: 0 0 12px rgba(255, 210, 90, 0.72);
+}
+
+.soul-ready-badge.is-lance {
+  background: linear-gradient(90deg, #38f2d8, #c4fff6);
+  box-shadow: 0 0 12px rgba(56, 242, 216, 0.72);
 }
 
 .skill-buff-pill {
@@ -6910,16 +7008,16 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 4px 5px;
+  gap: 2px;
+  padding: 4px 3px;
   border-radius: 2px;
   background: rgba(12, 11, 16, 0.9);
   border: 1px solid rgba(255, 255, 255, 0.18);
   color: #d7ccb8;
   font-family: 'Cinzel', serif;
-  font-size: 9.5px;
+  font-size: 8.5px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.48);
   white-space: nowrap;
 }

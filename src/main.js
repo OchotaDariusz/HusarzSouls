@@ -9,7 +9,7 @@ import {
 
 import { buildCitadelArena } from './scene/CitadelArenaBuilder.js';
 import { WORLD_MAPS, worldMapId } from './scene/WorldMaps.js';
-import { buildHusarKnight, COMBO_STRIKES } from './scene/HusarKnightBuilder.js';
+import { buildHusarKnight, COMBO_STRIKES, SPECIAL_STRIKES } from './scene/HusarKnightBuilder.js';
 import { createCultistEnemyManager, resolveArenaBounds } from './scene/CultistEnemyManager.js';
 import { buildSoulEcho } from './scene/SoulEchoBuilder.js';
 import { createSoulSiphonTether } from './scene/SoulSiphonTether.js';
@@ -50,12 +50,21 @@ const ACTIVE_SKILLS = {
     duration: 7.0,
     colorHex: 0xffd25a,
   },
+  lance: {
+    id: 'lance',
+    name: 'SOUL LANCE',
+    short: 'LANCE',
+    cost: 30,
+    duration: 0,
+    colorHex: 0x38f2d8,
+  },
 };
-const SKILL_ORDER = ['offensive', 'speedup', 'defense'];
+const SKILL_ORDER = ['offensive', 'speedup', 'defense', 'lance'];
 const ACTIVE_SKILL_COSTS = {
   offensive: ACTIVE_SKILLS.offensive.cost,
   speedup: ACTIVE_SKILLS.speedup.cost,
   defense: ACTIVE_SKILLS.defense.cost,
+  lance: ACTIVE_SKILLS.lance.cost,
 };
 const DEFENSE_SKILL_BLOCK_STAMINA_COST = 6;
 const STRIKE_WEAPON_WEIGHTS = [0.75, 0.9, 1.05, 1.22, 1.45];
@@ -85,6 +94,15 @@ function getScaledCleaveStats(derived = {}) {
     (56 * magicMult + (derived.weaponDamageBonus || 0) * 0.55) * (derived.heavyDamageMult || 1.0)
   );
   const range = 4.4 + (derived.reachBonus || 0) * 0.6;
+  return { damage, range };
+}
+
+function getScaledLanceStats(derived = {}) {
+  const magicMult = derived.magicPowerMult || 1.0;
+  const damage = Math.round(
+    (50 * magicMult + (derived.weaponDamageBonus || 0) * 0.6) * (derived.heavyDamageMult || 1.0)
+  );
+  const range = 7.4 + (derived.reachBonus || 0) * 0.9;
   return { damage, range };
 }
 
@@ -700,6 +718,7 @@ async function initHusarSouls() {
       offensive: false,
       speedup: false,
       defense: false,
+      lance: false,
     },
   };
 
@@ -719,20 +738,21 @@ async function initHusarSouls() {
     speedBuffTimer: 0,
     defenseBuffTimer: 0,
 
-    // 8-Directional Roll
+    // 8-Directional Roll & Dash-Strike Opener window
     isRolling: false,
     rollTimer: 0,
     rollDuration: 0.42,
     rollDir: new THREE.Vector3(0, 0, 1),
     rollLocalFwd: 1,
     rollLocalRight: 0,
+    postRollTimer: 0,
 
     // Shield Block & Parry timing
     isBlocking: false,
     wasBlocking: false,
     blockStartTime: -10,
 
-    // 5-Hit Chained Combo & Soul Absorption passive tracking
+    // 5-Hit Chained Combo, Heavy Charge & Dash-Strike
     isAttacking: false,
     comboStep: 0, // 1..5 when active
     lightComboHits: 0,
@@ -741,12 +761,19 @@ async function initHusarSouls() {
     hitEnemiesThisSwing: new Set(),
     comboWindowTimer: 0,
     bufferedAttack: false,
+    isChargingHeavy: false,
+    heavyChargeTimer: 0,
+    heavyChargeDuration: 0.85,
+    heavyChargeComboBoost: false,
+    heavyPulseStage: 0,
+    activeSpecialStrike: null,
 
-    // Special Soul Cleave
+    // Special Soul Arts (Cleave & Lance)
     isSpecial: false,
     specialTimer: 0,
     specialDuration: 0.52,
     didSpecialHit: false,
+    specialSkillCast: 'offensive',
 
     // Hurt stagger
     hurtTimer: 0,
@@ -928,6 +955,7 @@ async function initHusarSouls() {
         offensive: getScaledCleaveStats(derivedStats),
         speedup: getScaledSpeedStats(derivedStats.magicPowerMult),
         defense: getScaledDefenseStats(derivedStats.magicPowerMult),
+        lance: getScaledLanceStats(derivedStats),
       },
       runRecords: runRecords.getSnapshot({
         currentRun: {
@@ -1791,7 +1819,13 @@ async function initHusarSouls() {
           player.isRolling = false;
           player.rollLocalFwd = 1;
           player.rollLocalRight = 0;
+          player.postRollTimer = 0;
           player.isAttacking = false;
+          player.isChargingHeavy = false;
+          player.heavyChargeTimer = 0;
+          player.heavyChargeComboBoost = false;
+          player.heavyPulseStage = 0;
+          player.activeSpecialStrike = null;
           player.isSpecial = false;
           player.isBlocking = false;
           player.wasBlocking = false;
@@ -1878,7 +1912,13 @@ async function initHusarSouls() {
           player.speedBuffTimer = 0;
           player.defenseBuffTimer = 0;
           player.isRolling = false;
+          player.postRollTimer = 0;
           player.isAttacking = false;
+          player.isChargingHeavy = false;
+          player.heavyChargeTimer = 0;
+          player.heavyChargeComboBoost = false;
+          player.heavyPulseStage = 0;
+          player.activeSpecialStrike = null;
           player.isSpecial = false;
           player.isBlocking = false;
           player.wasBlocking = false;
@@ -2007,9 +2047,20 @@ async function initHusarSouls() {
   // -------------------------------------------------------------------------
   const keys = new Set();
   let mouseRightDown = false;
+  let heavyMouseDown = false;
 
   function triggerMainAttack() {
-    if (gameState.paused || gameState.dead || player.isRolling || player.isSpecial || player.isDrinkingEstus) return;
+    if (gameState.paused || gameState.dead || player.isSpecial || player.isDrinkingEstus || player.isChargingHeavy) return;
+
+    if (
+      (player.isRolling && player.rollTimer / player.rollDuration >= 0.34) ||
+      (!player.isRolling && !player.isAttacking && player.postRollTimer > 0)
+    ) {
+      triggerDashStrike();
+      return;
+    }
+
+    if (player.isRolling) return;
 
     if (player.isAttacking) {
       // Buffer next strike in 5-hit combo if pressed during back half of swing
@@ -2031,6 +2082,7 @@ async function initHusarSouls() {
 
     const strike = COMBO_STRIKES[nextStep - 1];
     player.isAttacking = true;
+    player.activeSpecialStrike = null;
     player.isBlocking = false;
     player.comboStep = nextStep;
     if (nextStep >= 3) {
@@ -2064,6 +2116,166 @@ async function initHusarSouls() {
     audio.playSwing(nextStep);
   }
 
+  function triggerDashStrike() {
+    if (gameState.paused || gameState.dead || player.isSpecial || player.isDrinkingEstus || player.isChargingHeavy) {
+      return;
+    }
+    if (player.isRolling && player.rollTimer / player.rollDuration < 0.3) return;
+    if (player.isAttacking && player.attackTimer / player.attackDuration < 0.5) return;
+
+    const dashStrike = SPECIAL_STRIKES.dash;
+    if (!(gameState.practiceMode && practiceState.infResources)) {
+      if (player.stamina < 6) {
+        camState.shake = Math.max(camState.shake, 0.22);
+        hud.triggerStaminaDepletedFlash();
+        audio.playStaminaDepleted();
+        return;
+      }
+      player.stamina = Math.max(0, player.stamina - dashStrike.staminaCost);
+    }
+
+    player.isRolling = false;
+    player.postRollTimer = 0;
+    player.isAttacking = true;
+    player.activeSpecialStrike = dashStrike;
+    player.isBlocking = false;
+    player.comboStep = 1;
+    player.lightComboHits = 0;
+    player.attackTimer = 0;
+    const speedAtkMult =
+      player.speedBuffTimer > 0
+        ? getScaledSpeedStats(derivedStats.magicPowerMult).atkMult
+        : 1.0;
+    player.attackDuration = dashStrike.duration / speedAtkMult;
+    player.hitEnemiesThisSwing.clear();
+    player.comboWindowTimer = 0;
+    player.bufferedAttack = false;
+
+    const target =
+      camState.lockedEnemy && camState.lockedEnemy.state !== 'dead'
+        ? camState.lockedEnemy
+        : findNearestEnemy(5.6);
+    if (target) {
+      player.facingYaw = Math.atan2(
+        target.root.position.x - player.pos.x,
+        target.root.position.z - player.pos.z
+      );
+    }
+
+    audio.playDashStrike();
+    spawnSparks(new THREE.Vector3(player.pos.x, 0.9, player.pos.z), 0xffe082, 12);
+  }
+
+  function startHeavyCharge() {
+    if (gameState.paused || gameState.dead || player.isRolling || player.isSpecial || player.isDrinkingEstus || player.isChargingHeavy) {
+      return;
+    }
+    const canComboLink =
+      player.comboWindowTimer > 0 ||
+      (player.isAttacking && player.attackTimer / player.attackDuration >= 0.42);
+    if (player.isAttacking && !canComboLink) {
+      return;
+    }
+    if (!(gameState.practiceMode && practiceState.infResources) && player.stamina < 10) {
+      camState.shake = Math.max(camState.shake, 0.2);
+      hud.triggerStaminaDepletedFlash();
+      audio.playStaminaDepleted();
+      return;
+    }
+
+    player.isAttacking = false;
+    player.activeSpecialStrike = null;
+    player.isBlocking = false;
+    player.bufferedAttack = false;
+    player.isChargingHeavy = true;
+    player.heavyChargeTimer = 0;
+    player.heavyChargeComboBoost = canComboLink;
+    player.heavyPulseStage = 0;
+    player.comboWindowTimer = 0;
+
+    const target =
+      camState.lockedEnemy && camState.lockedEnemy.state !== 'dead'
+        ? camState.lockedEnemy
+        : findNearestEnemy(5.2);
+    if (target) {
+      player.facingYaw = Math.atan2(
+        target.root.position.x - player.pos.x,
+        target.root.position.z - player.pos.z
+      );
+    }
+
+    audio.playHeavyChargePulse(false);
+  }
+
+  function releaseHeavyCharge() {
+    if (!player.isChargingHeavy) return;
+    if (gameState.paused || gameState.dead) {
+      player.isChargingHeavy = false;
+      player.heavyChargeTimer = 0;
+      player.heavyChargeComboBoost = false;
+      player.heavyPulseStage = 0;
+      return;
+    }
+
+    const chargeRatio = Math.max(0, Math.min(1, player.heavyChargeTimer / player.heavyChargeDuration));
+    const isSunder = chargeRatio >= 0.7;
+    const baseStrike = isSunder ? SPECIAL_STRIKES.heavySunder : SPECIAL_STRIKES.heavyCleave;
+    const scaleDmg = 0.85 + chargeRatio * 0.45;
+    const scaledStrike = {
+      ...baseStrike,
+      damage: Math.round(baseStrike.damage * scaleDmg),
+      stunGain: Math.round((baseStrike.stunGain || 28) * (0.85 + chargeRatio * 0.35)),
+      stagger: Number((baseStrike.stagger * (0.9 + chargeRatio * 0.25)).toFixed(2)),
+    };
+
+    player.isChargingHeavy = false;
+    player.heavyChargeTimer = 0;
+    player.heavyChargeComboBoost = false;
+    player.heavyPulseStage = 0;
+
+    if (!(gameState.practiceMode && practiceState.infResources)) {
+      player.stamina = Math.max(0, player.stamina - baseStrike.staminaCost);
+    }
+
+    player.isAttacking = true;
+    player.activeSpecialStrike = scaledStrike;
+    player.isBlocking = false;
+    player.comboStep = baseStrike.step;
+    player.lightComboHits = 0;
+    player.attackTimer = 0;
+    const speedAtkMult =
+      player.speedBuffTimer > 0
+        ? getScaledSpeedStats(derivedStats.magicPowerMult).atkMult
+        : 1.0;
+    player.attackDuration = baseStrike.duration / speedAtkMult;
+    player.hitEnemiesThisSwing.clear();
+    player.comboWindowTimer = 0;
+    player.bufferedAttack = false;
+
+    const target =
+      camState.lockedEnemy && camState.lockedEnemy.state !== 'dead'
+        ? camState.lockedEnemy
+        : findNearestEnemy(5.4);
+    if (target) {
+      player.facingYaw = Math.atan2(
+        target.root.position.x - player.pos.x,
+        target.root.position.z - player.pos.z
+      );
+    }
+
+    audio.playHeavyRelease(isSunder);
+    if (isSunder) {
+      triggerCombatImpact({
+        shake: 0.14,
+        fov: 0.85,
+        rumbleStrong: 0.28,
+        rumbleWeak: 0.16,
+        rumbleMs: 75,
+      });
+      spawnSparks(new THREE.Vector3(player.pos.x, 1.05, player.pos.z), 0xff7a2e, 14);
+    }
+  }
+
   function updateLocalRollAxes() {
     const fwdX = Math.sin(player.facingYaw);
     const fwdZ = Math.cos(player.facingYaw);
@@ -2086,7 +2298,11 @@ async function initHusarSouls() {
     player.stamina = Math.max(0, player.stamina - ROLL_STAMINA_COST);
     player.isRolling = true;
     player.rollTimer = 0;
+    player.postRollTimer = 0;
     player.isAttacking = false;
+    player.isChargingHeavy = false;
+    player.heavyChargeTimer = 0;
+    player.activeSpecialStrike = null;
     player.isBlocking = false;
     player.bufferedAttack = false;
     player.comboStep = 0;
@@ -2121,6 +2337,7 @@ async function initHusarSouls() {
       gameState.dead ||
       player.isRolling ||
       player.isAttacking ||
+      player.isChargingHeavy ||
       player.isSpecial ||
       player.isResting ||
       player.isDrinkingEstus
@@ -2148,7 +2365,7 @@ async function initHusarSouls() {
   }
 
   function triggerSoulSpecial() {
-    if (gameState.paused || gameState.dead || player.isDrinkingEstus) return;
+    if (gameState.paused || gameState.dead || player.isDrinkingEstus || player.isChargingHeavy) return;
     const activeSkill = ACTIVE_SKILLS[player.activeSkillId] || ACTIVE_SKILLS.offensive;
 
     if (activeSkill.id === 'speedup') {
@@ -2199,7 +2416,7 @@ async function initHusarSouls() {
       return;
     }
     if (player.soul < activeSkill.cost) {
-      hud.logCombatEvent(`Need ${activeSkill.cost} Soul for Soul Cleave`, 'system');
+      hud.logCombatEvent(`Need ${activeSkill.cost} Soul for ${activeSkill.name}`, 'system');
       return;
     }
 
@@ -2208,15 +2425,17 @@ async function initHusarSouls() {
     player.isSpecial = true;
     player.specialTimer = 0;
     player.didSpecialHit = false;
+    player.specialSkillCast = activeSkill.id;
     player.isBlocking = false;
     player.comboStep = 0;
+    player.activeSpecialStrike = null;
     player.lightComboHits = 0;
     player.comboWindowTimer = 0;
 
     const target =
       camState.lockedEnemy && camState.lockedEnemy.state !== 'dead'
         ? camState.lockedEnemy
-        : findNearestEnemy(6.0);
+        : findNearestEnemy(activeSkill.id === 'lance' ? 8.0 : 6.0);
     if (target) {
       player.facingYaw = Math.atan2(
         target.root.position.x - player.pos.x,
@@ -2224,15 +2443,27 @@ async function initHusarSouls() {
       );
     }
 
-    audio.playSoulSpecial();
-    knight.triggerSoulConsumption(player.specialDuration);
-    hud.triggerSoulConsumptionParticles(
-      (outVec) => knight.getBladeWorldPosition(outVec),
-      camera,
-      soulRatioBeforeSpend
-    );
-    spawnSparks(new THREE.Vector3(player.pos.x, 1.15, player.pos.z), 0x62e8ff, 14);
-    markPracticeDrill('offensive');
+    if (activeSkill.id === 'lance') {
+      audio.playSoulLance();
+      knight.triggerSoulConsumption(player.specialDuration);
+      hud.triggerSoulConsumptionParticles(
+        (outVec) => knight.getBladeWorldPosition(outVec),
+        camera,
+        soulRatioBeforeSpend
+      );
+      spawnSparks(new THREE.Vector3(player.pos.x, 1.15, player.pos.z), 0x38f2d8, 16);
+      markPracticeDrill('lance');
+    } else {
+      audio.playSoulSpecial();
+      knight.triggerSoulConsumption(player.specialDuration);
+      hud.triggerSoulConsumptionParticles(
+        (outVec) => knight.getBladeWorldPosition(outVec),
+        camera,
+        soulRatioBeforeSpend
+      );
+      spawnSparks(new THREE.Vector3(player.pos.x, 1.15, player.pos.z), 0x62e8ff, 14);
+      markPracticeDrill('offensive');
+    }
   }
 
   function isPlayerInBonfireZone() {
@@ -2500,6 +2731,10 @@ async function initHusarSouls() {
       if (!e.repeat) triggerMainAttack();
     } else if (e.code === 'ShiftLeft') {
       if (!e.repeat) player.blockStartTime = performance.now() * 0.001;
+    } else if (e.code === 'KeyV') {
+      if (!e.repeat) startHeavyCharge();
+    } else if (e.code === 'KeyG') {
+      if (!e.repeat) triggerDashStrike();
     } else if (e.code === 'KeyE') {
       if (!e.repeat) triggerSoulSpecial();
     } else if (e.code === 'KeyH') {
@@ -2512,6 +2747,8 @@ async function initHusarSouls() {
       if (!e.repeat) selectActiveSkill('speedup');
     } else if (e.code === 'Digit3') {
       if (!e.repeat) selectActiveSkill('defense');
+    } else if (e.code === 'Digit4') {
+      if (!e.repeat) selectActiveSkill('lance');
     } else if (e.code === 'KeyF') {
       if (!e.repeat) {
         const nearNpc = findNearestNpc();
@@ -2531,11 +2768,16 @@ async function initHusarSouls() {
 
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
+    if (e.code === 'KeyV') {
+      releaseHeavyCharge();
+    }
   });
 
   window.addEventListener('blur', () => {
     keys.clear();
     mouseRightDown = false;
+    heavyMouseDown = false;
+    if (player.isChargingHeavy) releaseHeavyCharge();
   });
 
   renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -2546,8 +2788,13 @@ async function initHusarSouls() {
 
     tryRequestPointerLock();
 
-    if (e.button === 0) {
-      // Left Mouse Button -> Main Attack / 5-Hit Combo
+    if ((e.button === 0 && e.shiftKey) || e.button === 1) {
+      // Shift+LMB or Middle Click Hold -> Heavy Charged Attack
+      e.preventDefault();
+      heavyMouseDown = true;
+      startHeavyCharge();
+    } else if (e.button === 0) {
+      // Left Mouse Button -> Main Attack / 5-Hit Combo / Dash-Strike Opener
       triggerMainAttack();
     } else if (e.button === 2) {
       // Right Mouse Button Hold -> Shield Block
@@ -2559,6 +2806,10 @@ async function initHusarSouls() {
   window.addEventListener('mouseup', (e) => {
     if (e.button === 2) {
       mouseRightDown = false;
+    }
+    if ((e.button === 0 || e.button === 1) && heavyMouseDown) {
+      heavyMouseDown = false;
+      releaseHeavyCharge();
     }
   });
 
@@ -2937,8 +3188,12 @@ async function initHusarSouls() {
               hud.dismissOnboardingTip?.();
             }
             const killGrant = grantSoulAndCurrency({
-              meterBase: enemy.isBoss ? 28 : 10,
-              purseBonus: enemy.isBoss ? 55 + gameState.wave * 10 : 16 + gameState.wave * 3,
+              meterBase: enemy.isBoss ? 28 : enemy.isElite ? 18 : 10,
+              purseBonus: enemy.isBoss
+                ? 55 + gameState.wave * 10
+                : enemy.isElite
+                  ? 32 + gameState.wave * 5
+                  : 16 + gameState.wave * 3,
             });
             audio.playEnemyDeath();
             hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
@@ -2947,10 +3202,36 @@ async function initHusarSouls() {
               `☠ Slain ${enemy.name} (+${killGrant.meterGain} Soul, +${killGrant.purseGain} ◈)`,
               'system'
             );
+            handleEliteOrBossKill(enemy);
           }
           break;
         }
       }
+    }
+  }
+
+  function handleEliteOrBossKill(enemy) {
+    if (!enemy || (!enemy.isElite && !enemy.isBoss)) return;
+    if (player.estusCharges < player.maxEstus) {
+      player.estusCharges += 1;
+    }
+    if (gameState.practiceMode) {
+      hud.logCombatEvent(`✦ ${enemy.name} vanquished (+1 Estus Charge)`, 'special');
+      return;
+    }
+    const drop = armory.grantEliteDrop({
+      wave: gameState.wave,
+      isBoss: Boolean(enemy.isBoss),
+      affixId: enemy.eliteAffix || '',
+    });
+    audio.playEliteDrop();
+    syncEquipmentStatsAndVisuals();
+    tmpVfxOrigin.set(enemy.root.position.x, 1.35 * enemy.scale, enemy.root.position.z);
+    spawnSparks(tmpVfxOrigin, enemy.eliteColorHex || 0xffd25a, 24, { priority: true });
+    if (drop?.message) {
+      const icon = drop.kind === 'weapon' || drop.kind === 'armor' ? '⚔' : drop.kind === 'temper' ? '✦' : '◈';
+      hud.showBanner(`${enemy.isBoss ? 'BOSS SPOILS' : 'ELITE SPOILS'} — ${drop.message.toUpperCase()}`, 2400);
+      hud.logCombatEvent(`${icon} ${enemy.name} dropped: ${drop.message} (+1 Estus)`, 'special');
     }
   }
 
@@ -2968,7 +3249,8 @@ async function initHusarSouls() {
   function resolvePlayerStrikeHits(strike) {
     const forwardX = Math.sin(player.facingYaw);
     const forwardZ = Math.cos(player.facingYaw);
-    const isHeavyAttack = strike.step >= 3 || strike.stagger >= 0.45;
+    const isHeavyAttack = Boolean(strike.isHeavy) || strike.step >= 3 || strike.stagger >= 0.45;
+    const isDashStrike = strike === SPECIAL_STRIKES.dash || strike.name === SPECIAL_STRIKES.dash.name;
     const effectiveRange = strike.range + (derivedStats.reachBonus || 0);
 
     for (const enemy of enemyManager.getAliveEnemies()) {
@@ -3015,7 +3297,8 @@ async function initHusarSouls() {
           enemy,
           hitDamage,
           knockDir,
-          hitStagger
+          hitStagger,
+          strike.stunGain || 0
         );
 
         recordPracticeHit({
@@ -3057,13 +3340,15 @@ async function initHusarSouls() {
           (isRiposte ? 14 : isBackstab ? 8 : isWeaponCrit ? 4 : 0);
         grantSoulAndCurrency({ meterBase: soulBase, purseBonus: 0 });
 
-        // Soul Absorption Passive Trait: light attack combos return % of maxSoul to SOUL METER
+        // Soul Absorption Passive Trait: light attack combos & Dash-Strike opener return % of maxSoul to SOUL METER
         if (!isHeavyAttack) {
           player.lightComboHits += 1;
-          const isChainedLight = strike.step === 2 || player.lightComboHits >= 2;
-          let absorbPct = isChainedLight
-            ? SOUL_ABSORPTION_COMBO_PCT
-            : SOUL_ABSORPTION_BASE_PCT;
+          const isChainedLight = isDashStrike || strike.step === 2 || player.lightComboHits >= 2;
+          let absorbPct = isDashStrike
+            ? 0.06
+            : isChainedLight
+              ? SOUL_ABSORPTION_COMBO_PCT
+              : SOUL_ABSORPTION_BASE_PCT;
           if (enemy.isBoss) {
             absorbPct += SOUL_ABSORPTION_BOSS_BONUS_PCT;
           }
@@ -3212,8 +3497,12 @@ async function initHusarSouls() {
             hud.dismissOnboardingTip?.();
           }
           const killGrant = grantSoulAndCurrency({
-            meterBase: enemy.isBoss ? 28 : 10,
-            purseBonus: enemy.isBoss ? 55 + gameState.wave * 10 : 16 + gameState.wave * 3,
+            meterBase: enemy.isBoss ? 28 : enemy.isElite ? 18 : 10,
+            purseBonus: enemy.isBoss
+              ? 55 + gameState.wave * 10
+              : enemy.isElite
+                ? 32 + gameState.wave * 5
+                : 16 + gameState.wave * 3,
           });
           audio.playEnemyDeath();
           hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
@@ -3225,12 +3514,128 @@ async function initHusarSouls() {
             `☠ Slain ${enemy.name} (+${killGrant.meterGain} Soul, +${killGrant.purseGain} ◈)`,
             'system'
           );
+          handleEliteOrBossKill(enemy);
         }
       }
     }
   }
 
   function resolveSoulSpecialHits() {
+    if (player.specialSkillCast === 'lance') {
+      const lanceStats = getScaledLanceStats(derivedStats);
+      const fwdX = Math.sin(player.facingYaw);
+      const fwdZ = Math.cos(player.facingYaw);
+      triggerKnightShockwave(0x38f2d8, 0.56, true, { priority: true });
+      camState.shake = Math.max(camState.shake, 0.24);
+      for (let d = 1.2; d <= lanceStats.range; d += 1.35) {
+        tmpVfxOrigin.set(player.pos.x + fwdX * d, 1.15, player.pos.z + fwdZ * d);
+        spawnSparks(tmpVfxOrigin, 0x38f2d8, 8);
+        spawnSpectralParticles(tmpVfxOrigin, 0.75, 6, 'soul');
+      }
+
+      let hitCount = 0;
+      for (const enemy of enemyManager.getAliveEnemies()) {
+        const dx = enemy.root.position.x - player.pos.x;
+        const dz = enemy.root.position.z - player.pos.z;
+        const along = dx * fwdX + dz * fwdZ;
+        if (along < -0.4 || along > lanceStats.range + enemy.radius) continue;
+        const perp = Math.abs(dx * -fwdZ + dz * fwdX);
+        if (perp > 1.65 + enemy.radius * 0.55) continue;
+
+        hitCount++;
+        const wasStaggered = enemy.state === 'staggered';
+        const isRiposte = enemy.riposteVulnerable;
+        const isCritical = !isRiposte && isPlayerBehindEnemy(enemy);
+        const finalDmg = isRiposte
+          ? Math.round(lanceStats.damage * 1.75)
+          : isCritical
+            ? Math.round(lanceStats.damage * 1.5)
+            : lanceStats.damage;
+        const dmg = enemyManager.applyDamage(
+          enemy,
+          finalDmg,
+          new THREE.Vector3(fwdX, 0, fwdZ),
+          0.85 * (derivedStats.staggerMult || 1.0),
+          38
+        );
+        recordPracticeHit({
+          dmg,
+          label: `${dmg} LANCE`,
+          isCrit: isRiposte || isCritical,
+        });
+        if (wasStaggered) {
+          audio.playShatter();
+          hud.triggerWhiteFlash(0.08);
+        }
+        if (isRiposte) enemyManager.consumeRiposte(enemy);
+        tmpVfxOrigin.set(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z);
+        spawnSparks(tmpVfxOrigin, 0x52fff0, hitCount <= 2 ? 14 : 6);
+        hud.logCombatEvent(
+          isRiposte || isCritical
+            ? `★ CRITICAL SOUL LANCE! → ${enemy.name} -${dmg} HP`
+            : `✧ Soul Lance → ${enemy.name} -${dmg} HP`,
+          isRiposte || isCritical ? 'critical' : 'special'
+        );
+
+        if (enemy.justBecameRiposteVulnerable) {
+          enemy.justBecameRiposteVulnerable = false;
+          enemy.justStaggered = false;
+          audio.playRiposteOpen();
+          hud.showBanner('STUN BROKEN — CRITICAL RIPOSTE OPEN!', 2200);
+          hud.logCombatEvent(`✦ STUN BROKEN! ${enemy.name} vulnerable to Riposte!`, 'critical');
+        } else if (enemy.justStaggered) {
+          enemy.justStaggered = false;
+        }
+        if (enemy.justEnteredPhase2) {
+          enemy.justEnteredPhase2 = false;
+          audio.playBossPhase2();
+          camState.shake = Math.max(camState.shake, 0.32);
+          hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
+          spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss', { priority: true });
+        }
+
+        if (enemy.justPracticeBroken) {
+          enemy.justPracticeBroken = false;
+          audio.playShatter();
+          triggerSoulShatter(enemy.root.position, enemy.scale, enemy.isBoss);
+          hud.logCombatEvent(`✦ ${enemy.name} broken! HP replenished for training`, 'special');
+        } else if (enemy.state === 'dead') {
+          gameState.kills++;
+          if (!gameState.practiceMode) {
+            notifyAchievements(
+              runRecords.recordKill({
+                isBoss: Boolean(enemy.isBoss),
+                wave: gameState.wave,
+                mapId: arena.getWorldMap(),
+              })
+            );
+            hud.dismissOnboardingTip?.();
+          }
+          const killGrant = grantSoulAndCurrency({
+            meterBase: enemy.isBoss ? 28 : enemy.isElite ? 18 : 10,
+            purseBonus: enemy.isBoss
+              ? 55 + gameState.wave * 10
+              : enemy.isElite
+                ? 32 + gameState.wave * 5
+                : 16 + gameState.wave * 3,
+          });
+          audio.playEnemyDeath();
+          hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
+          triggerSoulShatter(enemy.root.position, enemy.scale, enemy.isBoss);
+          if (camState.lockedEnemy === enemy) camState.lockedEnemy = null;
+          hud.logCombatEvent(
+            `☠ Slain ${enemy.name} (+${killGrant.meterGain} Soul, +${killGrant.purseGain} ◈)`,
+            'system'
+          );
+          handleEliteOrBossKill(enemy);
+        }
+      }
+      if (hitCount === 0) {
+        hud.logCombatEvent('✧ Soul Lance fired (-30 Soul)', 'special');
+      }
+      return;
+    }
+
     const magicMult = derivedStats.magicPowerMult || 1.0;
     const specialDamage = Math.round(
       (56 * magicMult + (derivedStats.weaponDamageBonus || 0) * 0.55) *
@@ -3344,8 +3749,12 @@ async function initHusarSouls() {
             hud.dismissOnboardingTip?.();
           }
           const killGrant = grantSoulAndCurrency({
-            meterBase: enemy.isBoss ? 28 : 10,
-            purseBonus: enemy.isBoss ? 55 + gameState.wave * 10 : 16 + gameState.wave * 3,
+            meterBase: enemy.isBoss ? 28 : enemy.isElite ? 18 : 10,
+            purseBonus: enemy.isBoss
+              ? 55 + gameState.wave * 10
+              : enemy.isElite
+                ? 32 + gameState.wave * 5
+                : 16 + gameState.wave * 3,
           });
           audio.playEnemyDeath();
           hud.triggerSoulCollectionParticles(enemy.root.position, enemy.scale, camera, enemy.isBoss);
@@ -3355,6 +3764,7 @@ async function initHusarSouls() {
             `☠ Slain ${enemy.name} (+${killGrant.meterGain} Soul, +${killGrant.purseGain} ◈)`,
             'system'
           );
+          handleEliteOrBossKill(enemy);
         }
       }
     }
@@ -3443,6 +3853,9 @@ async function initHusarSouls() {
 
       if (!gameState.paused && !gameState.dead) {
         if (gamepadState.attack) triggerMainAttack();
+        if (gamepadState.dashStrike) triggerDashStrike();
+        if (gamepadState.justPressedHeavy) startHeavyCharge();
+        if (gamepadState.justReleasedHeavy) releaseHeavyCharge();
         if (gamepadState.roll) triggerRoll();
         if (gamepadState.skill) triggerSoulSpecial();
         if (gamepadState.estus) triggerEstusFlask();
@@ -3602,12 +4015,17 @@ async function initHusarSouls() {
       if (keys.has('ArrowUp')) camState.pitch = Math.max(0.08, camState.pitch - 1.4 * dt);
       if (keys.has('ArrowDown')) camState.pitch = Math.min(0.92, camState.pitch + 1.4 * dt);
 
+      if (player.postRollTimer > 0) {
+        player.postRollTimer = Math.max(0, player.postRollTimer - dt);
+      }
+
       // Update Shield Block hold state (LeftShift OR Right Mouse Button OR PlayStation L1/L2) & exact Parry initiation time
       const holdingBlock = keys.has('ShiftLeft') || mouseRightDown || gamepadState.holdingBlock;
       player.isBlocking =
         holdingBlock &&
         !player.isRolling &&
         !player.isAttacking &&
+        !player.isChargingHeavy &&
         !player.isSpecial &&
         !player.isDrinkingEstus;
       if (player.isBlocking && !player.wasBlocking) {
@@ -3616,9 +4034,9 @@ async function initHusarSouls() {
       }
       player.wasBlocking = player.isBlocking;
 
-      // Regenerate Stamina when not rolling
+      // Regenerate Stamina when not rolling or charging heavy
       const activeSpeedStats = getScaledSpeedStats(derivedStats.magicPowerMult);
-      if (!player.isRolling) {
+      if (!player.isRolling && !player.isChargingHeavy) {
         const speedStamMult = player.speedBuffTimer > 0 ? activeSpeedStats.staminaMult : 1.0;
         const practiceStamMult =
           gameState.practiceMode && practiceState.infResources ? 2.4 : 1.0;
@@ -3635,7 +4053,7 @@ async function initHusarSouls() {
       }
 
       // Combo Chain Window Decay (if player delays too long, sequence resets to Strike 1!)
-      if (!player.isAttacking && player.comboWindowTimer > 0) {
+      if (!player.isAttacking && !player.isChargingHeavy && player.comboWindowTimer > 0) {
         player.comboWindowTimer = Math.max(0, player.comboWindowTimer - dt);
         if (player.comboWindowTimer === 0) {
           player.comboStep = 0;
@@ -3647,13 +4065,13 @@ async function initHusarSouls() {
       const hasMoveInput = keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD');
       if (
         player.isResting &&
-        (hasMoveInput || holdingBlock || player.isRolling || player.isAttacking || player.isSpecial || player.isDrinkingEstus)
+        (hasMoveInput || holdingBlock || player.isRolling || player.isAttacking || player.isChargingHeavy || player.isSpecial || player.isDrinkingEstus)
       ) {
         player.isResting = false;
         player.restTimer = 0;
       }
 
-      // Player Movement / Rest / Estus / Roll / Attack State Machine
+      // Player Movement / Rest / Estus / Roll / Heavy Charge / Attack State Machine
       let currentSpeed = 0;
       if (player.isResting) {
         player.restTimer += dt;
@@ -3718,6 +4136,40 @@ async function initHusarSouls() {
         updateLocalRollAxes();
         if (player.rollTimer >= player.rollDuration) {
           player.isRolling = false;
+          player.postRollTimer = 0.34;
+        }
+      } else if (player.isChargingHeavy) {
+        const chargeRate = player.heavyChargeComboBoost ? 1.35 : 1.0;
+        player.heavyChargeTimer += dt * chargeRate;
+        const cp = Math.min(1, player.heavyChargeTimer / player.heavyChargeDuration);
+        if (cp >= 0.45 && player.heavyPulseStage < 1) {
+          player.heavyPulseStage = 1;
+          audio.playHeavyChargePulse(false);
+        } else if (cp >= 0.7 && player.heavyPulseStage < 2) {
+          player.heavyPulseStage = 2;
+          audio.playHeavyChargePulse(true);
+          spawnSparks(new THREE.Vector3(player.pos.x, 1.15, player.pos.z), 0xff9f38, 10);
+        }
+        const moveVec = computeDesiredMoveVector();
+        if (moveVec.lengthSq() > 0.001) {
+          const chargeWalkSpeed = 2.1 * (derivedStats.moveSpeedMult || 1.0);
+          currentSpeed = chargeWalkSpeed;
+          player.pos.addScaledVector(moveVec, chargeWalkSpeed * dt);
+          if (!(camState.lockedEnemy && camState.lockedEnemy.state !== 'dead')) {
+            const targetYaw = Math.atan2(moveVec.x, moveVec.z);
+            player.facingYaw = lerpAngle(player.facingYaw, targetYaw, dt * 8);
+          }
+        }
+        if (camState.lockedEnemy && camState.lockedEnemy.state !== 'dead') {
+          const targetYaw = Math.atan2(
+            camState.lockedEnemy.root.position.x - player.pos.x,
+            camState.lockedEnemy.root.position.z - player.pos.z
+          );
+          player.facingYaw = lerpAngle(player.facingYaw, targetYaw, dt * 10);
+        }
+        if (player.heavyChargeTimer >= player.heavyChargeDuration * 1.24) {
+          heavyMouseDown = false;
+          releaseHeavyCharge();
         }
       } else if (player.isSpecial) {
         player.specialTimer += dt;
@@ -3731,7 +4183,7 @@ async function initHusarSouls() {
         }
       } else if (player.isAttacking) {
         player.attackTimer += dt;
-        const strike = COMBO_STRIKES[player.comboStep - 1];
+        const strike = player.activeSpecialStrike || COMBO_STRIKES[player.comboStep - 1];
         const p = player.attackTimer / player.attackDuration;
 
         // Forward lunge during early swing
@@ -3747,13 +4199,14 @@ async function initHusarSouls() {
           resolvePlayerStrikeHits(strike);
         }
 
-        // Strike 5 shockwave on slam impact
-        if (strike.step === 5 && p >= 0.54 && p <= 0.62) {
-          knight.triggerShockwave(0xff6b2b, 0.36);
+        // Strike 5 / Charged Sunder shockwave on slam impact
+        if ((strike.step === 5 || strike.isHeavy) && p >= 0.54 && p <= 0.62) {
+          knight.triggerShockwave(strike.isHeavy ? 0xff7028 : 0xff6b2b, strike.isHeavy ? 0.42 : 0.36);
         }
 
         if (player.attackTimer >= player.attackDuration) {
           player.isAttacking = false;
+          player.activeSpecialStrike = null;
           player.comboWindowTimer = COMBO_WINDOW_SEC;
           if (player.bufferedAttack) {
             startNextComboStrike();
@@ -3875,6 +4328,18 @@ async function initHusarSouls() {
       ? Math.max(0, Math.min(1, blockHeldSec / PARRY_WINDOW_SEC))
       : 0;
 
+    const heavyChargeProgress = player.isChargingHeavy
+      ? Math.max(0, Math.min(1, player.heavyChargeTimer / player.heavyChargeDuration))
+      : 0;
+    const isDashStrikeActive =
+      player.isAttacking &&
+      Boolean(
+        player.activeSpecialStrike &&
+          player.activeSpecialStrike.name === SPECIAL_STRIKES.dash.name
+      );
+    const isHeavyStrikeActive =
+      player.isAttacking && Boolean(player.activeSpecialStrike?.isHeavy);
+
     knight.root.position.copy(player.pos);
     knight.root.rotation.y = player.facingYaw;
     knight.updateAnimation(dt, {
@@ -3889,9 +4354,17 @@ async function initHusarSouls() {
       rollLocalFwd: player.rollLocalFwd,
       rollLocalRight: player.rollLocalRight,
       iFrameIntensity,
-      isAttacking: player.isAttacking,
-      comboStep: player.comboStep || 1,
-      attackProgress: player.isAttacking ? player.attackTimer / player.attackDuration : 0,
+      isAttacking: player.isAttacking || player.isChargingHeavy,
+      comboStep: player.isChargingHeavy ? 5 : player.comboStep || 1,
+      attackProgress: player.isChargingHeavy
+        ? 0.06 + heavyChargeProgress * 0.26
+        : player.isAttacking
+          ? player.attackTimer / player.attackDuration
+          : 0,
+      isChargingHeavy: player.isChargingHeavy,
+      heavyChargeProgress,
+      isDashStrike: isDashStrikeActive,
+      isHeavyStrike: isHeavyStrikeActive,
       isSpecial: player.isSpecial,
       specialProgress: player.isSpecial ? player.specialTimer / player.specialDuration : 0,
       isResting: player.isResting,
@@ -4025,7 +4498,9 @@ async function initHusarSouls() {
       ...practiceState,
     });
 
-    const activeStrike = player.comboStep > 0 ? COMBO_STRIKES[player.comboStep - 1] : null;
+    const activeStrike =
+      player.activeSpecialStrike ||
+      (player.comboStep > 0 ? COMBO_STRIKES[player.comboStep - 1] : null);
     hud.updateCombo({
       step: player.comboStep,
       name: activeStrike ? activeStrike.name : '',
@@ -4033,6 +4508,12 @@ async function initHusarSouls() {
         ? 1.0
         : Math.max(0, player.comboWindowTimer / COMBO_WINDOW_SEC),
       active: player.comboStep > 0 && (player.isAttacking || player.comboWindowTimer > 0),
+    });
+    hud.updateHeavyCharge({
+      active: player.isChargingHeavy && !gameState.paused && !gameState.dead,
+      progress: heavyChargeProgress,
+      sunderReady: heavyChargeProgress >= 0.7,
+      comboBoost: player.heavyChargeComboBoost,
     });
 
     hud.updateBossBar(enemyManager.getActiveBoss());
@@ -4070,6 +4551,16 @@ async function initHusarSouls() {
       arena,
       enemies: aliveEnemies,
       paused: gameState.paused || gameState.dead,
+    });
+
+    const inSafeAreaAudio = !gameState.practiceMode && isPlayerInSafeArea();
+    audio.updateMusic(rawDt, {
+      inCombat: aliveEnemies.length > 0 && !inSafeAreaAudio && !gameState.practiceMode,
+      bossActive: Boolean(activeBoss),
+      bossPhase2: Boolean(activeBoss?.phase2),
+      inSafeArea: inSafeAreaAudio,
+      paused: gameState.paused,
+      dead: gameState.dead,
     });
 
     composer.render();

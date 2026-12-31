@@ -2,6 +2,8 @@ export const PLAYSTATION_PROMPTS = Object.freeze({
   move: 'L-Stick',
   camera: 'R-Stick',
   attack: 'R1 / Square',
+  heavyAttack: 'R2 (Hold)',
+  dashStrike: 'Circle→R1 / L3',
   block: 'L1 / L2',
   roll: 'Circle',
   skill: 'Triangle',
@@ -101,6 +103,10 @@ export function createGamepadInput({
         holdingBlock: false,
         justPressedBlock: false,
         attack: false,
+        holdingHeavy: false,
+        justPressedHeavy: false,
+        justReleasedHeavy: false,
+        dashStrike: false,
         roll: false,
         skill: false,
         estus: false,
@@ -138,6 +144,7 @@ export function createGamepadInput({
     const r2 = isPressed(pad, 7);
     const share = isPressed(pad, 8) || isPressed(pad, 17);
     const options = isPressed(pad, 9);
+    const l3 = isPressed(pad, 10);
     const r3 = isPressed(pad, 11);
     const dUp = isPressed(pad, 12);
     const dDown = isPressed(pad, 13);
@@ -145,7 +152,12 @@ export function createGamepadInput({
     const dRight = isPressed(pad, 15);
 
     const holdingBlock = l1 || l2;
-    const attackHold = r1 || r2 || square;
+    const attackHold = r1 || square;
+    const heavyHold = r2;
+    const wasHeavy = Boolean(prevPressed.get('heavy'));
+    const justPressedHeavy = heavyHold && !wasHeavy;
+    const justReleasedHeavy = !heavyHold && wasHeavy;
+    prevPressed.set('heavy', heavyHold);
 
     const result = {
       connected: true,
@@ -157,6 +169,10 @@ export function createGamepadInput({
       holdingBlock,
       justPressedBlock: consumeEdge('block', holdingBlock),
       attack: consumeEdge('attack', attackHold),
+      holdingHeavy: heavyHold,
+      justPressedHeavy,
+      justReleasedHeavy,
+      dashStrike: consumeEdge('l3', l3),
       roll: consumeEdge('roll', circle),
       skill: consumeEdge('skill', triangle),
       estus: consumeEdge('estus', dUp),
@@ -178,9 +194,11 @@ export function createGamepadInput({
       Math.abs(result.lookY) > 0.01 ||
       holdingBlock ||
       attackHold ||
+      heavyHold ||
       cross ||
       circle ||
       triangle ||
+      l3 ||
       dUp ||
       dDown ||
       dLeft ||

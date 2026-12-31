@@ -179,6 +179,17 @@
                     <span class="skill-chip-cost">30</span>
                   </button>
                   <button
+                    type="button"
+                    class="skill-slot-chip"
+                    data-skill-id="lance"
+                    title="Piercing Skill [4]: Soul Lance (30 Soul) — Forward spectral lance beam piercing all foes in line"
+                  >
+                    <span class="skill-chip-key">4</span>
+                    <span class="skill-chip-icon" data-skill-icon="lance"></span>
+                    <span class="skill-chip-name">LANCE</span>
+                    <span class="skill-chip-cost">30</span>
+                  </button>
+                  <button
                     id="btn-cycle-skill"
                     type="button"
                     class="skill-swap-btn"
@@ -355,6 +366,18 @@
             <div id="combo-window-fill" class="combo-window-fill"></div>
           </div>
         </div>
+
+        <!-- Heavy Charged Attack Meter (appears while holding V / Shift+LMB / R2) -->
+        <div id="heavy-charge-widget" class="heavy-charge-widget hidden" aria-live="off">
+          <div class="heavy-charge-top">
+            <span id="heavy-charge-label" class="heavy-charge-label">CHARGING HEAVY</span>
+            <span id="heavy-charge-pct" class="heavy-charge-pct">0%</span>
+          </div>
+          <div class="heavy-charge-track">
+            <div id="heavy-charge-fill" class="heavy-charge-fill" style="width: 0%"></div>
+            <div class="heavy-charge-sunder-tick" title="Sunder Slam Threshold (70%)"></div>
+          </div>
+        </div>
         <!-- Bonfire Rest Prompt & 'Resting...' Progress Bar -->
         <div id="bonfire-interact-widget" class="bonfire-interact-widget hidden">
           <button id="btn-rest-bonfire" class="bonfire-prompt-btn" type="button">
@@ -471,6 +494,10 @@
               <span class="practice-check-box">○</span>
               <span class="practice-check-name">Defense Skill <kbd>3</kbd>+<kbd>E</kbd></span>
             </div>
+            <div class="practice-check-item" data-drill="lance">
+              <span class="practice-check-box">○</span>
+              <span class="practice-check-name">Soul Lance <kbd>4</kbd>+<kbd>E</kbd></span>
+            </div>
           </div>
         </div>
       </aside>
@@ -499,14 +526,15 @@
 
         <div id="hud-controls-strip" class="hud-controls-strip">
           <span><kbd>WASD</kbd> Move</span>
-          <span><kbd>SPACE</kbd> 8-Way Roll</span>
-          <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Shield Block</span>
-          <span><kbd>R-SHIFT</kbd> / <kbd>LMB</kbd> 5-Hit Combo</span>
+          <span><kbd>SPACE</kbd> Roll</span>
+          <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Block / Parry</span>
+          <span><kbd>LMB</kbd> 5-Hit Combo</span>
+          <span><kbd>V</kbd> / <kbd>Shift+LMB</kbd> Heavy (Hold)</span>
+          <span><kbd>SPACE→LMB</kbd> / <kbd>G</kbd> Dash-Strike</span>
           <span><kbd>E</kbd> Active Skill</span>
-          <span><kbd>H</kbd> Estus Flask</span>
-          <span><kbd>R</kbd> / <kbd>1-3</kbd> Swap Skill</span>
+          <span><kbd>H</kbd> Estus</span>
+          <span><kbd>R</kbd> / <kbd>1-4</kbd> Swap Skill</span>
           <span><kbd>F</kbd> Bonfire / NPC</span>
-          <span><kbd>B</kbd> Sanctuary</span>
           <span><kbd>Q</kbd> Lock-On</span>
         </div>
       </footer>
@@ -517,11 +545,11 @@
           <div class="welcome-eyebrow">DARK FANTASY THIRD-PERSON ACTION</div>
           <h1 id="welcome-title" class="welcome-title">HUSAR SOULS</h1>
           <p class="welcome-subtitle">
-            Choose your battleground. Chain 5-strike saber combos, raise your shield against the Hollow Cultists, roll through lethal cleaves, and unleash your Soul Meter.
+            Choose your battleground. Chain 5-strike saber combos, unleash Charged Heavy Sunder Slams &amp; Dash-Strikes, raise your shield against the Hollow Cultists, and channel your Soul Arts.
           </p>
 
           <div class="welcome-onboarding-strip" aria-label="Quick Start Steps">
-            <div class="onboarding-step"><span class="onboarding-num">1</span><span>Move &amp; strike with <kbd>WASD</kbd> + <kbd>LMB</kbd></span></div>
+            <div class="onboarding-step"><span class="onboarding-num">1</span><span>Strike <kbd>LMB</kbd> · Hold <kbd>V</kbd> Heavy · <kbd>SPACE→LMB</kbd> Dash-Strike</span></div>
             <div class="onboarding-step"><span class="onboarding-num">2</span><span>Parry <kbd>RMB</kbd> or roll <kbd>SPACE</kbd> through glows</span></div>
             <div class="onboarding-step"><span class="onboarding-num">3</span><span>Spend Souls <kbd>B</kbd> · View menu <kbd>C</kbd> / records <kbd>L</kbd></span></div>
           </div>
@@ -547,7 +575,7 @@
                     <kbd class="welcome-key">L-SHIFT</kbd>
                     <kbd class="welcome-key welcome-key-cyan">RMB</kbd>
                   </div>
-                  <span>HOLD SHIELD BLOCK</span>
+                  <span>HOLD SHIELD BLOCK / PARRY</span>
                 </div>
                 <div class="control-key-row">
                   <div class="control-kbd-pair">
@@ -563,10 +591,10 @@
               <div class="control-keys-list">
                 <div class="control-key-row">
                   <div class="control-kbd-pair">
-                    <kbd class="welcome-key">R-SHIFT</kbd>
                     <kbd class="welcome-key welcome-key-gold">LMB</kbd>
+                    <kbd class="welcome-key">V / G</kbd>
                   </div>
-                  <span>5-HIT CHAIN COMBO</span>
+                  <span>COMBO · HEAVY HOLD (V) · DASH-STRIKE (G)</span>
                 </div>
                 <div class="control-key-row">
                   <div class="control-kbd-pair">
@@ -577,9 +605,9 @@
                 <div class="control-key-row">
                   <div class="control-kbd-pair">
                     <kbd class="welcome-key welcome-key-gold">R</kbd>
-                    <kbd class="welcome-key">1-3</kbd>
+                    <kbd class="welcome-key">1-4</kbd>
                   </div>
-                  <span>SWAP SKILL (CLEAVE / SPEED / DEF)</span>
+                  <span>SWAP SKILL (CLEAVE / SPEED / DEF / LANCE)</span>
                 </div>
                 <div class="control-key-row">
                   <div class="control-kbd-pair">
