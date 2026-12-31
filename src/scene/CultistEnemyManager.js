@@ -317,6 +317,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     customName = null,
     maxHpOverride = null,
     staged = false,
+    zoneId = null,
   }) {
     const eliteSpec = isElite && !isBoss
       ? (typeof eliteAffix === 'string'
@@ -508,6 +509,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
 
     const enemy = {
       id: nextEnemyId++,
+      zoneId,
       level,
       name,
       assetKey,

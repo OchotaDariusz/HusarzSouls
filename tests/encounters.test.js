@@ -135,3 +135,39 @@ test('open records persist general progress without granting wave achievements o
   assert.equal(snapshot.totals.totalWavesCleared, 0);
   assert.deepEqual(snapshot.runs.map(r => r.mode), ['open', 'waves']);
 });
+
+test('custom zones create real elite roamers on every map and can revert to automatic spawns', async t => {
+  const basalt = await readFile(new URL('../public/assets/models/volcanic-basalt.glb', import.meta.url));
+  t.mock.method(globalThis, 'fetch', async () => new Response(basalt));
+  const arena = createHeadlessArena(t);
+  globalThis.Image = class { set src(url) { this.onerror(); } };
+  t.after(() => { delete globalThis.Image; });
+  const enemyManager = createCultistEnemyManager(new Scene(), arena);
+  await enemyManager.texturesPromise;
+  const settings = { custom: true, limit: 1, zones: [
+    { id: 8, type: 'eliteElder', x: 27, z: 0, radius: 11, enabled: true, interval: 2, limit: 1 },
+  ] };
+  const director = createEncounters({
+    arena, enemyManager, random: randomStream(), spawnStore: { read: () => structuredClone(settings) },
+  });
+  const player = new Vector3(0, 0, 17);
+  for (const map of ['citadel', 'highlands', 'volcano']) {
+    arena.setWorldMap(map);
+    await arena.whenReady();
+    director.reset('open');
+    director.stage(1);
+    director.populate(1, player);
+    director.tick(2, player, false);
+    const [enemy] = enemyManager.enemies;
+    assert.equal(enemy.zoneId, 8);
+    assert.equal(enemy.assetKey, 'elder');
+    assert.ok(enemy.isElite);
+    const { x, z } = enemy.root.position;
+    assert.ok(Math.hypot(x - 27, z) <= 11);
+  }
+  settings.custom = false;
+  director.refreshSpawns();
+  director.tick(12, player, false);
+  assert.equal(enemyManager.enemies.length, 2);
+  assert.equal(enemyManager.enemies[1].zoneId, null);
+});

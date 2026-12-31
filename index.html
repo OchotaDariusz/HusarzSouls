@@ -950,6 +950,7 @@
               <h2 id="model-editor-title" class="asset-modal-title">3D Model Editor <small id="me-draft" hidden>Unapplied</small></h2>
             </div>
             <div class="me-header-actions">
+              <button id="me-spawns" type="button" class="me-mini-btn" aria-controls="spawn-editor" aria-expanded="false">SPAWN ZONES</button>
               <span id="me-rig-badge" class="me-rig-badge is-none">UNRIGGED</span>
               <span id="me-stats-badge" class="me-stats-badge">0 MESHES</span>
               <button id="me-btn-autorig-top" class="sanctuary-action-btn is-cyan" type="button">
@@ -959,6 +960,35 @@
             </div>
           </div>
 
+          <section id="spawn-editor" hidden aria-label="Open World spawn zones">
+            <div class="sz-map">
+              <strong id="sz-title"></strong>
+              <svg id="sz-plan" role="img" aria-label="Spawn zones on the current battleground. North is negative Z."></svg>
+              <div class="sz-key"><span>◆ Player</span><span>◯ Protected</span><span>● Loaded terrain blockers</span></div>
+              <p>Click the map to add a zone. Drag its number to move it, or edit X and Z.</p>
+            </div>
+            <form id="sz-form">
+              <label class="sz-wide"><input id="sz-custom" type="checkbox" /> Use custom zones in Open World</label>
+              <label>Map population limit<input id="sz-limit" type="number" min="0" required /></label>
+              <button type="button" class="me-mini-btn" id="sz-add">+ Add zone</button>
+              <label class="sz-wide">Selected zone<select id="sz-list"></select></label>
+              <fieldset id="sz-fields" class="sz-wide">
+                <label class="sz-wide">Enemy type<select name="type"></select></label>
+                <label>Center X<input name="x" type="number" required /></label>
+                <label>Center Z<input name="z" type="number" required /></label>
+                <label>Radius (m)<input name="radius" type="number" min="3" required /></label>
+                <label>Zone limit<input name="limit" type="number" min="1" required /></label>
+                <label>Seconds per spawn<input name="interval" type="number" min="1" max="300" required /></label>
+                <label><input name="enabled" type="checkbox" /> Enabled</label>
+                <button type="button" class="me-mini-btn sz-wide" id="sz-remove">Remove selected zone</button>
+              </fieldset>
+              <p class="sz-wide" id="sz-summary"></p>
+              <p class="sz-wide">Spawns occur 15–50 m from you on clear ground. Only one boss can be alive. Changes affect future spawns.</p>
+              <button class="me-mini-btn" type="button" id="sz-reset">Reset to defaults</button>
+              <button class="me-mini-btn" type="submit" id="sz-save">Apply &amp; save</button>
+              <output class="sz-wide" id="sz-status" aria-live="polite"></output>
+            </form>
+          </section>
           <div class="me-top-bar">
             <div class="me-field-inline">
               <label for="me-target-select" class="asset-target-label">TARGET SLOT</label>

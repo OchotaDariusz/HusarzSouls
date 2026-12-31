@@ -416,3 +416,45 @@
   #model-editor-modal :is(.me-footer-actions,.me-control-row) { flex-wrap: wrap; }
   #model-editor-modal .me-viewport-hint { display: none; }
 }
+
+/* The map and model inspectors share a dialog but keep independent drafts. */
+#model-editor-modal.editing-spawns .me-modal-card > :not(.asset-modal-header, #spawn-editor),
+#model-editor-modal.editing-spawns .me-header-actions > :not(#me-spawns, #btn-close-model-editor),
+#spawn-editor [hidden], #spawn-editor[hidden] { display: none !important; }
+#model-editor-modal #me-spawns { border-color: var(--studio-gold); color: var(--studio-gold); }
+#spawn-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, .7fr);
+  gap: 20px;
+  padding: 12px 0;
+  text-align: left;
+}
+.sz-map { background: #0d0c11; text-align: center; padding: 14px; border: 1px solid var(--studio-line); }
+.sz-map strong { font: 600 20px Fraunces, serif; color: var(--studio-gold); }
+#sz-plan { display: block; width: 100%; height: clamp(245px, 51dvh, 550px); touch-action: none; cursor: crosshair; }
+.sz-key { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; font-size: 12px; }
+#spawn-editor p { color: #b8b2a6; font-size: 13px; line-height: 1.5; margin: 4px 0; }
+#sz-form, #sz-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  align-content: start;
+  gap: 12px;
+  border: none;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+.sz-wide { grid-column: 1 / -1; }
+#sz-form label { font-size: 13px; color: #ebe2d3; }
+#sz-form :is(input[type=number],select) {
+  display: block; margin-top: 4px; background: #201f25; color: #ebe2d3;
+  border: 1px solid var(--studio-line); padding: 6px; width: 100%; font: inherit; box-sizing: border-box;
+}
+#sz-form input[type=checkbox] { accent-color: var(--studio-gold); vertical-align: middle; margin-right: 6px; }
+#sz-form #sz-save { background: var(--studio-gold); color: #100f14; }
+#sz-status { font-size: 13px; color: var(--studio-gold); }
+@media (max-width: 760px) {
+  #spawn-editor { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  #sz-plan { height: 32dvh; }
+}
