@@ -1,4 +1,4 @@
-import { footfallSound, guardSound, impactSound, warningSound } from './CombatMix.js';
+import { bossSound, footfallSound, guardSound, impactSound, warningSound } from './CombatMix.js';
 import { createSoundBank } from './SoundBank.js';
 import { createVfxEventBudget } from '../systems/VfxBudget.js';
 
@@ -1273,8 +1273,20 @@ export function createCombatAudio(vfxBudget = null) {
     });
   }
 
-  function playBossPhase2() {
+  function playBossStrike(enemy) {
     if (muted || !ctx) return;
+    const sound = bossSound(enemy, 'Strike');
+    if (!sound) return;
+    const { cue, gain, rate } = sound;
+    if (!samples.play(cue, gain, rate, enemy.root.position)) {
+      samples.play('heavy', gain, rate, enemy.root.position);
+    }
+  }
+
+  function playBossPhase2(enemy) {
+    if (muted || !ctx) return;
+    const sound = enemy && bossSound(enemy, 'Phase');
+    if (sound && samples.play(sound.cue, sound.gain, sound.rate, enemy.root.position)) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -2156,6 +2168,7 @@ export function createCombatAudio(vfxBudget = null) {
     isMuted,
     playUiConfirm,
     playEnemyWindup,
+    playBossStrike,
     updateFootsteps,
     playAttack,
     setTimeScale: scale => samples?.setTimeScale(scale),

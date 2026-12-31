@@ -15,6 +15,12 @@ export const effectFiles = {
   flask: ['characters/flask.wav'], // 5JcOwlXIScM9loWwXb1i
   zombie: ['enemies/zombie.wav', 'enemies/zombie-2.wav', 'enemies/zombie-3.wav'], // WhFIbGrqziNIYRQivQ3r
   elder: ['enemies/elder.wav', 'enemies/elder-2.wav', 'enemies/elder-3.wav'], // PY1ce2E9uDLTBmkmWKwZ
+  colossusPhase: ['enemies/colossusPhase.wav'], // UNPUGBnhIS7dDlEfH6s6
+  colossusStrike: ['enemies/colossusStrike.wav', 'enemies/colossusStrike-2.wav'], // nGcKqytJ0Mkpx7FHF745, t6fc66UmLxud0Y4F8sEj
+  colossusWindup: ['enemies/colossusWindup.wav'], // bd8v44FDytFevItxI37p
+  prelatePhase: ['enemies/prelatePhase.wav'], // 7hVNdT92Th2hIpdsmAPK
+  prelateStrike: ['enemies/prelateStrike.wav'], // PoqKtJHi1LL67VTQM2i8
+  prelateWindup: ['enemies/prelateWindup.wav'], // oyP6cHtDe6CnahIXA7WR
   boss: ['enemies/boss.wav', 'enemies/boss-2.wav'], // 3E7g2rrreD0S9lw8idpT, 6Dko5IEpevdulgj9q3Ac
   death: ['enemies/death.wav', 'enemies/death-2.wav'], // XAmdlqFhvwjvRCnRl59L, lo5tlYx9n9anIG1rl7sj
   halvar: ['npcs/halvar.wav'], // PkE8KBpC5ycBtxmuy0rs

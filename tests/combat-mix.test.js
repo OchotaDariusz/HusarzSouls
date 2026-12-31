@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COMBO_STRIKES, SPECIAL_STRIKES } from '../src/scene/HusarKnightBuilder.js';
 import { computeHeavyReleaseStats } from '../src/systems/HeavyCombatCurve.js';
-import { attackSound, footfallSound, guardSound, impactSound, warningSound } from '../src/audio/CombatMix.js';
+import { bosses } from '../src/scene/BossProfiles.js';
+import { bossSound, attackSound, footfallSound, guardSound, impactSound, warningSound } from '../src/audio/CombatMix.js';
 import { effectFiles } from '../src/audio/effectFiles.js';
 import { readFile } from 'node:fs/promises';
 
@@ -63,4 +64,28 @@ test('phase two warnings and footsteps respond to real animation timing', () => 
   assert.equal(warningSound({ assetKey: 'elder', windupDuration: 0.82 }).rate, 1);
   assert.ok(footfallSound(7, false).rate > footfallSound(5.6, false).rate);
   assert.ok(footfallSound(3.5, true).gain < footfallSound(5.6, false).gain);
+});
+
+test('boss warnings fit their animations and impacts follow phase speed', async () => {
+  for (const [assetKey, prefix] of [['boss', 'prelate'], ['colossus', 'colossus']]) {
+    const { windup, strike } = bosses[assetKey];
+    const enemy = { isBoss: true, assetKey, windupDuration: windup, strikeDuration: strike };
+    const warning = warningSound(enemy);
+    const impact = bossSound(enemy, 'Strike');
+    assert.equal(warning.cue, prefix + 'Windup');
+    assert.equal(impact.cue, prefix + 'Strike');
+    const wav = await readFile(new URL('../public/assets/audio/' + effectFiles[warning.cue][0], import.meta.url));
+    const duration = wav.readUInt32LE(40) / wav.readUInt32LE(28);
+    assert.equal(duration / warning.rate, windup);
+    for (const file of effectFiles[impact.cue]) assert.ok(await peakSeconds(file) <= 0.06, file);
+    enemy.phase2 = true;
+    enemy.windupDuration *= 0.72;
+    enemy.strikeDuration *= 0.86;
+    assert.equal(bossSound(enemy, 'Phase').cue, prefix + 'Phase');
+    const fast = warningSound(enemy);
+    const slam = bossSound(enemy, 'Strike');
+    assert.ok(Math.abs(duration / fast.rate - enemy.windupDuration) < 0.001);
+    assert.ok(Math.abs(strike / slam.rate - enemy.strikeDuration) < 0.001);
+    assert.ok(fast.gain > warning.gain && slam.gain > impact.gain && slam.gain < 1);
+  }
 });

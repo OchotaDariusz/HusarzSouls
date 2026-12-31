@@ -92,7 +92,7 @@ function loadRawImage(url) {
   });
 }
 
-export function createCultistEnemyManager(scene, arena, onWindup = null) {
+export function createCultistEnemyManager(scene, arena, onWindup = null, onBossStrike = null, onBossPhase2 = null) {
   const enemies = [];
   const preloadedWaves = new Map();
   let preloadGeneration = 0;
@@ -823,6 +823,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
       enemy.strikeDuration *= 0.86;
       enemy.recoverDuration *= 0.65;
       enemy.attackDamage = Math.round(enemy.attackDamage * 1.22);
+      onBossPhase2?.(enemy);
       enemy.enemySlashMat.color.setHex(enemy.assetKey === 'colossus' ? 0xff7624 : 0xd9145a);
       enemy.enemySlashMesh.scale.setScalar(enemy.scale * 1.18);
     }
@@ -1236,6 +1237,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
 
         if (!e.didStrikeDamage && p >= STRIKE_CONTACT) {
           e.didStrikeDamage = true;
+          if (e.isBoss) onBossStrike?.(e);
           if (!playerInSafeArea && dist <= e.attackRange + 0.55) {
             onEnemyStrikePlayer(e);
           }
