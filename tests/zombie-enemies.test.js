@@ -14,13 +14,13 @@ for (const [key, config] of Object.entries(enemies)) {
 }
 const { elder } = models;
 
-async function setup(onWindup) {
+async function setup(...events) {
   // Exercise the real manager in Node without decoding the fallback sprites.
   globalThis.Image = class { set src(url) { this.onerror(); } };
   globalThis.document = { createElement: () => ({
     getContext: () => ({ fillRect() {}, beginPath() {}, arc() {}, fill() {} }),
   }) };
-  const manager = createCultistEnemyManager(new Scene(), { arenaRadius: 40, obstacles: [] }, onWindup);
+  const manager = createCultistEnemyManager(new Scene(), { arenaRadius: 40, obstacles: [] }, ...events);
   await manager.texturesPromise;
   delete globalThis.Image;
   delete globalThis.document;
@@ -93,7 +93,8 @@ test('passive, safe area, chase, hit, interrupted windup and practice refill', a
 
 for (const preset of ['boss', 'colossus']) {
   test(`${preset} contact tracks both phase timings and the riposte window interrupts recovery`, async () => {
-    const m = await setup();
+    const contacts = [], phases = [];
+    const m = await setup(null, e => contacts.push(e), e => phases.push(e));
     m.spawnPracticeTargets({ preset, aiActive: true });
     const e = m.enemies[0];
     let hits = 0;
@@ -106,6 +107,7 @@ for (const preset of ['boss', 'colossus']) {
       tick(e.windupDuration);
       assert.equal(clip(e), 'Strike');
       tick(e.strikeDuration * (STRIKE_CONTACT - 0.01));
+      assert.equal(contacts.length, phase - 1);
       assert.equal(hits, phase - 1);
       tick(e.strikeDuration * 0.02);
       assert.equal(hits, phase);
@@ -113,6 +115,9 @@ for (const preset of ['boss', 'colossus']) {
       tick(e.strikeDuration * (1 - STRIKE_CONTACT));
       assert.equal(clip(e), 'Recover');
       assert.equal(hits, phase);
+      assert.equal(contacts.length, phase);
+      assert.equal(contacts.at(-1), e);
+      assert.equal(phases.length, phase - 1);
       if (phase === 1) tick(e.recoverDuration);
     }
     m.applyDamage(e, 1, null, 0.5, e.maxStun);
@@ -221,4 +226,19 @@ test('waves alternate giant bosses with matching practice stats and phase-two au
   }
   assert.ok(profiles.get('colossus').scale > profiles.get('boss').scale);
   assert.ok(profiles.get('colossus').windupDuration > profiles.get('boss').windupDuration);
+});
+
+test('boss strike audio survives a dodge but not a canceled swing', async () => {
+  for (const cancel of [true, false]) {
+    const contacts = [];
+    const m = await setup(null, enemy => contacts.push(enemy));
+    m.spawnPracticeTargets({ preset: 'colossus', aiActive: true });
+    const e = m.enemies[0];
+    const tick = (dt, z, safe = false) => m.update(dt, 1, new Vector3(0, 0, z), camera, () => assert.fail('unexpected hit'), safe);
+    tick(0.01, 16.6);
+    tick(e.windupDuration, 16.6);
+    assert.equal(clip(e), 'Strike');
+    tick(e.strikeDuration * 0.5, 0, cancel);
+    assert.equal(contacts.length, cancel ? 0 : 1);
+  }
 });

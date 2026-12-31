@@ -31,12 +31,27 @@ export function guardSound(damage, parry) {
   return { gain: (parry ? 0.74 : 0.55) + force * 0.21, rate: 1.09 - 0.21 * force };
 }
 
+// Rendered warnings span a full windup. Strike tails start at the contact frame.
+export function bossSound(enemy, event) {
+  const profile = bosses[enemy.assetKey];
+  if (!enemy.isBoss || !profile) return null;
+  const giant = enemy.assetKey === 'colossus';
+  const cue = (giant ? 'colossus' : 'prelate') + event;
+  if (event === 'Phase') return { cue, gain: 0.84, rate: 1 };
+  const warning = event === 'Windup';
+  const base = warning ? profile.windup : profile.strike;
+  const duration = warning ? enemy.windupDuration : enemy.strikeDuration;
+  const gain = warning ? (giant ? 0.67 : 0.62) : (giant ? 0.8 : 0.75);
+  return { cue, rate: clamp(base / (duration || base), 0.8, 1.5), gain: gain * (enemy.phase2 ? 1.16 : 1) };
+}
+
 export function warningSound(enemy) {
+  const boss = bossSound(enemy, 'Windup');
+  if (boss) return boss;
   const cue = enemy.isBoss ? 'boss' : enemy.assetKey === 'elder' ? 'elder' : 'zombie';
-  const normal = enemy.isBoss ? (bosses[enemy.assetKey] || bosses.boss).windup : cue === 'elder' ? 0.82 : 0.6;
+  const normal = enemy.isBoss ? bosses.boss.windup : cue === 'elder' ? 0.82 : 0.6;
   const rate = clamp(normal / (enemy.windupDuration || normal), 0.8, 1.4);
-  const pitch = enemy.assetKey === 'colossus' ? 0.76 : 1;
-  return { cue, rate: rate * pitch, gain: (enemy.isBoss ? 0.82 : 0.62) * Math.sqrt(rate) };
+  return { cue, rate, gain: (enemy.isBoss ? 0.82 : 0.62) * Math.sqrt(rate) };
 }
 
 export function footfallSound(speed, blocking) {

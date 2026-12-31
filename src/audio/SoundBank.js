@@ -4,6 +4,8 @@ import { effectFiles } from './effectFiles.js';
 // Only these one-shots follow combat slow motion. Menu feedback, NPCs and loops use real time.
 const combatCues = new Set([
   'swing', 'heavy', 'hit', 'critical', 'dash', 'parry', 'block', 'lance',
+  'prelateWindup', 'prelateStrike', 'prelatePhase',
+  'colossusWindup', 'colossusStrike', 'colossusPhase',
   'step', 'roll', 'hurt', 'zombie', 'elder', 'boss', 'death',
 ]);
 

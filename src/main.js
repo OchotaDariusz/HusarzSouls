@@ -374,7 +374,9 @@ async function initHusarSouls() {
   const tmpVfxOrigin = new THREE.Vector3();
   const audio = createCombatAudio(vfxBudget);
   audio.setMuted(!settings.audioEnabled);
-  const enemyManager = createCultistEnemyManager(scene, arena, audio.playEnemyWindup);
+  const enemyManager = createCultistEnemyManager(
+    scene, arena, audio.playEnemyWindup, audio.playBossStrike, audio.playBossPhase2
+  );
   document.addEventListener('click', event => {
     const button = event.target.closest?.('button');
     if (!button || button.disabled) return;
@@ -3217,7 +3219,6 @@ async function initHusarSouls() {
 
           if (enemy.justEnteredPhase2) {
             enemy.justEnteredPhase2 = false;
-            audio.playBossPhase2();
             camState.shake = Math.max(camState.shake, 0.32);
             hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
             hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
@@ -3553,7 +3554,6 @@ async function initHusarSouls() {
 
         if (enemy.justEnteredPhase2) {
           enemy.justEnteredPhase2 = false;
-          audio.playBossPhase2();
           camState.shake = Math.max(camState.shake, 0.32);
           hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
           hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
@@ -3672,7 +3672,6 @@ async function initHusarSouls() {
         }
         if (enemy.justEnteredPhase2) {
           enemy.justEnteredPhase2 = false;
-          audio.playBossPhase2();
           camState.shake = Math.max(camState.shake, 0.32);
           hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
           spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss', { priority: true });
@@ -3806,7 +3805,6 @@ async function initHusarSouls() {
         }
         if (enemy.justEnteredPhase2) {
           enemy.justEnteredPhase2 = false;
-          audio.playBossPhase2();
           camState.shake = Math.max(camState.shake, 0.32);
           hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
           hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
