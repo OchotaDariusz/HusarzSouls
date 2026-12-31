@@ -13,14 +13,15 @@
     "build": "vite build",
     "prelint": "[ -d node_modules/.bin ] || bun install || npm install",
     "lint": "tsc --noEmit",
-    "preview": "vite preview --port=3000 --host=0.0.0.0",
+    "preview": "npm run build && wrangler dev",
     "electron:dev": "node electron/dev.mjs",
     "electron:start": "vite build && electron .",
     "electron:pack": "vite build && electron-builder --dir",
     "electron:build": "vite build && electron-builder",
     "electron:build:linux": "vite build && electron-builder --linux",
     "electron:build:win": "vite build && electron-builder --win",
-    "electron:build:mac": "vite build && electron-builder --mac"
+    "electron:build:mac": "vite build && electron-builder --mac",
+    "deploy": "npm run build && wrangler deploy"
   },
   "build": {
     "appId": "com.husarsouls.game",
@@ -67,12 +68,14 @@
     "vite": "^8.4.6"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.1",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "electron": "^45.8.3",
     "electron-builder": "^26.18.1",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "wrangler": "^4.177.0"
   },
   "overrides": {
     "js-yaml": "^4.3.3",
