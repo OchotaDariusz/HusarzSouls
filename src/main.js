@@ -376,6 +376,7 @@ async function initHusarSouls() {
   const vfxBudget = createVfxEventBudget();
   const tmpVfxOrigin = new THREE.Vector3();
   const audio = createCombatAudio(vfxBudget);
+  audio.setKnightVoice(settings.knightVariant);
   audio.setMuted(!settings.audioEnabled);
   const enemyManager = createCultistEnemyManager(
     scene, arena, audio.playEnemyWindup, audio.playBossStrike, audio.playBossPhase2
@@ -1493,6 +1494,7 @@ async function initHusarSouls() {
   chooser.addEventListener('change', ({ target }) => {
     settings.knightVariant = target.value;
     assetManager.selectKnight(target.value);
+    audio.setKnightVoice(target.value);
     hud.renderAssetSlots();
     saveGameSettings(settings);
   });
@@ -1548,6 +1550,7 @@ async function initHusarSouls() {
       if (fallback && !fallback.checked) {
         fallback.checked = true;
         assetManager.selectKnight(fallback.value);
+        audio.setKnightVoice(fallback.value);
         hud.renderAssetSlots();
       }
       chooser.querySelector('small').textContent = fallback
@@ -3077,7 +3080,7 @@ async function initHusarSouls() {
         rumbleWeak: 0.25,
         rumbleMs: 95,
       });
-      audio.playPlayerHurt(mitigatedIncoming);
+      audio.playPlayerHurt(mitigatedIncoming, { lethal: player.hp <= 0 && !gameState.practiceMode });
       hud.triggerBloodSplatter(Math.min(1.25, 0.75 + mitigatedIncoming / 35));
       tmpVfxOrigin.set(player.pos.x, 1.05, player.pos.z);
       spawnSparks(tmpVfxOrigin, defenseBuffActive ? 0xffd25a : 0xff3b48, 12);
@@ -3102,6 +3105,7 @@ async function initHusarSouls() {
   function triggerPlayerDeath(cause = 'Hollow Cultist') {
     if (gameState.dead || gameState.practiceMode) return;
     gameState.dead = true;
+    audio.playPlayerDeath();
     preparation.reset();
     player.isDrinkingEstus = false;
     gameState.deaths += 1;
@@ -3186,6 +3190,7 @@ async function initHusarSouls() {
           camState.shake = Math.max(camState.shake, isSpikes ? 0.2 : 0.14);
           arena.triggerHazardVisual(h);
           audio.playHazardHit(h.type);
+          if (player.hp > 0) audio.playPlayerHurt(dmg, { hazard: true });
           hud.triggerBloodSplatter(0.65);
           spawnSparks(
             new THREE.Vector3(player.pos.x, 0.75, player.pos.z),
