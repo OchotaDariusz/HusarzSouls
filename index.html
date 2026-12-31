@@ -942,7 +942,7 @@
           <div class="asset-modal-header">
             <div>
               <div class="welcome-eyebrow">3D ASSET STUDIO &amp; HUMANOID AUTO-RIGGER</div>
-              <h2 id="model-editor-title" class="asset-modal-title">3D MODEL ASSET EDITOR</h2>
+              <h2 id="model-editor-title" class="asset-modal-title">3D Model Editor <small id="me-draft" hidden>Unapplied</small></h2>
             </div>
             <div class="me-header-actions">
               <span id="me-rig-badge" class="me-rig-badge is-none">UNRIGGED</span>
@@ -1015,7 +1015,7 @@
             </div>
           </div>
 
-          <div id="me-feedback" class="sanctuary-feedback hidden"></div>
+          <div id="me-feedback" role="status" class="sanctuary-feedback hidden"></div>
 
           <div id="me-integrity-panel" class="me-integrity-panel hidden" aria-live="polite">
             <div class="me-integrity-head">
@@ -1040,7 +1040,7 @@
                 <div id="me-outliner-list" class="me-outliner-list"></div>
               </div>
 
-              <div class="me-tabs" role="tablist">
+              <div class="me-tabs" role="group" aria-label="Inspector tools">
                 <button class="me-tab-btn is-active" type="button" data-me-tab="transform">TRANSFORM</button>
                 <button class="me-tab-btn" type="button" data-me-tab="material">MATERIAL</button>
                 <button class="me-tab-btn" type="button" data-me-tab="vertex">VERTEX PAINTER</button>
@@ -1482,7 +1482,7 @@
                 </div>
 
                 <div class="me-vp-actions">
-                  <button id="me-vp-undo" class="me-mini-btn" type="button" disabled>UNDO</button>
+                  <button id="me-vp-undo" title="Undo paint (Ctrl or Cmd + Z)" class="me-mini-btn" type="button" disabled>UNDO</button>
                   <button id="me-vp-fill" class="me-mini-btn" type="button">FILL MESH</button>
                   <button id="me-vp-reset" class="me-mini-btn" type="button">RESET WHITE</button>
                 </div>

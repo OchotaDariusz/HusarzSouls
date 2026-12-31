@@ -373,6 +373,12 @@ export class SkinnedMesh extends Mesh {
     this.bindMatrixInverse.copy(this.bindMatrix).invert();
   }
 
+  // Picking and vertex painting need the pose actually submitted to PlayCanvas.
+  get renderedPositions() {
+    return this._skinnedPositions?.length === this.geometry?.attributes.position?.array.length
+      ? this._skinnedPositions : null;
+  }
+
   getVertexPosition(index, target = new Vector3()) {
     const pos = this.geometry?.attributes?.position;
     if (!pos) return target.set(0, 0, 0);
@@ -520,7 +526,7 @@ export class SkinnedMesh extends Mesh {
 
     const pcMesh = this.geometry.getPlayCanvasMesh(device, { dynamic: Boolean(deformed) });
     if (!pcMesh) return;
-    if (deformed && this._skinPoseDirty) {
+    if (deformed && (this._skinPoseDirty || this._lastPcMesh !== pcMesh)) {
       pcMesh.setPositions(deformed);
       if (this._skinnedNormals) pcMesh.setNormals(this._skinnedNormals);
       pcMesh.update(pc.PRIMITIVE_TRIANGLES, true);

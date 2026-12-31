@@ -2716,7 +2716,7 @@ async function initHusarSouls() {
       }
     }
 
-    if (isTypingInField) {
+    if (modelEditor?.isOpen() || isTypingInField) {
       return;
     }
 

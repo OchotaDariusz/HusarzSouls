@@ -1115,6 +1115,7 @@ export class Raycaster {
 
     let bestDist = Infinity;
     let bestPoint = null;
+    const rendered = mesh.renderedPositions;
     let bestFaceIndex = -1;
     let bestNormal = null;
 
@@ -1122,9 +1123,15 @@ export class Raycaster {
       const i0 = index ? index.getX(t * 3) : t * 3;
       const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
       const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
-      v0.fromBufferAttribute(pos, i0);
-      v1.fromBufferAttribute(pos, i1);
-      v2.fromBufferAttribute(pos, i2);
+      if (rendered) {
+        v0.fromArray(rendered, i0 * 3);
+        v1.fromArray(rendered, i1 * 3);
+        v2.fromArray(rendered, i2 * 3);
+      } else {
+        v0.fromBufferAttribute(pos, i0);
+        v1.fromBufferAttribute(pos, i1);
+        v2.fromBufferAttribute(pos, i2);
+      }
 
       e1.subVectors(v1, v0);
       e2.subVectors(v2, v0);
