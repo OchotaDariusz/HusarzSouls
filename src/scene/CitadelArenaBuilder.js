@@ -1438,6 +1438,15 @@ ${grassMixBlock}
     activeNpcId = npcId;
   }
 
+  function setSanctuaryNpcModel(id, model) {
+    const npc = npcs.find(candidate => candidate.id === id);
+    if (!npc) return;
+    npc.group.remove(npc.body);
+    npc.body = model;
+    npc.propGroup = null;
+    npc.group.add(model);
+  }
+
   // Dynamic Perimeter Gothic Battlement Walls (rebuilt to fit expanding circumference & pushed radially)
   const perimeterWallGroup = new THREE.Group();
   root.add(perimeterWallGroup);
@@ -2320,8 +2329,13 @@ ${grassMixBlock}
     sanctuaryWardMat.opacity = 0.22 + Math.sin(elapsed * 2.1) * 0.06;
 
     for (const npc of npcs) {
-      npc.body.position.y = Math.sin(elapsed * 2.0 + npc.phase) * 0.022;
-      npc.propGroup.rotation.x = Math.sin(elapsed * 1.8 + npc.phase) * 0.04;
+      if (npc.propGroup) {
+        npc.body.position.y = Math.sin(elapsed * 2.0 + npc.phase) * 0.022;
+        npc.propGroup.rotation.x = Math.sin(elapsed * 1.8 + npc.phase) * 0.04;
+      } else {
+        // The unrigged models breathe subtly around their grounded pivot.
+        npc.body.scale.y = 1 + Math.sin(elapsed * 2.0 + npc.phase) * 0.0035;
+      }
       const isHighlighted = npc.id === activeNpcId;
       npc.ringMat.opacity = isHighlighted
         ? 0.72 + Math.sin(elapsed * 6.5) * 0.18
@@ -2411,6 +2425,7 @@ ${grassMixBlock}
     sanctuaryRadius,
     npcs,
     setActiveNpcHighlight,
+    setSanctuaryNpcModel,
     getVisualRadius: () => currentVisualRadius,
     getWaveRadius: (wave = currentExpandedWave) => waveRadius(wave),
     getCurrentWaveExpansion: () => currentExpandedWave,

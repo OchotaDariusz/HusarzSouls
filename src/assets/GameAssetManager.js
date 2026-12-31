@@ -164,6 +164,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       maxAnisotropy: renderer?.capabilities?.getMaxAnisotropy?.() || 4,
     },
     {
+      onSanctuaryNpcLoaded: arena?.setSanctuaryNpcModel,
       onWorldShapeLoaded(modelGroup, sourceName) {
         const preAudit = inspectModelTextureMaps(modelGroup);
         modelGroup.userData.glbUploadAudit = {

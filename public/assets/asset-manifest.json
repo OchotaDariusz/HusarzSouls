@@ -33,6 +33,28 @@
       }
     }
   },
+  "sanctuary": {
+    "halvar": {
+      "modelUrl": "./assets/models/halvar.glb",
+      "targetHeight": 1.88,
+      "rotationY": -1.57079633,
+      "offsetX": -0.05,
+      "offsetZ": 0.3
+    },
+    "vespera": {
+      "modelUrl": "./assets/models/vespera.glb",
+      "targetHeight": 1.81,
+      "rotationY": -1.57079633,
+      "offsetZ": 0.08
+    },
+    "torin": {
+      "modelUrl": "./assets/models/torin.glb",
+      "targetHeight": 1.96,
+      "rotationY": -1.57079633,
+      "offsetX": -0.045,
+      "offsetZ": 0.22
+    }
+  },
   "player": {
     "modelUrl": "./assets/models/knight.glb",
     "targetHeight": 1.88,

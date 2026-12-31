@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { Scene } from '../src/engine/index.js';
-import { buildCitadelArena } from '../src/scene/CitadelArenaBuilder.js';
+import { createHeadlessArena } from './headless-arena.js';
 import { worldMapId } from '../src/scene/WorldMaps.js';
 
 test('Caldera keeps five times the playable area through expansion, switches and reset', async (t) => {
@@ -11,16 +10,7 @@ test('Caldera keeps five times the playable area through expansion, switches and
     assert.equal(url, './assets/models/volcanic-basalt.glb');
     return new Response(glb);
   });
-  // The headless scene uses real geometry, materials and GLB decoding, without rasterization.
-  const ctx = {
-    fillRect() {}, strokeRect() {}, beginPath() {}, lineTo() {}, moveTo() {}, stroke() {},
-    fill() {}, arc() {}, quadraticCurveTo() {}, bezierCurveTo() {}, putImageData() {},
-    createRadialGradient: () => ({ addColorStop() {} }),
-    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
-  };
-  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
-  t.after(() => { delete globalThis.document; });
-  const arena = buildCitadelArena(new Scene());
+  const arena = createHeadlessArena(t);
   const waves = [1, 2, 4, 8, 9, 20];
   const original = waves.map(w => arena.getWaveRadius(w));
   assert.equal(worldMapId('unknown'), 'citadel');

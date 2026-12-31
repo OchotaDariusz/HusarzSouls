@@ -409,6 +409,22 @@
         state.handlers.onEnemyTexturesLoaded?.(enemyKey, eTex, 'manifest');
       }
     }
+
+    // Equipment is part of each mesh, so its bounds can be offset from the feet.
+    if (state.handlers.onSanctuaryNpcLoaded) {
+      await Promise.all(Object.entries(manifest.sanctuary || {}).map(async ([id, cfg]) => {
+        if (!cfg?.modelUrl) return;
+        try {
+          const loaded = await loadModelFromUrl(cfg.modelUrl, getExt(cfg.modelUrl), null);
+          const model = normalizeModelScaleAndGround(loaded.scene, cfg.targetHeight || 1.88, null);
+          model.rotation.y = cfg.rotationY || 0;
+          model.position.set(cfg.offsetX || 0, 0, cfg.offsetZ || 0);
+          state.handlers.onSanctuaryNpcLoaded(id, model);
+        } catch (err) {
+          console.warn(`[ExternalAssetLoader] Failed sanctuary model ${id}:`, err);
+        }
+      }));
+    }
   }
 
   /**
