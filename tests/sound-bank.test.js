@@ -111,3 +111,22 @@ test('slow motion retimes active and new combat voices and leaves UI playback al
   assert.equal(played[0].playbackRate.value, 1.2);
   assert.equal(played[2].playbackRate.value, 0.9);
 });
+
+test('knight vocals interrupt each other without cutting weapon or armor audio', async () => {
+  const { ctx, output, played } = audioFixture();
+  const files = { maleAttack: ['a'], swing: ['b'], maleHurt: ['c'], roll: ['d'], maleDeath: ['e'] };
+  const bank = createSoundBank(ctx, output, null, files, async path => path);
+  await bank.ready;
+  bank.setTimeScale(0.64);
+  bank.play('maleAttack', 0.3, 1.1);
+  assert.equal(played[0].playbackRate.value, 1.1 * 0.8);
+  bank.play('swing', 0.6);
+  bank.play('maleHurt', 0.5);
+  assert.ok(played[0].stopped);
+  bank.play('roll', 0.4);
+  bank.play('maleDeath', 0.7);
+  assert.ok(played[2].stopped);
+  bank.fadeVocal();
+  assert.ok(played[4].stopped);
+  assert.ok(!played[1].stopped && !played[3].stopped);
+});

@@ -11,6 +11,11 @@ export const effectFiles = {
   critical: ['combat/critical-2.wav', 'combat/critical-3.wav'], // hit + parry
   step: ['characters/step.wav', 'characters/step-2.wav', 'characters/step-3.wav'], // xzC6nX6LFjuQa13sGuEb
   roll: ['characters/roll.wav', 'characters/roll-2.wav', 'characters/roll-3.wav'], // OaLJ3xK5RPJW9mvxFiMa
+  maleAttack: ['characters/maleAttack.wav', 'characters/maleAttack-2.wav', 'characters/maleAttack-3.wav'], // OYD1wywExt073o6dIQc7, YHcP3GTlwnuDIg4OHaAJ, Z5HbRbiwYGQnZxf5Jchd
+  maleHeavy: ['characters/maleHeavy.wav', 'characters/maleHeavy-2.wav', 'characters/maleHeavy-3.wav'], // aPkTP1VdZ6bt5EFgAC2C, oso8c1dd2gTwJXk8vvBv, z1gCnfKlyyMR23Chkl7y
+  maleRoll: ['characters/maleRoll.wav', 'characters/maleRoll-2.wav'], // 87LkneV39jvVS89YbS3M, ezOpXkeXKGq6d9KcRBT9
+  maleHurt: ['characters/maleHurt.wav', 'characters/maleHurt-2.wav', 'characters/maleHurt-3.wav'], // 4vgCsBMrxjNb7pED98le, 80Whc2gRkkfPYqnNHmOj, iTjTV0lcyd4WlQp8lDmC
+  maleDeath: ['characters/maleDeath.wav', 'characters/maleDeath-2.wav'], // 9Hh0DIMczUaGE8hdBqdn, hJ8rTn5NL9Skk7gO8o1L
   hurt: ['characters/hurt.wav', 'characters/hurt-2.wav', 'characters/hurt-3.wav'], // KVULb3Pn3Znh2D3CYKLD
   flask: ['characters/flask.wav'], // 5JcOwlXIScM9loWwXb1i
   zombie: ['enemies/zombie.wav', 'enemies/zombie-2.wav', 'enemies/zombie-3.wav'], // WhFIbGrqziNIYRQivQ3r

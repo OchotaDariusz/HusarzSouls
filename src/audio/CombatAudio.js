@@ -8,6 +8,16 @@ export function createCombatAudio(vfxBudget = null) {
   let masterGain = null;
   let spatialGain = null;
   let samples = null;
+  let maleKnight = false;
+
+  function setKnightVoice(variant) {
+    samples?.fadeVocal();
+    maleKnight = variant === 'male';
+  }
+
+  function playPlayerDeath() {
+    if (maleKnight && !muted && samples) samples.play('maleDeath', 0.77);
+  }
   let fireLoop = null;
   let firePanner = null;
   let stepDistance = 0;
@@ -822,6 +832,11 @@ export function createCombatAudio(vfxBudget = null) {
 
   function playAttack({ cue, gain, rate, step, sunder }) {
     if (muted || !ctx || !audioBudget.tryConsumeSoundEvent(cue, 40)) return;
+    if (maleKnight) {
+      const heavy = cue === 'heavy';
+      const pitch = Math.max(0.9, Math.min(1.12, Math.sqrt(rate)));
+      samples.play(heavy ? 'maleHeavy' : 'maleAttack', gain * (heavy ? 0.65 : 0.5), pitch);
+    }
     if (samples.play(cue, gain, rate)) return;
     if (cue === 'dash') playDashStrike();
     else if (cue === 'heavy') playHeavyRelease(sunder);
@@ -1063,7 +1078,9 @@ export function createCombatAudio(vfxBudget = null) {
 
   function playRoll(speed) {
     if (muted || !ctx) return;
-    if (!audioBudget.tryConsumeSoundEvent('roll', 100) || samples.play('roll', 0.52 * Math.sqrt(speed), speed)) return;
+    if (!audioBudget.tryConsumeSoundEvent('roll', 100)) return;
+    if (maleKnight) samples.play('maleRoll', 0.29, Math.sqrt(speed));
+    if (samples.play('roll', 0.52 * Math.sqrt(speed), speed)) return;
     const now = ctx.currentTime;
 
     // 1. Airy wind-swoosh sweep as the knight lunges into the roll
@@ -1133,11 +1150,12 @@ export function createCombatAudio(vfxBudget = null) {
     bodyOsc.stop(now + 0.16);
   }
 
-  function playPlayerHurt(damage) {
+  function playPlayerHurt(damage, { lethal = false, hazard = false } = {}) {
+    if (maleKnight ? lethal : hazard) return;
     if (muted || !ctx) return;
     if (!audioBudget.tryConsumeSoundEvent('playerHurt', 65)) return;
     const severity = Math.min(1, damage / 35);
-    if (samples.play('hurt', 0.44 + severity * 0.38, 1.08 - severity * 0.18)) return;
+    if (samples.play(maleKnight ? 'maleHurt' : 'hurt', 0.44 + severity * 0.38, 1.08 - severity * 0.18)) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -2195,6 +2213,8 @@ export function createCombatAudio(vfxBudget = null) {
     playLockOn,
     playRiposteOpen,
     playSoulEchoRetrieve,
+    setKnightVoice,
+    playPlayerDeath,
     playPlayerHurt,
     playSoulSpecial,
     playBonfireRest,

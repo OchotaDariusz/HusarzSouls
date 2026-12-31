@@ -2,7 +2,9 @@
 import { effectFiles } from './effectFiles.js';
 
 // Only these one-shots follow combat slow motion. Menu feedback, NPCs and loops use real time.
+const knightVocals = new Set(['maleAttack', 'maleHeavy', 'maleRoll', 'maleHurt', 'maleDeath']);
 const combatCues = new Set([
+  ...knightVocals,
   'swing', 'heavy', 'hit', 'critical', 'dash', 'parry', 'block', 'lance',
   'prelateWindup', 'prelateStrike', 'prelatePhase',
   'colossusWindup', 'colossusStrike', 'colossusPhase',
@@ -31,6 +33,15 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
   const last = new Map();
   const voices = new Map();
   let tempo = 1;
+  let vocal = null;
+
+  // A new exertion or pain reaction interrupts the previous breath, never the weapon layer.
+  function fadeVocal() {
+    if (!vocal) return;
+    vocal.volume.gain.setTargetAtTime(0, ctx.currentTime, 0.006);
+    vocal.source.stop(ctx.currentTime + 0.03);
+    vocal = null;
+  }
   const queue = Object.entries(files).flatMap(([cue, paths]) =>
     paths.map((path, take) => ({ cue, path, take }))
   ).sort((a, b) => a.take - b.take);
@@ -64,6 +75,10 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
     source.playbackRate.value = combat ? rate * tempo : rate;
     const volume = ctx.createGain();
     volume.gain.value = gain;
+    if (knightVocals.has(cue)) {
+      fadeVocal();
+      vocal = { source, volume };
+    }
     const panner = position ? spatialPanner() : null;
     if (panner) {
       const { x, z } = position;
@@ -79,6 +94,7 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
     volume.connect(panner || output);
     voices.set(source, combat ? rate : null);
     source.onended = () => {
+      if (vocal?.source === source) vocal = null;
       voices.delete(source);
       source.disconnect();
       volume.disconnect();
@@ -114,9 +130,10 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
   }
 
   function stopVoices() {
+    vocal = null;
     for (const voice of voices.keys()) voice.stop();
     voices.clear();
   }
 
-  return { ready, play, loop, setTimeScale, stopVoices };
+  return { ready, play, loop, setTimeScale, stopVoices, fadeVocal };
 }
