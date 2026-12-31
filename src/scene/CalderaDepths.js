@@ -264,23 +264,27 @@ export function buildCalderaDepths(radius, baseRadius, waveStep) {
     }
   }
   // Tripo export is centred, one unit tall. Reuse its buffers and PBR textures.
-  new THREE.GLTFLoader().load('./assets/models/volcanic-basalt.glb', ({ scene }) => {
-    scene.traverse((node) => {
-      if (!node.isMesh) return;
-      node.material.emissive.setHex(0xffffff);
-      node.material.pcShaderKey = 'caldera-basalt';
-      node.material.pcShaderHook = emissionChunk(`
-        void getEmission() {
-          float lava = smoothstep(0.14, 0.55, dAlbedo.r - dAlbedo.b);
-          dEmission = dAlbedo * lava * 2.6;
-        }`);
+  const readyPromise = new Promise((resolve) => {
+    new THREE.GLTFLoader().load('./assets/models/volcanic-basalt.glb', ({ scene }) => {
+      scene.traverse((node) => {
+        if (!node.isMesh) return;
+        node.material.emissive.setHex(0xffffff);
+        node.material.pcShaderKey = 'caldera-basalt';
+        node.material.pcShaderHook = emissionChunk(`
+          void getEmission() {
+            float lava = smoothstep(0.14, 0.55, dAlbedo.r - dAlbedo.b);
+            dEmission = dAlbedo * lava * 2.6;
+          }`);
+      });
+      for (const { group } of formations) group.add(scene.clone());
+      resolve(true);
+    }, undefined, (error) => {
+      console.warn('Could not load volcanic basalt', error);
+      // Keep rock collisions visible if a local model is unavailable.
+      const boulder = new THREE.DodecahedronGeometry(0.52, 0);
+      for (const { group } of formations) group.add(new THREE.Mesh(boulder, stone));
+      resolve(false);
     });
-    for (const { group } of formations) group.add(scene.clone());
-  }, undefined, (error) => {
-    console.warn('Could not load volcanic basalt', error);
-    // Keep rock collisions visible if a local model is unavailable.
-    const boulder = new THREE.DodecahedronGeometry(0.52, 0);
-    for (const { group } of formations) group.add(new THREE.Mesh(boulder, stone));
   });
 
   function setRadius(current) {
@@ -290,6 +294,7 @@ export function buildCalderaDepths(radius, baseRadius, waveStep) {
   return {
     root,
     stone,
+    readyPromise,
     setRadius,
     obstaclesBetween: (inner, outer) => formations
       .filter(({ distance }) => distance >= inner && distance < outer)

@@ -76,6 +76,15 @@ function getScaledDefenseStats(magicPowerMult = 1.0) {
   };
 }
 
+function getScaledCleaveStats(derived = {}) {
+  const magicMult = derived.magicPowerMult || 1.0;
+  const damage = Math.round(
+    (56 * magicMult + (derived.weaponDamageBonus || 0) * 0.55) * (derived.heavyDamageMult || 1.0)
+  );
+  const range = 4.4 + (derived.reachBonus || 0) * 0.6;
+  return { damage, range };
+}
+
 const ROLL_MIN_STAMINA = 14;
 const ROLL_STAMINA_COST = 24;
 const COMBO_WINDOW_SEC = 1.15;
@@ -95,6 +104,7 @@ const MAX_RECENT_DEATHS = 25;
 function loadGameSettings() {
   const defaults = {
     worldMap: 'citadel',
+    audioEnabled: true,
     bloomEnabled: true,
     shadowQuality: 'high',
   };
@@ -104,6 +114,7 @@ function loadGameSettings() {
     const parsed = JSON.parse(raw);
     return {
       worldMap: worldMapId(parsed?.worldMap),
+      audioEnabled: parsed?.audioEnabled !== false,
       bloomEnabled: parsed?.bloomEnabled !== false,
       shadowQuality: parsed?.shadowQuality === 'balanced' ? 'balanced' : 'high',
     };
@@ -118,6 +129,7 @@ function saveGameSettings(settings) {
       SETTINGS_STORAGE_KEY,
       JSON.stringify({
         worldMap: worldMapId(settings.worldMap),
+        audioEnabled: settings.audioEnabled !== false,
         bloomEnabled: settings.bloomEnabled !== false,
         shadowQuality: settings.shadowQuality === 'balanced' ? 'balanced' : 'high',
       })
@@ -233,7 +245,29 @@ const ParryImpactShader = {
   `,
 };
 
-function initHusarSouls() {
+async function ensureExternalAssetLoader() {
+  if (typeof window === 'undefined' || window.HusarExternalAssetLoader) {
+    return window?.HusarExternalAssetLoader || null;
+  }
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[data-external-asset-loader="true"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(window.HusarExternalAssetLoader || null), { once: true });
+      existing.addEventListener('error', () => resolve(null), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = './assets/external-asset-loader.js';
+    script.async = false;
+    script.dataset.externalAssetLoader = 'true';
+    script.onload = () => resolve(window.HusarExternalAssetLoader || null);
+    script.onerror = () => resolve(null);
+    document.head.appendChild(script);
+  });
+}
+
+async function initHusarSouls() {
+  const externalAssetLoaderPromise = ensureExternalAssetLoader();
   const container = document.getElementById('canvas-container');
 
   // -------------------------------------------------------------------------
@@ -289,6 +323,7 @@ function initHusarSouls() {
   const soulSiphon = createSoulSiphonTether(scene);
   const tmpSiphonBladePos = new THREE.Vector3();
   const audio = createCombatAudio();
+  audio.setMuted(!settings.audioEnabled);
   const armory = createArmorySystem();
   let derivedStats = armory.getDerivedStats();
   let assetManager = null;
@@ -760,14 +795,11 @@ function initHusarSouls() {
   // -------------------------------------------------------------------------
   const loadingScreen = createLoadingScreen();
   let transitionInFlight = false;
+  let lastTime = performance.now();
 
   const hud = createCombatHud({
     onStart: () => {
       audio.unlock();
-      if (audio.isMuted()) {
-        const muted = audio.setMuted(false);
-        hud.setMuteState(muted);
-      }
       startOrResumeGame();
     },
     onRespawn: () => {
@@ -776,14 +808,60 @@ function initHusarSouls() {
     },
     onToggleMute: () => {
       const next = audio.setMuted(!audio.isMuted());
+      settings.audioEnabled = !next;
+      saveGameSettings(settings);
       hud.setMuteState(next);
     },
     onOpenMenu: () => {
       if (gameState.dead) return;
       gameState.paused = true;
-      hud.setWelcomeVisible(true, 'RESUME BATTLE');
+      hud.setPlayerMenuVisible(true, 'menu');
       safeExitPointerLock();
     },
+    onReturnToTitle: () => {
+      if (gameState.dead) return;
+      gameState.paused = true;
+      hud.setWelcomeVisible(true, gameState.started ? 'RESUME BATTLE' : 'ENTER THE CITADEL');
+      safeExitPointerLock();
+    },
+    onOpenPlayerMenu: () => {
+      if (!gameState.dead) {
+        gameState.paused = true;
+      }
+      safeExitPointerLock();
+    },
+    onClosePlayerMenu: () => {
+      resumeIfNoModalOpen();
+    },
+    getPlayerMenuState: () => ({
+      snapshot: armory.getStateSnapshot(),
+      derived: derivedStats,
+      helpers: armory,
+      gameState: { ...gameState },
+      player: { ...player },
+      aliveEnemies: enemyManager.getAliveEnemies(),
+      activeBoss: enemyManager.getActiveBoss(),
+      soulEchoState: { ...soulEchoState },
+      practiceState: {
+        ...practiceState,
+        drills: { ...practiceState.drills },
+      },
+      skillStats: {
+        offensive: getScaledCleaveStats(derivedStats),
+        speedup: getScaledSpeedStats(derivedStats.magicPowerMult),
+        defense: getScaledDefenseStats(derivedStats.magicPowerMult),
+      },
+    }),
+    onEquipPlayerItem: (uid) => {
+      const res = armory.equipItem(uid);
+      if (res?.ok) {
+        audio.playSanctuaryPurchase();
+        syncEquipmentStatsAndVisuals();
+        if (res.message) hud.logCombatEvent(`⚒ ${res.message}`, 'special');
+      }
+      return res;
+    },
+    isModelEditorOpen: () => Boolean(modelEditor?.isOpen?.()),
     onBonfireRest: () => {
       audio.unlock();
       triggerBonfireRest();
@@ -910,9 +988,6 @@ function initHusarSouls() {
     },
     onEnterPractice: () => {
       audio.unlock();
-      if (audio.isMuted()) {
-        hud.setMuteState(audio.setMuted(false));
-      }
       enterPracticeMode();
     },
     onExitPractice: () => {
@@ -942,7 +1017,9 @@ function initHusarSouls() {
     loadingScreen,
   });
   hud.updateDeaths(gameState.deaths);
+  hud.setMuteState(audio.isMuted());
   hud.syncSettingsUi(getSettingsState());
+  hud.syncModalAccessibilityState({ restoreFocus: false });
 
   function getSettingsState() {
     return {
@@ -1046,6 +1123,7 @@ function initHusarSouls() {
     }
     if ('audioEnabled' in partial) {
       const muted = audio.setMuted(!partial.audioEnabled);
+      settings.audioEnabled = !muted;
       hud.setMuteState(muted);
     }
     saveGameSettings(settings);
@@ -1084,6 +1162,7 @@ function initHusarSouls() {
         !hud.isAssetModalOpen() &&
         !hud.isDeathSummaryModalOpen() &&
         !hud.isSanctuaryModalOpen() &&
+        !hud.isPlayerMenuOpen() &&
         !hud.isSettingsModalOpen() &&
         !modelEditor?.isOpen()
       ) {
@@ -1220,6 +1299,7 @@ function initHusarSouls() {
     hud.setSanctuaryModalVisible(true, npc ? npc.defaultTab : null);
   }
 
+  await externalAssetLoaderPromise;
   assetManager = createGameAssetManager({
     renderer,
     arena,
@@ -1235,9 +1315,11 @@ function initHusarSouls() {
         gameState.paused = true;
       }
       safeExitPointerLock();
+      hud.syncModalAccessibilityState({ restoreFocus: false });
     },
     onClose: () => {
       resumeIfNoModalOpen();
+      hud.syncModalAccessibilityState({ restoreFocus: true });
     },
     onApplied: () => {
       hud.renderAssetSlots();
@@ -1350,11 +1432,59 @@ function initHusarSouls() {
     }
   }
 
+  const nextAnimFrame = () =>
+    new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+  async function loadWaveScene({ targetWave, update, startPct = 44 }) {
+    if (!vfxPreloader.isCompleted()) {
+      await vfxPreloader.run((status) => {
+        lastPreloaderStatus = status;
+        hud.updatePreloader(status);
+        update?.({
+          progress: Math.min(startPct, Math.max(14, Math.round((status.progress / 100) * startPct))),
+          status: status.label,
+        });
+      });
+    }
+
+    update?.({ progress: startPct, status: `Verifying realm assets & Wave ${targetWave} textures...` });
+    await Promise.all([
+      arena.whenReady ? arena.whenReady().catch(() => null) : Promise.resolve(),
+      enemyManager.texturesPromise || Promise.resolve(),
+    ]);
+
+    update?.({ progress: Math.min(64, startPct + 14), status: `Staging Wave ${targetWave} arena expansion...` });
+    arena.preloadWaveExpansion?.(targetWave);
+    await nextAnimFrame();
+    const expanded = arena.setWaveExpansion(targetWave);
+
+    resolveArenaBounds(player.pos, 0.48, arena);
+    if (soulEchoState.active) {
+      const clamped = new THREE.Vector3(soulEchoState.x, 0, soulEchoState.z);
+      resolveArenaBounds(clamped, 1.0, arena);
+      soulEchoState.x = clamped.x;
+      soulEchoState.z = clamped.z;
+      soulEchoMesh.showAt(clamped, soulEchoState.yaw);
+    }
+
+    update?.({ progress: 74, status: `Loading Wave ${targetWave} enemies & boss rigs...` });
+    await enemyManager.preloadWave?.(targetWave);
+
+    update?.({ progress: 86, status: `Spawning Wave ${targetWave} & compiling shaders...` });
+    enemyManager.spawnWave(targetWave);
+    await nextAnimFrame();
+    renderer.compile(scene, camera);
+    composer.render();
+
+    return { expanded };
+  }
+
   async function startOrResumeGame() {
     if (transitionInFlight) return;
     if (gameState.started) {
       gameState.paused = false;
       hud.setWelcomeVisible(false);
+      lastTime = performance.now();
       tryRequestPointerLock();
       return;
     }
@@ -1375,24 +1505,11 @@ function initHusarSouls() {
           minDurationMs: 440,
         },
         async (update) => {
-          if (!vfxPreloader.isCompleted()) {
-            await vfxPreloader.run((status) => {
-              lastPreloaderStatus = status;
-              hud.updatePreloader(status);
-              update({
-                progress: Math.min(72, Math.max(14, Math.round(status.progress * 0.72))),
-                status: status.label,
-              });
-            });
-          }
-          update({ progress: 78, status: 'Spawning Wave 1 · The Hollow Cult...' });
           gameState.started = true;
-          arena.setWaveExpansion(1);
-          enemyManager.spawnWave(1);
-          update({ progress: 92, status: 'Finalizing realm lighting...' });
-          composer.render();
+          await loadWaveScene({ targetWave: 1, update, startPct: 54 });
           hud.setWelcomeVisible(false);
-          gameState.paused = false;
+          lastTime = performance.now();
+          resumeIfNoModalOpen();
         }
       );
       scheduleNextWavePreload(gameState.wave + 1);
@@ -1403,12 +1520,122 @@ function initHusarSouls() {
       }
     } finally {
       transitionInFlight = false;
+      lastTime = performance.now();
+    }
+  }
+
+  async function advanceToNextWave() {
+    if (transitionInFlight || gameState.practiceMode || gameState.dead) return;
+    transitionInFlight = true;
+    cancelNextWavePreload();
+    gameState.paused = true;
+
+    const nextWave = gameState.wave + 1;
+    const mapId = arena.getWorldMap();
+    const isHighlands = mapId === 'highlands';
+    let expanded = false;
+    let waveHeal = 0;
+    let gainedEstus = 0;
+    let waveGrant = { meterGain: 0, purseGain: 0 };
+
+    try {
+      await loadingScreen.runTask(
+        {
+          eyebrow: nextWave === 2 ? 'BOSS ENCOUNTER APPROACHING' : `WAVE ${gameState.wave} CLEARED`,
+          title: nextWave === 2 ? 'WAVE 2 · ARCH-HOLLOW PRELATE' : `PREPARING WAVE ${nextWave}`,
+          status: `Loading Wave ${nextWave} legion, arena expansion & shaders...`,
+          progress: 18,
+          theme: isHighlands ? 'emerald' : 'gold',
+          minDurationMs: 420,
+        },
+        async (update) => {
+          gameState.wave = nextWave;
+          waveHeal = Math.max(30, Math.round(player.maxHp * 0.32));
+          player.hp = Math.min(player.maxHp, player.hp + waveHeal);
+          gainedEstus = player.estusCharges < player.maxEstus ? 1 : 0;
+          if (gainedEstus > 0) {
+            player.estusCharges = Math.min(player.maxEstus, player.estusCharges + gainedEstus);
+          }
+          waveGrant = grantSoulAndCurrency({
+            meterBase: 20,
+            purseBonus: 32 + gameState.wave * 10,
+          });
+
+          const loaded = await loadWaveScene({ targetWave: nextWave, update, startPct: 44 });
+          expanded = loaded.expanded;
+          lastTime = performance.now();
+          resumeIfNoModalOpen();
+        }
+      );
+
+      if (expanded) {
+        audio.playArenaExpand();
+        camState.shake = Math.max(camState.shake, 0.28);
+        const newRadius = Math.round(arena.getWaveRadius(gameState.wave));
+        hud.logCombatEvent(
+          `⛩ Arena Expanded! New ground revealed (Radius ${newRadius}m)`,
+          'special'
+        );
+      }
+
+      scheduleNextWavePreload(gameState.wave + 1);
+      const realmLabel = WORLD_MAPS[arena.getWorldMap()].expansion;
+      const msg =
+        gameState.wave === 2
+          ? `WAVE 2 — ${realmLabel} · ARCH-HOLLOW PRELATE`
+          : `WAVE ${gameState.wave} — ${realmLabel} · THE ASH LEGION`;
+      hud.showBanner(msg);
+      hud.logCombatEvent(
+        `Wave ${gameState.wave} Started (+${waveHeal} HP${gainedEstus ? ', +1 Estus' : ''}, +${waveGrant.meterGain} Soul, +${waveGrant.purseGain} ◈)`,
+        'system'
+      );
+    } finally {
+      transitionInFlight = false;
+      lastTime = performance.now();
+    }
+  }
+
+  async function resetCurrentWaveAtSafeArea() {
+    if (transitionInFlight || gameState.practiceMode || gameState.dead) return;
+    transitionInFlight = true;
+    cancelNextWavePreload();
+    gameState.paused = true;
+    const isHighlands = arena.getWorldMap() === 'highlands';
+
+    try {
+      await loadingScreen.runTask(
+        {
+          eyebrow: 'BONFIRE WARD',
+          title: `RESETTING WAVE ${gameState.wave}`,
+          status: `Reloading Wave ${gameState.wave} enemies & compiling shaders...`,
+          progress: 24,
+          theme: isHighlands ? 'emerald' : 'gold',
+          minDurationMs: 320,
+        },
+        async (update) => {
+          await loadWaveScene({ targetWave: gameState.wave, update, startPct: 48 });
+          lastTime = performance.now();
+          resumeIfNoModalOpen();
+        }
+      );
+
+      scheduleNextWavePreload(gameState.wave + 1);
+      audio.playSafeAreaReset();
+      hud.showBanner(`BONFIRE SAFE AREA — WAVE ${gameState.wave} RESET`, 2400);
+      hud.logCombatEvent(
+        `✦ Entered Bonfire Safe Area — Wave ${gameState.wave} reset`,
+        'special'
+      );
+    } finally {
+      transitionInFlight = false;
+      lastTime = performance.now();
     }
   }
 
   async function resetRun() {
     if (transitionInFlight) return;
     transitionInFlight = true;
+    cancelNextWavePreload();
     try {
       await loadingScreen.runTask(
         {
@@ -1469,21 +1696,10 @@ function initHusarSouls() {
           parryImpactTimer = 0;
           parrySlowMoTimer = 0;
 
-          update({ progress: 65, status: 'Spawning Wave 1 & Soul Echo marker...' });
           hud.setDeathVisible(false);
-          arena.setWaveExpansion(1);
-          enemyManager.spawnWave(1);
-          if (soulEchoState.active) {
-            const clamped = new THREE.Vector3(soulEchoState.x, 0, soulEchoState.z);
-            resolveArenaBounds(clamped, 1.0, arena);
-            soulEchoState.x = clamped.x;
-            soulEchoState.z = clamped.z;
-            soulEchoMesh.showAt(clamped, soulEchoState.yaw);
-          }
-
-          update({ progress: 92, status: 'Restoring realm lighting...' });
-          composer.render();
-          gameState.paused = false;
+          await loadWaveScene({ targetWave: 1, update, startPct: 52 });
+          lastTime = performance.now();
+          resumeIfNoModalOpen();
         }
       );
       scheduleNextWavePreload(gameState.wave + 1);
@@ -1496,6 +1712,7 @@ function initHusarSouls() {
       }
     } finally {
       transitionInFlight = false;
+      lastTime = performance.now();
     }
   }
 
@@ -2003,6 +2220,9 @@ function initHusarSouls() {
   window.addEventListener('keydown', (e) => {
     const tag = e.target?.tagName;
     const isTypingInField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    const welcomeVisible = !document
+      .getElementById('welcome-dialog-overlay')
+      ?.classList.contains('hidden');
 
     if (e.code === 'Escape') {
       if (modelEditor?.isOpen()) {
@@ -2029,11 +2249,18 @@ function initHusarSouls() {
         resumeIfNoModalOpen();
         return;
       }
+      if (hud.isPlayerMenuOpen()) {
+        hud.setPlayerMenuVisible(false);
+        resumeIfNoModalOpen();
+        return;
+      }
       if (!gameState.dead && gameState.started) {
-        gameState.paused = !gameState.paused;
-        hud.setWelcomeVisible(gameState.paused, 'RESUME BATTLE');
-        if (gameState.paused) {
+        if (welcomeVisible) {
+          startOrResumeGame();
+        } else {
+          gameState.paused = true;
           safeExitPointerLock();
+          hud.setPlayerMenuVisible(true, 'menu');
         }
         return;
       }
@@ -2044,10 +2271,17 @@ function initHusarSouls() {
     }
 
     if (e.code === 'Enter') {
+      const targetBtn = e.target?.closest?.(
+        'button, a, input, select, textarea, summary, [role="button"], [role="tab"]'
+      );
+      if (targetBtn) {
+        return;
+      }
       if (
         hud.isDeathSummaryModalOpen() ||
         hud.isAssetModalOpen() ||
         hud.isSanctuaryModalOpen() ||
+        hud.isPlayerMenuOpen() ||
         hud.isSettingsModalOpen() ||
         modelEditor?.isOpen()
       ) {
@@ -2059,13 +2293,38 @@ function initHusarSouls() {
         resetRun();
         return;
       }
-      if (gameState.paused) {
+      if (welcomeVisible || gameState.paused) {
         e.preventDefault();
         audio.unlock();
-        if (audio.isMuted()) {
-          hud.setMuteState(audio.setMuted(false));
-        }
         startOrResumeGame();
+        return;
+      }
+    }
+
+    const playerMenuHotkeyMap = {
+      KeyC: 'stats',
+      KeyI: 'items',
+      KeyK: 'skills',
+      KeyJ: 'quests',
+    };
+    const requestedMenuTab = playerMenuHotkeyMap[e.code];
+    if (requestedMenuTab && !e.repeat && !gameState.dead && !welcomeVisible) {
+      if (
+        !hud.isAssetModalOpen() &&
+        !hud.isDeathSummaryModalOpen() &&
+        !hud.isSanctuaryModalOpen() &&
+        !hud.isSettingsModalOpen() &&
+        !modelEditor?.isOpen()
+      ) {
+        e.preventDefault();
+        if (hud.isPlayerMenuOpen() && hud.getActivePlayerMenuTab() === requestedMenuTab) {
+          hud.setPlayerMenuVisible(false);
+          resumeIfNoModalOpen();
+        } else {
+          gameState.paused = true;
+          safeExitPointerLock();
+          hud.setPlayerMenuVisible(true, requestedMenuTab);
+        }
         return;
       }
     }
@@ -2078,6 +2337,9 @@ function initHusarSouls() {
         !modelEditor?.isOpen()
       ) {
         audio.unlock();
+        if (hud.isPlayerMenuOpen()) {
+          hud.setPlayerMenuVisible(false);
+        }
         if (hud.isSanctuaryModalOpen()) {
           hud.setSanctuaryModalVisible(false);
           resumeIfNoModalOpen();
@@ -2089,7 +2351,10 @@ function initHusarSouls() {
     }
 
     if (e.code === 'KeyM') {
-      hud.setMuteState(audio.setMuted(!audio.isMuted()));
+      const next = audio.setMuted(!audio.isMuted());
+      settings.audioEnabled = !next;
+      saveGameSettings(settings);
+      hud.setMuteState(next);
       return;
     }
 
@@ -2951,7 +3216,6 @@ function initHusarSouls() {
   // -------------------------------------------------------------------------
   // 7. MAIN ANIMATION LOOP
   // -------------------------------------------------------------------------
-  let lastTime = performance.now();
   let elapsed = 0;
   let parryImpactTimer = 0;
   const parryImpactDuration = 0.38;
@@ -2965,7 +3229,7 @@ function initHusarSouls() {
 
   function animate(now) {
     requestAnimationFrame(animate);
-    if (modelEditor?.isOpen?.()) {
+    if (modelEditor?.isOpen?.() || transitionInFlight) {
       lastTime = now;
       return;
     }
@@ -3291,15 +3555,9 @@ function initHusarSouls() {
         const currentWaveProgressed = gameState.started && enemyManager.hasWaveProgressed();
         gameState.waveClearTimer = 0;
         camState.lockedEnemy = null;
-        if (currentWaveProgressed) {
-          arena.setWaveExpansion(gameState.wave);
-          enemyManager.spawnWave(gameState.wave);
-          audio.playSafeAreaReset();
-          hud.showBanner(`BONFIRE SAFE AREA — WAVE ${gameState.wave} RESET`, 2400);
-          hud.logCombatEvent(
-            `✦ Entered Bonfire Safe Area — Wave ${gameState.wave} reset`,
-            'special'
-          );
+        if (currentWaveProgressed && !transitionInFlight) {
+          player.wasInSafeArea = true;
+          resetCurrentWaveAtSafeArea();
         }
       }
       player.wasInSafeArea = inSafeArea;
@@ -3339,45 +3597,11 @@ function initHusarSouls() {
       resolveHazardDamage(dt);
 
       // Wave progression check (skipped during Practice Mode)
-      if (!gameState.practiceMode && gameState.started && enemyManager.getAliveEnemies().length === 0) {
+      if (!transitionInFlight && !gameState.practiceMode && gameState.started && enemyManager.getAliveEnemies().length === 0) {
         gameState.waveClearTimer += dt;
-        if (gameState.waveClearTimer > 1.8) {
+        if (gameState.waveClearTimer > 1.5) {
           gameState.waveClearTimer = 0;
-          gameState.wave++;
-          // Restore HP (32% Max HP), +1 Estus Flask (up to maxEstus) & grant Soul + Purse reward on wave clear
-          const waveHeal = Math.max(30, Math.round(player.maxHp * 0.32));
-          player.hp = Math.min(player.maxHp, player.hp + waveHeal);
-          const gainedEstus = player.estusCharges < player.maxEstus ? 1 : 0;
-          if (gainedEstus > 0) {
-            player.estusCharges = Math.min(player.maxEstus, player.estusCharges + gainedEstus);
-          }
-          const waveGrant = grantSoulAndCurrency({
-            meterBase: 20,
-            purseBonus: 32 + gameState.wave * 10,
-          });
-          const expanded = arena.setWaveExpansion(gameState.wave);
-          if (expanded) {
-            audio.playArenaExpand();
-            camState.shake = Math.max(camState.shake, 0.28);
-            const newRadius = Math.round(arena.getWaveRadius(gameState.wave));
-            hud.logCombatEvent(
-              `⛩ Arena Expanded! New ground revealed (Radius ${newRadius}m)`,
-              'special'
-            );
-          }
-          enemyManager.spawnWave(gameState.wave);
-          scheduleNextWavePreload(gameState.wave + 1);
-          const realmLabel =
-            WORLD_MAPS[arena.getWorldMap()].expansion;
-          const msg =
-            gameState.wave === 2
-              ? `WAVE 2 — ${realmLabel} · ARCH-HOLLOW PRELATE`
-              : `WAVE ${gameState.wave} — ${realmLabel} · THE ASH LEGION`;
-          hud.showBanner(msg);
-          hud.logCombatEvent(
-            `Wave ${gameState.wave} Started (+${waveHeal} HP${gainedEstus ? ', +1 Estus' : ''}, +${waveGrant.meterGain} Soul, +${waveGrant.purseGain} ◈)`,
-            'system'
-          );
+          advanceToNextWave();
         }
       }
     }
@@ -3501,6 +3725,10 @@ function initHusarSouls() {
     }
 
     // Update HUD Elements
+    const aliveEnemies = enemyManager.getAliveEnemies();
+    const drillValues = Object.values(practiceState.drills || {});
+    const practiceDrillsDone = drillValues.filter(Boolean).length;
+    const practiceDrillsTotal = drillValues.length || 8;
     const activeSkill = ACTIVE_SKILLS[player.activeSkillId] || ACTIVE_SKILLS.offensive;
     const hudSpeedPct = Math.round(
       ((getScaledSpeedStats(derivedStats.magicPowerMult).moveMult || 1.35) - 1) * 100
@@ -3526,6 +3754,9 @@ function initHusarSouls() {
       maxStamina: player.maxStamina,
       rollMinStamina: ROLL_MIN_STAMINA,
       wave: gameState.wave,
+      aliveEnemiesCount: aliveEnemies.length,
+      practiceDrillsDone,
+      practiceDrillsTotal,
       kills: gameState.kills,
       soulsBalance: derivedStats.soulsBalance,
       soulShatterTimer: player.soulShatterTimer,
@@ -3555,7 +3786,6 @@ function initHusarSouls() {
       progress: parryWindowProgress,
     });
 
-    const aliveEnemies = enemyManager.getAliveEnemies();
     hud.updateMinimap({
       playerPos: player.pos,
       playerYaw: player.facingYaw,

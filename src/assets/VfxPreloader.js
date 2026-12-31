@@ -44,16 +44,17 @@ export function createVfxPreloader({
       report(8, 'Loading Enemy Models, Fonts & Asset Manifest...');
       await nextFrame();
 
-      // 1. Load external manifest, chroma-keyed sprites, and web fonts in parallel
+      // 1. Load external manifest, chroma-keyed sprites, realm geometry, and web fonts in parallel
       const manifestPromise = assetManager
         ? assetManager.loadManifest('./assets/asset-manifest.json').catch(() => null)
         : Promise.resolve(null);
       const spritePromise = enemyManager?.texturesPromise || Promise.resolve();
+      const arenaReadyPromise = arena?.whenReady ? arena.whenReady().catch(() => null) : Promise.resolve();
       const fontReady = document.fonts?.ready
         ? Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 450))])
         : Promise.resolve();
 
-      await Promise.all([manifestPromise, spritePromise, fontReady]);
+      await Promise.all([manifestPromise, spritePromise, arenaReadyPromise, fontReady]);
       hud?.renderAssetSlots?.();
 
       report(38, 'Pre-rendering Canvas2D VFX Glow & Blood Stamps...');

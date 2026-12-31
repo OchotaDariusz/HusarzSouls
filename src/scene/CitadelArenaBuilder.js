@@ -2408,13 +2408,14 @@ ${grassMixBlock}
   }
 
   function setVfxWarmupState(active) {
-    // Expose both biome groups & additive safe-area / sanctuary rings cleanly during startup compile
+    // Expose biome groups & additive safe-area / sanctuary rings cleanly during startup compile
     safeAreaRingMat.opacity = active ? 0.45 : 0.24;
     safeAreaFillMat.opacity = active ? 0.1 : 0.045;
     if (active) {
       citadelPillarGroup.visible = true;
       perimeterWallGroup.visible = true;
       highlandsGroup.visible = true;
+      if (caldera) caldera.root.visible = true;
     } else {
       applyWorldMapAtmosphere();
     }
@@ -2442,6 +2443,7 @@ ${grassMixBlock}
     getCurrentWaveExpansion: () => currentExpandedWave,
     setWaveExpansion,
     preloadWaveExpansion,
+    whenReady: () => caldera?.readyPromise || Promise.resolve(true),
     setWorldMap,
     getWorldMap,
     setWorldShapeModel,

@@ -1,5 +1,12 @@
 import * as THREE from '../engine/index.js';
 import { WORLD_MAPS, worldMapId } from '../scene/WorldMaps.js';
+import {
+  createItemIcon,
+  createRuneIcon,
+  createSkillIcon,
+  createNpcIcon,
+  createUiIcon,
+} from './RpgIcons.js';
 
 const BESTIARY_DEFEATS_STORAGE_KEY = 'husar_souls_bestiary_defeats_v1';
 
@@ -34,6 +41,11 @@ export function createCombatHud({
   onRespawn,
   onToggleMute,
   onOpenMenu,
+  onOpenPlayerMenu,
+  onClosePlayerMenu,
+  getPlayerMenuState,
+  onEquipPlayerItem,
+  onReturnToTitle,
   onBonfireRest,
   onRetrieveEcho,
   onOpenAssets,
@@ -52,6 +64,7 @@ export function createCombatHud({
   onSanctuaryAction,
   onOpenModelEditor,
   onEditAssetSlot,
+  isModelEditorOpen,
   onOpenSettings,
   onCloseSettings,
   onChangeSettings,
@@ -105,6 +118,7 @@ export function createCombatHud({
   const staminaThresholdTickEl = document.getElementById('stamina-threshold-tick');
   const staminaRollAlertEl = document.getElementById('stamina-roll-alert');
   let isStaminaFlashActive = false;
+  const goalPillEl = document.getElementById('hud-goal-pill');
   const wavePillEl = document.getElementById('hud-wave-pill');
   const deathsPillEl = document.getElementById('hud-deaths-pill');
   const deathsCountEl = document.getElementById('hud-deaths-count');
@@ -113,6 +127,13 @@ export function createCombatHud({
   const parryCrosshairEl = document.getElementById('parry-crosshair-cue');
   const statusBarsEl = document.querySelector('.hud-status-bars');
   let wasParryVisualActive = false;
+
+  // Populate inline SVG icons inside skill slot chips
+  for (const iconSlot of document.querySelectorAll('.skill-chip-icon[data-skill-icon]')) {
+    const skId = iconSlot.dataset.skillIcon || 'offensive';
+    iconSlot.innerHTML = '';
+    iconSlot.appendChild(createSkillIcon(skId, null, 'rpg-svg-icon skill-chip-svg'));
+  }
 
   const minimapCanvas = document.getElementById('hud-minimap-canvas');
   const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
@@ -257,11 +278,35 @@ export function createCombatHud({
   const sanctuaryModalEl = document.getElementById('sanctuary-modal');
   const btnCloseSanctuary = document.getElementById('btn-close-sanctuary');
   const sanctuaryEyebrowEl = document.getElementById('sanctuary-npc-eyebrow');
+  const sanctuaryModalTitleEl = document.getElementById('sanctuary-modal-title');
   const sanctuarySoulsValueEl = document.getElementById('sanctuary-souls-value');
   const sanctuaryStatsStripEl = document.getElementById('sanctuary-stats-strip');
   const sanctuaryTabBtns = Array.from(document.querySelectorAll('.sanctuary-tab'));
   const sanctuaryFeedbackEl = document.getElementById('sanctuary-feedback');
   const sanctuaryBodyEl = document.getElementById('sanctuary-body');
+
+  for (const tabBtn of sanctuaryTabBtns) {
+    const iconWrap = tabBtn.querySelector('.sanctuary-tab-icon');
+    if (iconWrap && tabBtn.dataset.npcIcon) {
+      iconWrap.innerHTML = '';
+      iconWrap.appendChild(createNpcIcon(tabBtn.dataset.npcIcon, null, 'rpg-svg-icon'));
+    }
+  }
+
+  const playerMenuModalEl = document.getElementById('player-menu-modal');
+  const btnClosePlayerMenuEl = document.getElementById('btn-close-player-menu');
+  const playerMenuWaveBadgeEl = document.getElementById('player-menu-wave-badge');
+  const playerMenuSoulsValueEl = document.getElementById('player-menu-souls-value');
+  const playerMenuTabBtns = Array.from(document.querySelectorAll('.player-menu-tab'));
+  const playerMenuBodyEl = document.getElementById('player-menu-body');
+
+  for (const tabBtn of playerMenuTabBtns) {
+    const iconWrap = tabBtn.querySelector('.player-menu-tab-icon');
+    if (iconWrap && tabBtn.dataset.uiIcon) {
+      iconWrap.innerHTML = '';
+      iconWrap.appendChild(createUiIcon(tabBtn.dataset.uiIcon, null, 'rpg-svg-icon'));
+    }
+  }
 
   // Preloader UI & Game Settings Modal Elements
   const preloaderBoxEl = document.getElementById('preloader-status-box');
@@ -280,6 +325,153 @@ export function createCombatHud({
   const settingBloomEnabledEl = document.getElementById('setting-bloom-enabled');
   const settingBloomLabelEl = document.getElementById('setting-bloom-label');
   const settingShadowQualityEl = document.getElementById('setting-shadow-quality');
+
+  const hudRootEl = document.getElementById('hud-root');
+  const modelEditorModalEl = document.getElementById('model-editor-modal');
+  const MODAL_OVERLAY_LIST = [
+    modelEditorModalEl,
+    settingsModalEl,
+    deathSummaryModalEl,
+    assetModalEl,
+    sanctuaryModalEl,
+    playerMenuModalEl,
+    deathOverlayEl,
+    welcomeOverlayEl,
+  ].filter(Boolean);
+  const MODAL_OVERLAY_SET = new Set(MODAL_OVERLAY_LIST);
+  const HUD_BG_CHILDREN = hudRootEl
+    ? Array.from(hudRootEl.children).filter((el) => !MODAL_OVERLAY_SET.has(el))
+    : [];
+  const previousFocusByModal = new WeakMap();
+  let lastTopModalEl = null;
+
+  function isOverlayVisible(el) {
+    if (!el) return false;
+    if (el === modelEditorModalEl && typeof isModelEditorOpen === 'function') {
+      return Boolean(isModelEditorOpen()) || !el.classList.contains('hidden');
+    }
+    return !el.classList.contains('hidden');
+  }
+
+  function getTopActiveModalEl() {
+    for (const el of MODAL_OVERLAY_LIST) {
+      if (isOverlayVisible(el)) return el;
+    }
+    return null;
+  }
+
+  function getFocusableInside(container) {
+    if (!container) return [];
+    const selector = [
+      'a[href]',
+      'button:not([disabled])',
+      'input:not([disabled]):not([type="hidden"])',
+      'select:not([disabled])',
+      'textarea:not([disabled])',
+      '[tabindex]:not([tabindex="-1"])',
+    ].join(',');
+    return Array.from(container.querySelectorAll(selector)).filter((el) => {
+      if (el.closest('.hidden')) return false;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      return el.offsetParent !== null || el.getClientRects().length > 0;
+    });
+  }
+
+  function syncModalAccessibilityState({ restoreFocus = true } = {}) {
+    const topModal = getTopActiveModalEl();
+    if (topModal) {
+      for (const bg of HUD_BG_CHILDREN) {
+        bg.inert = true;
+        bg.setAttribute('aria-hidden', 'true');
+      }
+      for (const ov of MODAL_OVERLAY_LIST) {
+        if (ov === topModal) {
+          ov.inert = false;
+          ov.removeAttribute('aria-hidden');
+        } else {
+          ov.inert = true;
+          ov.setAttribute('aria-hidden', 'true');
+        }
+      }
+
+      if (topModal !== lastTopModalEl) {
+        const activeEl = document.activeElement;
+        if (
+          activeEl &&
+          activeEl !== document.body &&
+          !topModal.contains(activeEl) &&
+          !MODAL_OVERLAY_SET.has(activeEl)
+        ) {
+          previousFocusByModal.set(topModal, activeEl);
+        }
+        const preferred =
+          topModal.querySelector('.welcome-start-btn, .asset-close-btn') ||
+          getFocusableInside(topModal)[0];
+        if (preferred && typeof preferred.focus === 'function') {
+          try {
+            preferred.focus({ preventScroll: true });
+          } catch (_err) {
+            preferred.focus();
+          }
+        }
+      }
+    } else {
+      for (const bg of HUD_BG_CHILDREN) {
+        bg.inert = false;
+        bg.removeAttribute('aria-hidden');
+      }
+      for (const ov of MODAL_OVERLAY_LIST) {
+        ov.inert = false;
+        ov.removeAttribute('aria-hidden');
+      }
+      if (lastTopModalEl && restoreFocus) {
+        const prev = previousFocusByModal.get(lastTopModalEl);
+        if (prev && prev.isConnected && !prev.closest('.hidden') && typeof prev.focus === 'function') {
+          try {
+            prev.focus({ preventScroll: true });
+          } catch (_err) {
+            prev.focus();
+          }
+        } else if (document.activeElement && MODAL_OVERLAY_SET.has(document.activeElement.closest?.('.asset-modal-overlay, .welcome-dialog-overlay, .death-overlay'))) {
+          document.activeElement.blur?.();
+        }
+      }
+    }
+    lastTopModalEl = topModal;
+  }
+
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Tab') return;
+      const topModal = getTopActiveModalEl();
+      if (!topModal) return;
+      const focusables = getFocusableInside(topModal);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const current = document.activeElement;
+      if (!current || !topModal.contains(current)) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
+        return;
+      }
+      if (e.shiftKey) {
+        if (current === first || current === topModal) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        }
+      } else if (current === last) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    },
+    true
+  );
 
   let bannerTimeout = null;
   const MAX_LOG_ENTRIES = 8;
@@ -319,7 +511,20 @@ export function createCombatHud({
   btnEstusFlaskEl?.addEventListener('click', () => onUseEstus?.());
 
   btnRespawn?.addEventListener('click', () => onRespawn?.());
-  btnOpenMenu?.addEventListener('click', () => onOpenMenu?.());
+  btnOpenMenu?.addEventListener('click', () => {
+    if (onOpenPlayerMenu) {
+      onOpenPlayerMenu('stats');
+      setPlayerMenuVisible(true, 'stats');
+    } else {
+      onOpenMenu?.();
+    }
+  });
+  goalPillEl?.addEventListener('click', () => {
+    if (onOpenPlayerMenu) {
+      onOpenPlayerMenu('quests');
+      setPlayerMenuVisible(true, 'quests');
+    }
+  });
   btnMute?.addEventListener('click', () => onToggleMute?.());
   btnRestBonfireEl?.addEventListener('click', () => onBonfireRest?.());
   btnRetrieveEchoEl?.addEventListener('click', () => onRetrieveEcho?.());
@@ -435,6 +640,7 @@ export function createCombatHud({
     if (visible) {
       renderAssetSlots();
     }
+    syncModalAccessibilityState({ restoreFocus: !visible });
   }
 
   function isAssetModalOpen() {
@@ -688,6 +894,7 @@ export function createCombatHud({
     if (visible) {
       renderDeathSummary();
     }
+    syncModalAccessibilityState({ restoreFocus: !visible });
   }
 
   function isDeathSummaryModalOpen() {
@@ -708,8 +915,8 @@ export function createCombatHud({
   });
 
   let activeSanctuaryTab = 'shop';
+  let activeVesperaMode = 'upgrade'; // 'upgrade' | 'rune' | 'gamble'
   let selectedEnchantUid = '';
-  let selectedGambleUid = '';
   let selectedMergePrimaryUid = '';
   let selectedMergeSacrificeUid = '';
   let sanctuaryFeedbackTimer = null;
@@ -755,6 +962,126 @@ export function createCombatHud({
     return head;
   }
 
+  function fmtSignedNum(val, suffix = '') {
+    if (!val) return '';
+    return `${val > 0 ? '+' : ''}${val}${suffix}`;
+  }
+
+  function buildWeaponCompareDeltas(cand, equipped) {
+    if (!cand || !equipped) return [];
+    const candAtk = cand.totalBonusDamage ?? cand.baseDamage ?? 0;
+    const eqAtk = equipped.totalBonusDamage ?? 0;
+    const candMag = Math.round(((cand.magicBonus ?? cand.magicPower ?? 0) - (equipped.magicBonus || 0)) * 100);
+    const candCrit = Math.round(((cand.critBonus || 0) - (equipped.critBonus || 0)) * 100);
+    const candReach = Number(((cand.reachBonus || 0) - (equipped.reachBonus || 0)).toFixed(2));
+    const candSoul = Math.round(((cand.soulMult || 1) - (equipped.soulMult || 1)) * 100);
+
+    const deltas = [];
+    const atkD = candAtk - eqAtk;
+    if (atkD !== 0) deltas.push({ label: `${fmtSignedNum(atkD)} ATK`, dir: atkD > 0 ? 'pos' : 'neg' });
+    if (candMag !== 0) deltas.push({ label: `${fmtSignedNum(candMag, '%')} MAG`, dir: candMag > 0 ? 'pos' : 'neg' });
+    if (candCrit !== 0) deltas.push({ label: `${fmtSignedNum(candCrit, '%')} CRIT`, dir: candCrit > 0 ? 'pos' : 'neg' });
+    if (candReach !== 0) deltas.push({ label: `${fmtSignedNum(candReach, 'm')} REACH`, dir: candReach > 0 ? 'pos' : 'neg' });
+    if (candSoul !== 0) deltas.push({ label: `${fmtSignedNum(candSoul, '%')} SOUL`, dir: candSoul > 0 ? 'pos' : 'neg' });
+    return deltas;
+  }
+
+  function buildArmorCompareDeltas(cand, equipped) {
+    if (!cand || !equipped) return [];
+    const hpD = (cand.bonusHp || 0) - (equipped.bonusHp || 0);
+    const stamD = (cand.bonusStamina || 0) - (equipped.bonusStamina || 0);
+    const defD = Math.round(((cand.mitigation || 0) - (equipped.mitigation || 0)) * 100);
+    const magD = Math.round(((cand.magicBonus ?? cand.magicPower ?? 0) - (equipped.magicBonus || 0)) * 100);
+    const spdD = Math.round(((cand.moveSpeedMult || 1) - (equipped.moveSpeedMult || 1)) * 100);
+    const wardD = Math.round(((cand.hazardResist || 0) - (equipped.hazardResist || 0)) * 100);
+
+    const deltas = [];
+    if (hpD !== 0) deltas.push({ label: `${fmtSignedNum(hpD)} HP`, dir: hpD > 0 ? 'pos' : 'neg' });
+    if (stamD !== 0) deltas.push({ label: `${fmtSignedNum(stamD)} STAM`, dir: stamD > 0 ? 'pos' : 'neg' });
+    if (defD !== 0) deltas.push({ label: `${fmtSignedNum(defD, '%')} DEF`, dir: defD > 0 ? 'pos' : 'neg' });
+    if (magD !== 0) deltas.push({ label: `${fmtSignedNum(magD, '%')} MAG`, dir: magD > 0 ? 'pos' : 'neg' });
+    if (spdD !== 0) deltas.push({ label: `${fmtSignedNum(spdD, '%')} SPD`, dir: spdD > 0 ? 'pos' : 'neg' });
+    if (wardD !== 0) deltas.push({ label: `${fmtSignedNum(wardD, '%')} WARD`, dir: wardD > 0 ? 'pos' : 'neg' });
+    return deltas;
+  }
+
+  function renderDeltaBadges(deltas, equippedSameText = 'Matches currently equipped') {
+    const wrap = document.createElement('div');
+    wrap.className = 'rpg-compare-deltas';
+    if (!deltas || deltas.length === 0) {
+      const eq = document.createElement('span');
+      eq.className = 'rpg-delta-pill is-eq';
+      eq.textContent = equippedSameText;
+      wrap.appendChild(eq);
+      return wrap;
+    }
+    for (const d of deltas) {
+      const pill = document.createElement('span');
+      pill.className = `rpg-delta-pill is-${d.dir}`;
+      pill.textContent = d.label;
+      wrap.appendChild(pill);
+    }
+    return wrap;
+  }
+
+  function createIconFrame(svgNode, rarityColor = '#c9933e', extraClass = '') {
+    const frame = document.createElement('div');
+    frame.className = `rpg-item-icon-frame${extraClass ? ` ${extraClass}` : ''}`;
+    frame.style.borderColor = rarityColor;
+    frame.style.color = rarityColor;
+    frame.appendChild(svgNode);
+    return frame;
+  }
+
+  function buildNpcRoleBanner(npcId, name, title, serviceSummary, affectedSummary) {
+    const banner = document.createElement('div');
+    banner.className = 'npc-role-banner';
+    banner.appendChild(createIconFrame(createNpcIcon(npcId, null, 'rpg-svg-icon'), '#fce196', 'is-npc'));
+    const copy = document.createElement('div');
+    copy.className = 'npc-role-copy';
+    const heading = document.createElement('div');
+    heading.className = 'npc-role-title';
+    heading.textContent = `${name} · ${title}`;
+    const desc = document.createElement('div');
+    desc.className = 'npc-role-desc';
+    desc.textContent = serviceSummary;
+    const affects = document.createElement('div');
+    affects.className = 'npc-role-affects';
+    affects.textContent = `AFFECTS: ${affectedSummary}`;
+    copy.appendChild(heading);
+    copy.appendChild(desc);
+    copy.appendChild(affects);
+    banner.appendChild(copy);
+    return banner;
+  }
+
+  function buildStatSummaryTags(item) {
+    const fmtSignedPct = (v) => {
+      const n = Math.round((v || 0) * 100);
+      return n >= 0 ? `+${n}%` : `${n}%`;
+    };
+    const statTags =
+      item.kind === 'weapon'
+        ? [
+            `+${item.totalBonusDamage} ATK`,
+            `+${Math.round((item.magicBonus || 0) * 100)}% MAG`,
+            `+${Math.round((item.critBonus || 0) * 100)}% CRIT`,
+            `STAGGER ×${item.staggerMult}`,
+            `SOUL ×${item.soulMult}`,
+          ]
+        : [
+            `+${item.bonusHp} HP`,
+            `+${item.bonusStamina} STAM`,
+            `DEF ${Math.round((item.mitigation || 0) * 100)}%`,
+            `+${Math.round((item.magicBonus || 0) * 100)}% MAG`,
+            `${fmtSignedPct((item.moveSpeedMult || 1) - 1)} SPD`,
+            `WARD -${Math.round((item.hazardResist || 0) * 100)}%`,
+          ];
+    if (item.rune) statTags.push(`RUNE: ${item.rune.name}`);
+    if (item.prefix) statTags.push(`PREFIX: ${item.prefix.name}`);
+    return statTags;
+  }
+
   function renderSanctuaryModal() {
     if (!sanctuaryBodyEl || !getSanctuaryState) return;
     const data = getSanctuaryState();
@@ -767,30 +1094,39 @@ export function createCombatHud({
       sanctuarySoulsValueEl.textContent = String(snapshot.soulsBalance);
     }
 
+    const effectiveTab = activeSanctuaryTab === 'gamble' ? 'enchant' : activeSanctuaryTab;
     const tabEyebrows = {
-      shop: 'HALVAR THE ARMORER · WEAPONS & ARMORY SHOP',
-      enchant: 'VESPERA THE RUNESMITH · ITEM ENCHANTING & RUNES',
-      gamble: 'VESPERA THE RUNESMITH · PREFIX GAMBLING',
-      merge: 'TORIN THE FORGEMASTER · ANVIL WEAPON MERGING',
+      shop: 'HALVAR THE ARMORER · SANCTUARY MERCHANT',
+      enchant: 'VESPERA THE RUNESMITH · ARCANE ENHANCEMENT',
+      merge: 'TORIN THE FORGEMASTER · CITADEL ANVIL',
+    };
+    const tabTitles = {
+      shop: 'HALVAR · ARMORY & WEAPONS',
+      enchant: 'VESPERA · ENCHANT, RUNES & PREFIX',
+      merge: 'TORIN · MERGE FORGE',
     };
     if (sanctuaryEyebrowEl) {
-      sanctuaryEyebrowEl.textContent = tabEyebrows[activeSanctuaryTab] || 'CITADEL SANCTUARY BAZAAR';
+      sanctuaryEyebrowEl.textContent = tabEyebrows[effectiveTab] || 'CITADEL SANCTUARY BAZAAR';
+    }
+    if (sanctuaryModalTitleEl) {
+      sanctuaryModalTitleEl.textContent = tabTitles[effectiveTab] || 'SANCTUARY SERVICES';
     }
 
     for (const tabBtn of sanctuaryTabBtns) {
-      tabBtn.classList.toggle('is-active', tabBtn.dataset.tab === activeSanctuaryTab);
+      const active = tabBtn.dataset.tab === effectiveTab;
+      tabBtn.classList.toggle('is-active', active);
+      tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
     }
 
     if (sanctuaryStatsStripEl) {
       sanctuaryStatsStripEl.innerHTML = '';
       const chips = [
         ['WEAPON', derived.weapon.fullName],
+        ['ARMOR', derived.armor.fullName],
         ['ATK', `+${derived.weaponDamageBonus}`],
-        ['MAGIC POWER', `${derived.magicPowerPct || Math.round((derived.magicPowerMult || 1) * 100)}%`],
-        ['VITALITY', `${120 + derived.bonusMaxHp} HP`],
-        ['STAMINA', `${100 + derived.bonusMaxStamina}`],
-        ['DEF', `${Math.round(derived.armorReduction * 100)}% MIT`],
-        ['SOUL RATE', `${Math.round(derived.soulGainMult * 100)}%`],
+        ['MAGIC', `${derived.magicPowerPct || Math.round((derived.magicPowerMult || 1) * 100)}%`],
+        ['VIT', `${120 + derived.bonusMaxHp} HP`],
+        ['DEF', `${Math.round(derived.armorReduction * 100)}%`],
       ];
       for (const [k, v] of chips) {
         const chip = document.createElement('div');
@@ -806,9 +1142,6 @@ export function createCombatHud({
     const allOwned = [...snapshot.weapons, ...snapshot.armors];
     if (!allOwned.some((i) => i.uid === selectedEnchantUid)) {
       selectedEnchantUid = snapshot.equippedWeaponUid || allOwned[0]?.uid || '';
-    }
-    if (!allOwned.some((i) => i.uid === selectedGambleUid)) {
-      selectedGambleUid = snapshot.equippedWeaponUid || allOwned[0]?.uid || '';
     }
     if (!snapshot.weapons.some((w) => w.uid === selectedMergePrimaryUid)) {
       selectedMergePrimaryUid = snapshot.equippedWeaponUid || snapshot.weapons[0]?.uid || '';
@@ -836,114 +1169,53 @@ export function createCombatHud({
       renderSanctuaryModal();
     };
 
-    if (activeSanctuaryTab === 'shop') {
-      // 1. Owned Armory & Weapons Inventory
+    if (effectiveTab === 'shop') {
       sanctuaryBodyEl.appendChild(
-        makeSectionHeader(
-          'YOUR ARMORY & EQUIPPED GEAR',
-          'Equip owned weapons & armor or sell spares for Souls'
+        buildNpcRoleBanner(
+          'halvar',
+          'HALVAR',
+          'ARMORY & WEAPONS MERCHANT',
+          'Sells new Weapons and Armor sets (equips immediately on purchase while keeping older gear) and buys back unequipped spares. Equip or compare owned gear anytime in Player Menu → Items [I].',
+          'New Weapons & Armor for purchase · Unequipped spare items for sale'
         )
       );
-      const ownedGrid = document.createElement('div');
-      ownedGrid.className = 'sanctuary-grid';
 
-      for (const item of allOwned) {
-        const isEquipped =
-          item.uid === snapshot.equippedWeaponUid || item.uid === snapshot.equippedArmorUid;
-        const card = document.createElement('div');
-        card.className = `sanctuary-item-card${isEquipped ? ' is-equipped' : ''}`;
-
-        const head = document.createElement('div');
-        head.className = 'sanctuary-item-head';
-        const nameEl = document.createElement('div');
-        nameEl.className = 'sanctuary-item-name';
-        nameEl.textContent = item.fullName;
-        const badge = document.createElement('span');
-        badge.className = 'sanctuary-rarity-badge';
-        badge.style.color = rarityColors[item.displayRarity] || '#d8d0c4';
-        badge.textContent = `${item.displayRarity.toUpperCase()} · T${item.tier}`;
-        head.appendChild(nameEl);
-        head.appendChild(badge);
-        card.appendChild(head);
-
-        const statsRow = document.createElement('div');
-        statsRow.className = 'sanctuary-item-stats';
-        const fmtSignedPct = (v) => {
-          const n = Math.round((v || 0) * 100);
-          return n >= 0 ? `+${n}%` : `${n}%`;
-        };
-        const statTags =
-          item.kind === 'weapon'
-            ? [
-                `+${item.totalBonusDamage} ATK`,
-                `+${Math.round((item.magicBonus || 0) * 100)}% MAG`,
-                `+${Math.round(item.critBonus * 100)}% CRIT`,
-                `STAGGER ×${item.staggerMult}`,
-                `SOUL ×${item.soulMult}`,
-              ]
-            : [
-                `+${item.bonusHp} HP`,
-                `+${item.bonusStamina} STAM`,
-                `DEF ${Math.round(item.mitigation * 100)}%`,
-                `+${Math.round((item.magicBonus || 0) * 100)}% MAG`,
-                `${fmtSignedPct((item.moveSpeedMult || 1) - 1)} SPD`,
-                `HAZARD -${Math.round(item.hazardResist * 100)}%`,
-              ];
-        if (item.rune) statTags.push(`RUNE: ${item.rune.name}`);
-        for (const tag of statTags) {
-          const s = document.createElement('span');
-          s.textContent = tag;
-          statsRow.appendChild(s);
-        }
-        card.appendChild(statsRow);
-
-        const actions = document.createElement('div');
-        actions.className = 'sanctuary-item-actions';
-        actions.appendChild(
-          makeSanctuaryBtn(
-            isEquipped ? 'EQUIPPED' : 'EQUIP',
-            isEquipped ? 'is-cyan' : '',
-            () => runAction('equip', { uid: item.uid }),
-            isEquipped
-          )
-        );
-        if (!isEquipped) {
-          actions.appendChild(
-            makeSanctuaryBtn(
-              `SELL (+${item.sellValue})`,
-              'is-muted',
-              () => runAction('sell', { uid: item.uid })
-            )
-          );
-        }
-        card.appendChild(actions);
-        ownedGrid.appendChild(card);
-      }
-      sanctuaryBodyEl.appendChild(ownedGrid);
-
-      // 2. Halvar's Weapons for Sale
+      // 1. Halvar's Weapons for Sale
       sanctuaryBodyEl.appendChild(
         makeSectionHeader(
           'WEAPONS FOR SALE',
-          'Buy blades directly or purchase duplicates to fuse at Torin’s Anvil'
+          `Compared directly against your equipped ${derived.weapon.fullName}`
         )
       );
       const wGrid = document.createElement('div');
       wGrid.className = 'sanctuary-grid';
       for (const tpl of snapshot.weaponCatalog) {
+        const rarityColor = rarityColors[tpl.rarity] || '#d8d0c4';
         const card = document.createElement('div');
         card.className = 'sanctuary-item-card';
 
         const head = document.createElement('div');
         head.className = 'sanctuary-item-head';
+        const leftHead = document.createElement('div');
+        leftHead.className = 'sanctuary-item-title-row';
+        leftHead.appendChild(createIconFrame(createItemIcon({ templateId: tpl.id, kind: 'weapon' }), rarityColor));
+        const titleStack = document.createElement('div');
         const nameEl = document.createElement('div');
         nameEl.className = 'sanctuary-item-name';
         nameEl.textContent = tpl.name;
+        const ownedCount = snapshot.weapons.filter((w) => w.templateId === tpl.id).length;
+        const subMeta = document.createElement('div');
+        subMeta.className = 'sanctuary-item-owned-tag';
+        subMeta.textContent = ownedCount > 0 ? `Owned ×${ownedCount} (can fuse at Torin)` : 'Not yet owned';
+        titleStack.appendChild(nameEl);
+        titleStack.appendChild(subMeta);
+        leftHead.appendChild(titleStack);
+
         const badge = document.createElement('span');
         badge.className = 'sanctuary-rarity-badge';
-        badge.style.color = rarityColors[tpl.rarity] || '#d8d0c4';
+        badge.style.color = rarityColor;
         badge.textContent = `${tpl.rarity.toUpperCase()} · T${tpl.tier}`;
-        head.appendChild(nameEl);
+        head.appendChild(leftHead);
         head.appendChild(badge);
         card.appendChild(head);
 
@@ -967,12 +1239,25 @@ export function createCombatHud({
         });
         card.appendChild(statsRow);
 
+        card.appendChild(
+          renderDeltaBadges(
+            buildWeaponCompareDeltas(tpl, derived.weapon),
+            'Matches equipped weapon base'
+          )
+        );
+
         const actions = document.createElement('div');
         actions.className = 'sanctuary-item-actions';
         const canAfford = snapshot.soulsBalance >= tpl.cost;
+        const outcomeHint = document.createElement('span');
+        outcomeHint.className = 'sanctuary-outcome-hint';
+        outcomeHint.textContent = canAfford
+          ? `Equips now · Purse: ${snapshot.soulsBalance - tpl.cost} ◈`
+          : `Need ${tpl.cost - snapshot.soulsBalance} more ◈`;
+        actions.appendChild(outcomeHint);
         actions.appendChild(
           makeSanctuaryBtn(
-            `BUY · ${tpl.cost} SOULS`,
+            `BUY · ${tpl.cost} ◈`,
             '',
             () => runAction('buyWeapon', { templateId: tpl.id }),
             !canAfford
@@ -983,26 +1268,42 @@ export function createCombatHud({
       }
       sanctuaryBodyEl.appendChild(wGrid);
 
-      // 3. Halvar's Armor Sets for Sale
+      // 2. Halvar's Armor Sets for Sale
       sanctuaryBodyEl.appendChild(
-        makeSectionHeader('ARMORY SETS FOR SALE', 'Reinforce your Husar cuirass, stamina & hazard ward')
+        makeSectionHeader(
+          'ARMOR SETS FOR SALE',
+          `Compared directly against your equipped ${derived.armor.fullName}`
+        )
       );
       const aGrid = document.createElement('div');
       aGrid.className = 'sanctuary-grid';
       for (const tpl of snapshot.armorCatalog) {
+        const rarityColor = rarityColors[tpl.rarity] || '#d8d0c4';
         const card = document.createElement('div');
         card.className = 'sanctuary-item-card';
 
         const head = document.createElement('div');
         head.className = 'sanctuary-item-head';
+        const leftHead = document.createElement('div');
+        leftHead.className = 'sanctuary-item-title-row';
+        leftHead.appendChild(createIconFrame(createItemIcon({ templateId: tpl.id, kind: 'armor' }), rarityColor));
+        const titleStack = document.createElement('div');
         const nameEl = document.createElement('div');
         nameEl.className = 'sanctuary-item-name';
         nameEl.textContent = tpl.name;
+        const ownedCount = snapshot.armors.filter((a) => a.templateId === tpl.id).length;
+        const subMeta = document.createElement('div');
+        subMeta.className = 'sanctuary-item-owned-tag';
+        subMeta.textContent = ownedCount > 0 ? `Owned ×${ownedCount}` : 'Not yet owned';
+        titleStack.appendChild(nameEl);
+        titleStack.appendChild(subMeta);
+        leftHead.appendChild(titleStack);
+
         const badge = document.createElement('span');
         badge.className = 'sanctuary-rarity-badge';
-        badge.style.color = rarityColors[tpl.rarity] || '#d8d0c4';
+        badge.style.color = rarityColor;
         badge.textContent = `${tpl.rarity.toUpperCase()} · T${tpl.tier}`;
-        head.appendChild(nameEl);
+        head.appendChild(leftHead);
         head.appendChild(badge);
         card.appendChild(head);
 
@@ -1020,7 +1321,7 @@ export function createCombatHud({
           `DEF ${Math.round(tpl.mitigation * 100)}%`,
           `+${Math.round((tpl.magicPower || 0) * 100)}% MAG`,
           `${spdDelta >= 0 ? '+' : ''}${spdDelta}% SPD`,
-          `HAZARD -${Math.round(tpl.hazardResist * 100)}%`,
+          `WARD -${Math.round(tpl.hazardResist * 100)}%`,
         ].forEach((tag) => {
           const s = document.createElement('span');
           s.textContent = tag;
@@ -1028,12 +1329,25 @@ export function createCombatHud({
         });
         card.appendChild(statsRow);
 
+        card.appendChild(
+          renderDeltaBadges(
+            buildArmorCompareDeltas(tpl, derived.armor),
+            'Matches equipped armor base'
+          )
+        );
+
         const actions = document.createElement('div');
         actions.className = 'sanctuary-item-actions';
         const canAfford = snapshot.soulsBalance >= tpl.cost;
+        const outcomeHint = document.createElement('span');
+        outcomeHint.className = 'sanctuary-outcome-hint';
+        outcomeHint.textContent = canAfford
+          ? `Equips now · Purse: ${snapshot.soulsBalance - tpl.cost} ◈`
+          : `Need ${tpl.cost - snapshot.soulsBalance} more ◈`;
+        actions.appendChild(outcomeHint);
         actions.appendChild(
           makeSanctuaryBtn(
-            `BUY · ${tpl.cost} SOULS`,
+            `BUY · ${tpl.cost} ◈`,
             '',
             () => runAction('buyArmor', { templateId: tpl.id }),
             !canAfford
@@ -1043,227 +1357,426 @@ export function createCombatHud({
         aGrid.appendChild(card);
       }
       sanctuaryBodyEl.appendChild(aGrid);
-    } else if (activeSanctuaryTab === 'enchant') {
+
+      // 3. Sell Unequipped Spares (owned equip/compare lives in Player Menu -> Items)
+      const spareItems = allOwned.filter(
+        (item) => item.uid !== snapshot.equippedWeaponUid && item.uid !== snapshot.equippedArmorUid
+      );
+      if (spareItems.length > 0) {
+        sanctuaryBodyEl.appendChild(
+          makeSectionHeader(
+            'SELL UNEQUIPPED SPARES',
+            'Sell spare gear for Souls (Equip or compare your arsenal in Player Menu → Items)'
+          )
+        );
+        const sellGrid = document.createElement('div');
+        sellGrid.className = 'sanctuary-grid';
+        for (const spare of spareItems) {
+          const rCol = rarityColors[spare.displayRarity] || '#d8d0c4';
+          const sCard = document.createElement('div');
+          sCard.className = 'sanctuary-item-card';
+          const sHead = document.createElement('div');
+          sHead.className = 'sanctuary-item-head';
+          const leftHead = document.createElement('div');
+          leftHead.className = 'sanctuary-item-title-row';
+          leftHead.appendChild(createIconFrame(createItemIcon(spare), rCol));
+          const sName = document.createElement('div');
+          sName.className = 'sanctuary-item-name';
+          sName.textContent = spare.fullName;
+          leftHead.appendChild(sName);
+          const sBadge = document.createElement('span');
+          sBadge.className = 'sanctuary-rarity-badge';
+          sBadge.style.color = rCol;
+          sBadge.textContent = `${spare.displayRarity.toUpperCase()} · T${spare.tier}`;
+          sHead.appendChild(leftHead);
+          sHead.appendChild(sBadge);
+          sCard.appendChild(sHead);
+
+          const sActions = document.createElement('div');
+          sActions.className = 'sanctuary-item-actions';
+          const hint = document.createElement('span');
+          hint.className = 'sanctuary-outcome-hint';
+          hint.textContent = `Purse after sale: ${snapshot.soulsBalance + spare.sellValue} ◈`;
+          sActions.appendChild(hint);
+          sActions.appendChild(
+            makeSanctuaryBtn(`SELL (+${spare.sellValue} ◈)`, 'is-muted', () =>
+              runAction('sell', { uid: spare.uid })
+            )
+          );
+          sCard.appendChild(sActions);
+          sellGrid.appendChild(sCard);
+        }
+        sanctuaryBodyEl.appendChild(sellGrid);
+      }
+    } else if (effectiveTab === 'enchant') {
       sanctuaryBodyEl.appendChild(
-        makeSectionHeader(
-          'SELECT ITEM TO ENCHANT',
-          'Raise weapon (+10) or armor (+5) level and bind an elemental rune'
+        buildNpcRoleBanner(
+          'vespera',
+          'VESPERA',
+          'RUNESMITH & ENCHANTER',
+          'Upgrades Weapon (+10 max) and Armor (+5 max) levels, infuses one Elemental Rune per item, and rolls Bonus Prefixes on the Citadel Loom.',
+          'Any owned Weapon or Armor in your inventory'
         )
       );
-      const selectRow = document.createElement('div');
-      selectRow.className = 'sanctuary-select-row';
-      const select = document.createElement('select');
-      select.className = 'sanctuary-select';
+
+      sanctuaryBodyEl.appendChild(
+        makeSectionHeader(
+          '1 · CHOOSE AFFECTED ITEM',
+          'Click any owned Weapon or Armor to preview exact enhancement results'
+        )
+      );
+
+      const pickerGrid = document.createElement('div');
+      pickerGrid.className = 'vespera-item-picker';
       for (const item of allOwned) {
-        const opt = document.createElement('option');
-        opt.value = item.uid;
-        opt.textContent = `[${item.kind.toUpperCase()}] ${item.fullName}`;
-        opt.selected = item.uid === selectedEnchantUid;
-        select.appendChild(opt);
+        const isSel = item.uid === selectedEnchantUid;
+        const isEq =
+          item.uid === snapshot.equippedWeaponUid || item.uid === snapshot.equippedArmorUid;
+        const rCol = rarityColors[item.displayRarity] || '#d8d0c4';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `vespera-picker-card${isSel ? ' is-selected' : ''}`;
+        btn.appendChild(createIconFrame(createItemIcon(item), rCol));
+        const copy = document.createElement('div');
+        copy.className = 'vespera-picker-copy';
+        const n = document.createElement('div');
+        n.className = 'vespera-picker-name';
+        n.textContent = item.fullName;
+        const m = document.createElement('div');
+        m.className = 'vespera-picker-meta';
+        m.textContent = `${item.kind.toUpperCase()} · T${item.tier}${isEq ? ' · EQUIPPED' : ''}${
+          item.rune ? ` · ${item.rune.name}` : ''
+        }`;
+        copy.appendChild(n);
+        copy.appendChild(m);
+        btn.appendChild(copy);
+        btn.addEventListener('click', () => {
+          selectedEnchantUid = item.uid;
+          renderSanctuaryModal();
+        });
+        pickerGrid.appendChild(btn);
       }
-      select.addEventListener('change', (e) => {
-        selectedEnchantUid = e.target.value;
-        renderSanctuaryModal();
-      });
-      selectRow.appendChild(select);
-      sanctuaryBodyEl.appendChild(selectRow);
+      sanctuaryBodyEl.appendChild(pickerGrid);
+
+      const modeRow = document.createElement('div');
+      modeRow.className = 'vespera-mode-row';
+      const modes = [
+        { id: 'upgrade', label: 'UPGRADE (+LEVEL)', ui: 'enchant' },
+        { id: 'rune', label: 'INFUSE RUNE', ui: 'skills' },
+        { id: 'gamble', label: 'PREFIX GAMBLE', ui: 'gamble' },
+      ];
+      for (const m of modes) {
+        const mBtn = document.createElement('button');
+        mBtn.type = 'button';
+        mBtn.className = `vespera-mode-btn${activeVesperaMode === m.id ? ' is-active' : ''}`;
+        mBtn.appendChild(createUiIcon(m.ui, null, 'rpg-svg-icon'));
+        const txt = document.createElement('span');
+        txt.textContent = m.label;
+        mBtn.appendChild(txt);
+        mBtn.addEventListener('click', () => {
+          activeVesperaMode = m.id;
+          renderSanctuaryModal();
+        });
+        modeRow.appendChild(mBtn);
+      }
+      sanctuaryBodyEl.appendChild(modeRow);
 
       const selectedItem = allOwned.find((i) => i.uid === selectedEnchantUid) || allOwned[0];
       if (selectedItem) {
-        const maxLv = selectedItem.kind === 'weapon' ? 10 : 5;
-        const cost = helpers.getEnchantCost(selectedItem);
-        const chance = Math.round(helpers.getEnchantSuccessChance(selectedItem) * 100);
-        const atMax = selectedItem.enchantLevel >= maxLv;
+        const rCol = rarityColors[selectedItem.displayRarity] || '#d8d0c4';
 
-        const upgCard = document.createElement('div');
-        upgCard.className = 'sanctuary-merge-preview';
-        const head = document.createElement('div');
-        head.className = 'sanctuary-item-head';
-        const title = document.createElement('div');
-        title.className = 'sanctuary-item-name';
-        title.textContent = `${selectedItem.fullName} → +${Math.min(maxLv, selectedItem.enchantLevel + 1)}`;
-        const chanceBadge = document.createElement('span');
-        chanceBadge.className = 'sanctuary-rarity-badge';
-        chanceBadge.style.color = '#72f0ff';
-        chanceBadge.textContent = atMax ? 'MAX LEVEL' : `${chance}% SUCCESS`;
-        head.appendChild(title);
-        head.appendChild(chanceBadge);
-        upgCard.appendChild(head);
+        if (activeVesperaMode === 'upgrade') {
+          const maxLv = selectedItem.kind === 'weapon' ? 10 : 5;
+          const cost = helpers.getEnchantCost(selectedItem);
+          const chance = Math.round(helpers.getEnchantSuccessChance(selectedItem) * 100);
+          const atMax = selectedItem.enchantLevel >= maxLv;
 
-        const desc = document.createElement('div');
-        desc.className = 'sanctuary-item-desc';
-        desc.textContent =
-          selectedItem.kind === 'weapon'
-            ? 'Each enchant level grants +3 base ATK, +2% Magic Power, and intensifies blade arcane glow.'
-            : 'Each armor enchant grants +12 Max HP, +4 Stamina, +2% DEF Mitigation, and +1.5% Magic Power.';
-        upgCard.appendChild(desc);
+          const previewBox = document.createElement('div');
+          previewBox.className = 'sanctuary-merge-preview';
+          const head = document.createElement('div');
+          head.className = 'sanctuary-item-head';
+          const leftHead = document.createElement('div');
+          leftHead.className = 'sanctuary-item-title-row';
+          leftHead.appendChild(createIconFrame(createItemIcon(selectedItem), rCol));
+          const title = document.createElement('div');
+          title.className = 'sanctuary-item-name';
+          title.textContent = atMax
+            ? `${selectedItem.fullName} (MAX +${maxLv})`
+            : `${selectedItem.fullName} → +${selectedItem.enchantLevel + 1}`;
+          leftHead.appendChild(title);
+          const chanceBadge = document.createElement('span');
+          chanceBadge.className = 'sanctuary-rarity-badge';
+          chanceBadge.style.color = atMax ? '#ffe28a' : '#72f0ff';
+          chanceBadge.textContent = atMax ? 'MAX LEVEL' : `${chance}% SUCCESS · SAFE ON FAIL`;
+          head.appendChild(leftHead);
+          head.appendChild(chanceBadge);
+          previewBox.appendChild(head);
 
-        const actions = document.createElement('div');
-        actions.className = 'sanctuary-item-actions';
-        actions.appendChild(
-          makeSanctuaryBtn(
-            atMax ? `MAXED (+${maxLv})` : `ENCHANT TO +${selectedItem.enchantLevel + 1} · ${cost} SOULS`,
-            'is-cyan',
-            () => runAction('enchantUpgrade', { uid: selectedItem.uid }),
-            atMax || snapshot.soulsBalance < cost
-          )
-        );
-        upgCard.appendChild(actions);
-        sanctuaryBodyEl.appendChild(upgCard);
+          // Exact Before -> After stat comparison
+          const beforeAfter = document.createElement('div');
+          beforeAfter.className = 'before-after-grid';
+          const bCol = document.createElement('div');
+          bCol.className = 'before-after-box';
+          bCol.innerHTML = `<div class="before-after-label">BEFORE (+${selectedItem.enchantLevel})</div>`;
+          const bVal = document.createElement('div');
+          bVal.className = 'before-after-stats';
+          bVal.textContent =
+            selectedItem.kind === 'weapon'
+              ? `+${selectedItem.totalBonusDamage} ATK · +${Math.round((selectedItem.magicBonus || 0) * 100)}% MAG`
+              : `+${selectedItem.bonusHp} HP · +${selectedItem.bonusStamina} STAM · ${Math.round((selectedItem.mitigation || 0) * 100)}% DEF · +${Math.round((selectedItem.magicBonus || 0) * 100)}% MAG`;
+          bCol.appendChild(bVal);
 
-        sanctuaryBodyEl.appendChild(
-          makeSectionHeader('INFUSE ELEMENTAL RUNE', 'Bind an arcane rune into the selected gear')
-        );
-        const rGrid = document.createElement('div');
-        rGrid.className = 'sanctuary-rune-grid';
-        for (const rune of snapshot.runes) {
-          const isBound = selectedItem.runeId === rune.id;
-          const rCard = document.createElement('div');
-          rCard.className = `sanctuary-item-card${isBound ? ' is-equipped' : ''}`;
+          const aCol = document.createElement('div');
+          aCol.className = 'before-after-box is-after';
+          aCol.innerHTML = `<div class="before-after-label">ON SUCCESS (+${Math.min(maxLv, selectedItem.enchantLevel + 1)})</div>`;
+          const aVal = document.createElement('div');
+          aVal.className = 'before-after-stats';
+          if (atMax) {
+            aVal.textContent = 'Maximum enhancement reached';
+          } else if (selectedItem.kind === 'weapon') {
+            const gainAtk = 3 + Math.round((selectedItem.dmgPct || 0) * 3 * 0.65);
+            aVal.textContent = `+${selectedItem.totalBonusDamage + gainAtk} ATK (+${gainAtk}) · +${Math.round(((selectedItem.magicBonus || 0) + 0.02) * 100)}% MAG (+2%)`;
+          } else {
+            const nextMit = Math.min(44, Math.round(((selectedItem.mitigation || 0) + 0.02) * 100));
+            aVal.textContent = `+${selectedItem.bonusHp + 12} HP (+12) · +${selectedItem.bonusStamina + 4} STAM (+4) · ${nextMit}% DEF · +${Math.round(((selectedItem.magicBonus || 0) + 0.015) * 100)}% MAG`;
+          }
+          aCol.appendChild(aVal);
+          beforeAfter.appendChild(bCol);
+          beforeAfter.appendChild(aCol);
+          previewBox.appendChild(beforeAfter);
 
-          const rHead = document.createElement('div');
-          rHead.className = 'sanctuary-item-head';
-          const rName = document.createElement('div');
-          rName.className = 'sanctuary-item-name';
-          rName.style.color = rune.cssColor;
-          rName.textContent = rune.name;
-          const rTag = document.createElement('span');
-          rTag.className = 'sanctuary-rarity-badge';
-          rTag.style.color = rune.cssColor;
-          rTag.textContent = isBound ? 'BOUND' : `${rune.cost} SOULS`;
-          rHead.appendChild(rName);
-          rHead.appendChild(rTag);
-          rCard.appendChild(rHead);
-
-          const rDesc = document.createElement('div');
-          rDesc.className = 'sanctuary-item-desc';
-          rDesc.textContent = rune.desc;
-          rCard.appendChild(rDesc);
-
-          const rActions = document.createElement('div');
-          rActions.className = 'sanctuary-item-actions';
-          rActions.appendChild(
+          const actions = document.createElement('div');
+          actions.className = 'sanctuary-item-actions';
+          const canAfford = snapshot.soulsBalance >= cost;
+          const purseHint = document.createElement('span');
+          purseHint.className = 'sanctuary-outcome-hint';
+          purseHint.textContent = atMax
+            ? 'No further upgrades available'
+            : canAfford
+              ? `Purse after: ${snapshot.soulsBalance - cost} ◈ · Item never breaks on fail`
+              : `Need ${cost - snapshot.soulsBalance} more ◈`;
+          actions.appendChild(purseHint);
+          actions.appendChild(
             makeSanctuaryBtn(
-              isBound ? 'ACTIVE RUNE' : `INFUSE · ${rune.cost} SOULS`,
+              atMax ? `MAXED (+${maxLv})` : `ENCHANT TO +${selectedItem.enchantLevel + 1} · ${cost} ◈`,
               'is-cyan',
-              () => runAction('infuseRune', { uid: selectedItem.uid, runeId: rune.id }),
-              isBound || snapshot.soulsBalance < rune.cost
+              () => runAction('enchantUpgrade', { uid: selectedItem.uid }),
+              atMax || !canAfford
             )
           );
-          rCard.appendChild(rActions);
-          rGrid.appendChild(rCard);
-        }
-        sanctuaryBodyEl.appendChild(rGrid);
-      }
-    } else if (activeSanctuaryTab === 'gamble') {
-      sanctuaryBodyEl.appendChild(
-        makeSectionHeader(
-          'GAMBLE BONUS PREFIX',
-          'Spin the Citadel Loom for Common → Mythic bonus modifiers on weapons or armor'
-        )
-      );
-      const selectRow = document.createElement('div');
-      selectRow.className = 'sanctuary-select-row';
-      const select = document.createElement('select');
-      select.className = 'sanctuary-select';
-      for (const item of allOwned) {
-        const opt = document.createElement('option');
-        opt.value = item.uid;
-        opt.textContent = `[${item.kind.toUpperCase()}] ${item.fullName}`;
-        opt.selected = item.uid === selectedGambleUid;
-        select.appendChild(opt);
-      }
-      select.addEventListener('change', (e) => {
-        selectedGambleUid = e.target.value;
-        renderSanctuaryModal();
-      });
-      selectRow.appendChild(select);
-      sanctuaryBodyEl.appendChild(selectRow);
-
-      const targetItem = allOwned.find((i) => i.uid === selectedGambleUid) || allOwned[0];
-      if (targetItem) {
-        const currentBox = document.createElement('div');
-        currentBox.className = 'sanctuary-merge-preview';
-        const cHead = document.createElement('div');
-        cHead.className = 'sanctuary-item-head';
-        const cName = document.createElement('div');
-        cName.className = 'sanctuary-item-name';
-        cName.textContent = targetItem.fullName;
-        const cBadge = document.createElement('span');
-        cBadge.className = 'sanctuary-rarity-badge';
-        const pRarity = targetItem.prefix?.rarity || 'None';
-        cBadge.style.color = rarityColors[pRarity] || '#9e9484';
-        cBadge.textContent = targetItem.prefix
-          ? `PREFIX: ${targetItem.prefix.name.toUpperCase()} (${pRarity})`
-          : 'NO PREFIX YET';
-        cHead.appendChild(cName);
-        cHead.appendChild(cBadge);
-        currentBox.appendChild(cHead);
-        sanctuaryBodyEl.appendChild(currentBox);
-
-        const gCards = document.createElement('div');
-        gCards.className = 'sanctuary-gamble-cards';
-
-        const tiers = [
-          {
-            title: 'STANDARD FATE ROLL',
-            badge: '60 SOULS',
-            color: '#56cfff',
-            cost: 60,
-            highStakes: false,
-            desc: 'Rolls any prefix (Common to Mythic). Grants bonus ATK/Crit/Soul Rate or HP/Speed/Mitigation.',
-          },
-          {
-            title: 'HIGH-STAKES ASTRAL ROLL',
-            badge: '130 SOULS · RARE+ GUARANTEED',
-            color: '#ffb838',
-            cost: 130,
-            highStakes: true,
-            desc: "Guarantees Rare, Epic, or Mythic prefix (Godslayer's, Astral-Forged, Immortal's, Seraphic).",
-          },
-        ];
-
-        for (const t of tiers) {
-          const gc = document.createElement('div');
-          gc.className = 'sanctuary-item-card';
-          const gh = document.createElement('div');
-          gh.className = 'sanctuary-item-head';
-          const gn = document.createElement('div');
-          gn.className = 'sanctuary-item-name';
-          gn.textContent = t.title;
-          const gb = document.createElement('span');
-          gb.className = 'sanctuary-rarity-badge';
-          gb.style.color = t.color;
-          gb.textContent = t.badge;
-          gh.appendChild(gn);
-          gh.appendChild(gb);
-          gc.appendChild(gh);
-
-          const gd = document.createElement('div');
-          gd.className = 'sanctuary-item-desc';
-          gd.textContent = t.desc;
-          gc.appendChild(gd);
-
-          const ga = document.createElement('div');
-          ga.className = 'sanctuary-item-actions';
-          ga.appendChild(
-            makeSanctuaryBtn(
-              `ROLL PREFIX · ${t.cost} SOULS`,
-              t.highStakes ? '' : 'is-cyan',
-              () => runAction('gamblePrefix', { uid: targetItem.uid, highStakes: t.highStakes }),
-              snapshot.soulsBalance < t.cost
+          previewBox.appendChild(actions);
+          sanctuaryBodyEl.appendChild(previewBox);
+        } else if (activeVesperaMode === 'rune') {
+          sanctuaryBodyEl.appendChild(
+            makeSectionHeader(
+              `INFUSE RUNE INTO ${selectedItem.fullName.toUpperCase()}`,
+              selectedItem.rune
+                ? `Active Rune: ${selectedItem.rune.name} (infusing a new rune replaces it)`
+                : 'Select an Elemental Rune below to see the exact stat change'
             )
           );
-          gc.appendChild(ga);
-          gCards.appendChild(gc);
+          const rGrid = document.createElement('div');
+          rGrid.className = 'sanctuary-rune-grid';
+          for (const rune of snapshot.runes) {
+            const isBound = selectedItem.runeId === rune.id;
+            const rCard = document.createElement('div');
+            rCard.className = `sanctuary-item-card${isBound ? ' is-equipped' : ''}`;
+
+            const rHead = document.createElement('div');
+            rHead.className = 'sanctuary-item-head';
+            const rLeft = document.createElement('div');
+            rLeft.className = 'sanctuary-item-title-row';
+            rLeft.appendChild(createIconFrame(createRuneIcon(rune.id, rune.cssColor), rune.cssColor));
+            const rName = document.createElement('div');
+            rName.className = 'sanctuary-item-name';
+            rName.style.color = rune.cssColor;
+            rName.textContent = rune.name;
+            rLeft.appendChild(rName);
+            const rTag = document.createElement('span');
+            rTag.className = 'sanctuary-rarity-badge';
+            rTag.style.color = rune.cssColor;
+            rTag.textContent = isBound ? 'BOUND' : `${rune.cost} ◈`;
+            rHead.appendChild(rLeft);
+            rHead.appendChild(rTag);
+            rCard.appendChild(rHead);
+
+            const rDesc = document.createElement('div');
+            rDesc.className = 'sanctuary-item-desc';
+            rDesc.textContent = rune.desc;
+            rCard.appendChild(rDesc);
+
+            // Exact preview for this specific item
+            const previewOutcome = document.createElement('div');
+            previewOutcome.className = 'sanctuary-item-stats';
+            const curRuneBonusStat =
+              selectedItem.kind === 'weapon'
+                ? selectedItem.rune?.bonusDmg || 0
+                : selectedItem.rune?.bonusHp || 0;
+            const newRuneBonusStat =
+              selectedItem.kind === 'weapon' ? rune.bonusDmg : rune.bonusHp;
+            const curStat =
+              selectedItem.kind === 'weapon'
+                ? selectedItem.totalBonusDamage
+                : selectedItem.bonusHp;
+            const nextStat = curStat - curRuneBonusStat + newRuneBonusStat;
+            const nextMag = Math.round(
+              ((selectedItem.magicBonus || 0) -
+                (selectedItem.rune?.magicBonus || 0) +
+                (rune.magicBonus || 0)) *
+                100
+            );
+            const statLabel = selectedItem.kind === 'weapon' ? 'ATK' : 'HP';
+            const tags = [
+              `RESULT ${statLabel}: +${nextStat}`,
+              `RESULT MAG: +${nextMag}%`,
+            ];
+            if (selectedItem.rune && !isBound) {
+              tags.push(`REPLACES ${selectedItem.rune.name.toUpperCase()}`);
+            }
+            for (const t of tags) {
+              const sp = document.createElement('span');
+              sp.textContent = t;
+              previewOutcome.appendChild(sp);
+            }
+            rCard.appendChild(previewOutcome);
+
+            const rActions = document.createElement('div');
+            rActions.className = 'sanctuary-item-actions';
+            const canAfford = snapshot.soulsBalance >= rune.cost;
+            const hint = document.createElement('span');
+            hint.className = 'sanctuary-outcome-hint';
+            hint.textContent = isBound
+              ? 'Currently active on this item'
+              : canAfford
+                ? `Purse after: ${snapshot.soulsBalance - rune.cost} ◈`
+                : `Need ${rune.cost - snapshot.soulsBalance} more ◈`;
+            rActions.appendChild(hint);
+            rActions.appendChild(
+              makeSanctuaryBtn(
+                isBound ? 'ACTIVE RUNE' : `INFUSE · ${rune.cost} ◈`,
+                'is-cyan',
+                () => runAction('infuseRune', { uid: selectedItem.uid, runeId: rune.id }),
+                isBound || !canAfford
+              )
+            );
+            rCard.appendChild(rActions);
+            rGrid.appendChild(rCard);
+          }
+          sanctuaryBodyEl.appendChild(rGrid);
+        } else {
+          // Prefix Gamble Mode
+          const currentBox = document.createElement('div');
+          currentBox.className = 'sanctuary-merge-preview';
+          const cHead = document.createElement('div');
+          cHead.className = 'sanctuary-item-head';
+          const cLeft = document.createElement('div');
+          cLeft.className = 'sanctuary-item-title-row';
+          cLeft.appendChild(createIconFrame(createItemIcon(selectedItem), rCol));
+          const cName = document.createElement('div');
+          cName.className = 'sanctuary-item-name';
+          cName.textContent = selectedItem.fullName;
+          cLeft.appendChild(cName);
+          const cBadge = document.createElement('span');
+          cBadge.className = 'sanctuary-rarity-badge';
+          const pRarity = selectedItem.prefix?.rarity || 'None';
+          cBadge.style.color = rarityColors[pRarity] || '#9e9484';
+          cBadge.textContent = selectedItem.prefix
+            ? `CURRENT PREFIX: ${selectedItem.prefix.name.toUpperCase()} (${pRarity})`
+            : 'NO PREFIX YET';
+          cHead.appendChild(cLeft);
+          cHead.appendChild(cBadge);
+          currentBox.appendChild(cHead);
+          const cNote = document.createElement('div');
+          cNote.className = 'sanctuary-item-desc';
+          cNote.textContent = selectedItem.prefix
+            ? `Rolling replaces your current "${selectedItem.prefix.name}" prefix on this ${selectedItem.kind}.`
+            : `Adds a random ${selectedItem.kind} bonus prefix without altering enchant level or bound rune.`;
+          currentBox.appendChild(cNote);
+          sanctuaryBodyEl.appendChild(currentBox);
+
+          const gCards = document.createElement('div');
+          gCards.className = 'sanctuary-gamble-cards';
+          const tiers = [
+            {
+              title: 'STANDARD FATE ROLL',
+              badge: '60 ◈ · COMMON–MYTHIC',
+              color: '#56cfff',
+              cost: 60,
+              highStakes: false,
+              desc:
+                selectedItem.kind === 'weapon'
+                  ? 'Rolls Heavy, Keen, Soul-Reaping, Savage, Executioner, Bloodthirsty, Astral-Forged, or Godslayer.'
+                  : 'Rolls Sturdy, Fleet-Footed, Stalwart, Soul-Anchored, Cinder-Ward, Seraphic, or Immortal.',
+            },
+            {
+              title: 'HIGH-STAKES ASTRAL ROLL',
+              badge: '130 ◈ · RARE+ GUARANTEED',
+              color: '#ffb838',
+              cost: 130,
+              highStakes: true,
+              desc:
+                selectedItem.kind === 'weapon'
+                  ? "Guarantees Rare, Epic, or Mythic prefix (Executioner's, Bloodthirsty, Astral-Forged, Godslayer's)."
+                  : "Guarantees Rare, Epic, or Mythic prefix (Cinder-Ward, Seraphic, Immortal's).",
+            },
+          ];
+
+          for (const t of tiers) {
+            const gc = document.createElement('div');
+            gc.className = 'sanctuary-item-card';
+            const gh = document.createElement('div');
+            gh.className = 'sanctuary-item-head';
+            const gLeft = document.createElement('div');
+            gLeft.className = 'sanctuary-item-title-row';
+            gLeft.appendChild(createIconFrame(createUiIcon('gamble', t.color), t.color));
+            const gn = document.createElement('div');
+            gn.className = 'sanctuary-item-name';
+            gn.textContent = t.title;
+            gLeft.appendChild(gn);
+            const gb = document.createElement('span');
+            gb.className = 'sanctuary-rarity-badge';
+            gb.style.color = t.color;
+            gb.textContent = t.badge;
+            gh.appendChild(gLeft);
+            gh.appendChild(gb);
+            gc.appendChild(gh);
+
+            const gd = document.createElement('div');
+            gd.className = 'sanctuary-item-desc';
+            gd.textContent = t.desc;
+            gc.appendChild(gd);
+
+            const ga = document.createElement('div');
+            ga.className = 'sanctuary-item-actions';
+            const canAfford = snapshot.soulsBalance >= t.cost;
+            const hint = document.createElement('span');
+            hint.className = 'sanctuary-outcome-hint';
+            hint.textContent = canAfford
+              ? `Purse after: ${snapshot.soulsBalance - t.cost} ◈`
+              : `Need ${t.cost - snapshot.soulsBalance} more ◈`;
+            ga.appendChild(hint);
+            ga.appendChild(
+              makeSanctuaryBtn(
+                `ROLL PREFIX · ${t.cost} ◈`,
+                t.highStakes ? '' : 'is-cyan',
+                () => runAction('gamblePrefix', { uid: selectedItem.uid, highStakes: t.highStakes }),
+                !canAfford
+              )
+            );
+            gc.appendChild(ga);
+            gCards.appendChild(gc);
+          }
+          sanctuaryBodyEl.appendChild(gCards);
         }
-        sanctuaryBodyEl.appendChild(gCards);
       }
-    } else if (activeSanctuaryTab === 'merge') {
+    } else if (effectiveTab === 'merge') {
       sanctuaryBodyEl.appendChild(
-        makeSectionHeader(
-          'TORIN’S ANVIL · WEAPON MERGE',
-          'Fuse two weapons together: same-tier merges ascend to a higher Tier; higher rank boosts ATK & Enchant'
+        buildNpcRoleBanner(
+          'torin',
+          'TORIN',
+          'ANVIL FORGEMASTER',
+          'Fuses two Weapons into one stronger weapon. Same-tier weapons ascend to the next Tier; higher-tier merges boost ATK, Enchant Level, and keep the highest-rarity Prefix and Rune.',
+          'Weapons only (requires at least 2 Weapons · Sacrifice weapon is consumed)'
         )
       );
 
@@ -1271,7 +1784,7 @@ export function createCombatHud({
         const emptyMsg = document.createElement('div');
         emptyMsg.className = 'sanctuary-merge-preview';
         emptyMsg.textContent =
-          'You need at least 2 weapons in your Armory to perform a merge. Purchase another weapon from Halvar first!';
+          'You currently hold only 1 Weapon. Buy a second weapon from Halvar so Torin can forge a merge.';
         sanctuaryBodyEl.appendChild(emptyMsg);
       } else {
         const layout = document.createElement('div');
@@ -1281,69 +1794,102 @@ export function createCombatHud({
         pPanel.className = 'sanctuary-item-card';
         const pLabel = document.createElement('div');
         pLabel.className = 'asset-panel-title';
-        pLabel.textContent = 'PRIMARY WEAPON (BASE)';
-        const pSel = document.createElement('select');
-        pSel.className = 'sanctuary-select';
-        for (const w of snapshot.weapons) {
-          const opt = document.createElement('option');
-          opt.value = w.uid;
-          opt.textContent = `${w.fullName} (T${w.tier} · +${w.totalBonusDamage} ATK)`;
-          opt.selected = w.uid === selectedMergePrimaryUid;
-          pSel.appendChild(opt);
-        }
-        pSel.addEventListener('change', (e) => {
-          selectedMergePrimaryUid = e.target.value;
-          renderSanctuaryModal();
-        });
+        pLabel.textContent = '1 · PRIMARY WEAPON (KEPT & UPGRADED)';
         pPanel.appendChild(pLabel);
-        pPanel.appendChild(pSel);
+
+        const pList = document.createElement('div');
+        pList.className = 'torin-weapon-list';
+        for (const w of snapshot.weapons) {
+          const isSel = w.uid === selectedMergePrimaryUid;
+          const rCol = rarityColors[w.displayRarity] || '#d8d0c4';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `vespera-picker-card${isSel ? ' is-selected' : ''}`;
+          btn.appendChild(createIconFrame(createItemIcon(w), rCol));
+          const copy = document.createElement('div');
+          copy.className = 'vespera-picker-copy';
+          copy.innerHTML = `<div class="vespera-picker-name">${w.fullName}</div><div class="vespera-picker-meta">T${w.tier} · +${w.totalBonusDamage} ATK · +${Math.round((w.magicBonus || 0) * 100)}% MAG</div>`;
+          btn.appendChild(copy);
+          btn.addEventListener('click', () => {
+            selectedMergePrimaryUid = w.uid;
+            if (selectedMergeSacrificeUid === w.uid) {
+              const alt = snapshot.weapons.find((x) => x.uid !== w.uid);
+              selectedMergeSacrificeUid = alt ? alt.uid : '';
+            }
+            renderSanctuaryModal();
+          });
+          pList.appendChild(btn);
+        }
+        pPanel.appendChild(pList);
         layout.appendChild(pPanel);
 
         const sPanel = document.createElement('div');
         sPanel.className = 'sanctuary-item-card';
         const sLabel = document.createElement('div');
-        sLabel.className = 'asset-panel-title';
-        sLabel.textContent = 'SACRIFICE CATALYST (CONSUMED)';
-        const sSel = document.createElement('select');
-        sSel.className = 'sanctuary-select';
+        sLabel.className = 'asset-panel-title is-danger';
+        sLabel.textContent = '2 · SACRIFICE WEAPON (CONSUMED ON MERGE)';
+        sPanel.appendChild(sLabel);
+
+        const sList = document.createElement('div');
+        sList.className = 'torin-weapon-list';
         for (const w of snapshot.weapons) {
           if (w.uid === selectedMergePrimaryUid) continue;
-          const opt = document.createElement('option');
-          opt.value = w.uid;
-          opt.textContent = `${w.fullName} (T${w.tier} · +${w.totalBonusDamage} ATK)`;
-          opt.selected = w.uid === selectedMergeSacrificeUid;
-          sSel.appendChild(opt);
+          const isSel = w.uid === selectedMergeSacrificeUid;
+          const rCol = rarityColors[w.displayRarity] || '#d8d0c4';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `vespera-picker-card is-sacrifice${isSel ? ' is-selected' : ''}`;
+          btn.appendChild(createIconFrame(createItemIcon(w), rCol));
+          const copy = document.createElement('div');
+          copy.className = 'vespera-picker-copy';
+          copy.innerHTML = `<div class="vespera-picker-name">${w.fullName}</div><div class="vespera-picker-meta">T${w.tier} · +${w.totalBonusDamage} ATK · CONSUMED</div>`;
+          btn.appendChild(copy);
+          btn.addEventListener('click', () => {
+            selectedMergeSacrificeUid = w.uid;
+            renderSanctuaryModal();
+          });
+          sList.appendChild(btn);
         }
-        sSel.addEventListener('change', (e) => {
-          selectedMergeSacrificeUid = e.target.value;
-          renderSanctuaryModal();
-        });
-        sPanel.appendChild(sLabel);
-        sPanel.appendChild(sSel);
+        sPanel.appendChild(sList);
         layout.appendChild(sPanel);
 
         sanctuaryBodyEl.appendChild(layout);
 
+        const primaryObj = snapshot.weapons.find((w) => w.uid === selectedMergePrimaryUid);
         const preview = helpers.getMergePreview(selectedMergePrimaryUid, selectedMergeSacrificeUid);
         if (preview && preview.ok) {
           const p = preview.preview;
+          const rCol = rarityColors[p.displayRarity] || '#ffb838';
           const box = document.createElement('div');
           box.className = 'sanctuary-merge-preview';
 
           const head = document.createElement('div');
           head.className = 'sanctuary-item-head';
+          const leftHead = document.createElement('div');
+          leftHead.className = 'sanctuary-item-title-row';
+          leftHead.appendChild(createIconFrame(createItemIcon(p), rCol));
           const nameEl = document.createElement('div');
           nameEl.className = 'sanctuary-item-name';
           nameEl.textContent = `RESULT: ${p.fullName}`;
+          leftHead.appendChild(nameEl);
           const badge = document.createElement('span');
           badge.className = 'sanctuary-rarity-badge';
-          badge.style.color = rarityColors[p.displayRarity] || '#ffb838';
+          badge.style.color = rCol;
           badge.textContent = preview.ascended
-            ? `ASCENDED TIER ${p.tier}!`
-            : `${p.displayRarity.toUpperCase()} · T${p.tier}`;
-          head.appendChild(nameEl);
+            ? `ASCENDED TO TIER ${p.tier}!`
+            : `${p.displayRarity.toUpperCase()} · TIER ${p.tier}`;
+          head.appendChild(leftHead);
           head.appendChild(badge);
           box.appendChild(head);
+
+          if (primaryObj) {
+            box.appendChild(
+              renderDeltaBadges(
+                buildWeaponCompareDeltas(p, primaryObj),
+                'Retains primary base stats'
+              )
+            );
+          }
 
           const stats = document.createElement('div');
           stats.className = 'sanctuary-item-stats';
@@ -1364,16 +1910,23 @@ export function createCombatHud({
 
           const actions = document.createElement('div');
           actions.className = 'sanctuary-item-actions';
+          const canAfford = snapshot.soulsBalance >= preview.cost;
+          const hint = document.createElement('span');
+          hint.className = 'sanctuary-outcome-hint';
+          hint.textContent = canAfford
+            ? `Purse after: ${snapshot.soulsBalance - preview.cost} ◈ · Sacrifice item will be consumed`
+            : `Need ${preview.cost - snapshot.soulsBalance} more ◈`;
+          actions.appendChild(hint);
           actions.appendChild(
             makeSanctuaryBtn(
-              `FORGE & MERGE WEAPONS · ${preview.cost} SOULS`,
+              `FORGE & MERGE · ${preview.cost} ◈`,
               '',
               () =>
                 runAction('mergeWeapons', {
                   primaryUid: selectedMergePrimaryUid,
                   sacrificeUid: selectedMergeSacrificeUid,
                 }),
-              snapshot.soulsBalance < preview.cost
+              !canAfford
             )
           );
           box.appendChild(actions);
@@ -1386,13 +1939,22 @@ export function createCombatHud({
   function setSanctuaryModalVisible(visible, initialTab = null) {
     if (!sanctuaryModalEl) return;
     if (visible && initialTab) {
-      activeSanctuaryTab = initialTab;
+      if (initialTab === 'gamble') {
+        activeSanctuaryTab = 'enchant';
+        activeVesperaMode = 'gamble';
+      } else {
+        activeSanctuaryTab = initialTab;
+        if (initialTab === 'enchant' && activeVesperaMode === 'gamble') {
+          activeVesperaMode = 'upgrade';
+        }
+      }
     }
     sanctuaryModalEl.classList.toggle('hidden', !visible);
     if (visible) {
       setSanctuaryFeedback('');
       renderSanctuaryModal();
     }
+    syncModalAccessibilityState({ restoreFocus: !visible });
   }
 
   function isSanctuaryModalOpen() {
@@ -1414,6 +1976,694 @@ export function createCombatHud({
     tabBtn.addEventListener('click', () => {
       activeSanctuaryTab = tabBtn.dataset.tab || 'shop';
       renderSanctuaryModal();
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // PLAYER MENU (STATS / ITEMS / SKILLS / QUESTS / MENU)
+  // -------------------------------------------------------------------------
+  let activePlayerMenuTab = 'stats';
+  let playerMenuFeedback = '';
+
+  function makeMenuKpi(label, val, accentClass = '') {
+    const box = document.createElement('div');
+    box.className = 'rpg-stat-box';
+    const l = document.createElement('div');
+    l.className = 'rpg-stat-label';
+    l.textContent = label;
+    const v = document.createElement('div');
+    v.className = `rpg-stat-val${accentClass ? ` ${accentClass}` : ''}`;
+    v.textContent = String(val);
+    box.appendChild(l);
+    box.appendChild(v);
+    return box;
+  }
+
+  function renderPlayerMenu() {
+    if (!playerMenuBodyEl || !getPlayerMenuState) return;
+    const data = getPlayerMenuState();
+    if (!data) return;
+
+    const {
+      snapshot,
+      derived,
+      gameState: gs,
+      player: pl,
+      aliveEnemies = [],
+      activeBoss = null,
+      soulEchoState,
+      practiceState,
+      skillStats,
+    } = data;
+    const rarityColors = snapshot.rarityColors || {};
+
+    if (playerMenuSoulsValueEl) {
+      playerMenuSoulsValueEl.textContent = String(snapshot.soulsBalance);
+    }
+    if (playerMenuWaveBadgeEl) {
+      playerMenuWaveBadgeEl.textContent = gs.practiceMode
+        ? 'PRACTICE ARENA'
+        : `WAVE ${gs.wave} · ${aliveEnemies.length} LEFT`;
+    }
+    for (const tabBtn of playerMenuTabBtns) {
+      const active = tabBtn.dataset.menuTab === activePlayerMenuTab;
+      tabBtn.classList.toggle('is-active', active);
+      tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+
+    playerMenuBodyEl.innerHTML = '';
+
+    if (playerMenuFeedback) {
+      const fb = document.createElement('div');
+      fb.className = 'sanctuary-feedback';
+      fb.textContent = playerMenuFeedback;
+      playerMenuBodyEl.appendChild(fb);
+    }
+
+    if (activePlayerMenuTab === 'stats') {
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader('EQUIPPED LOADOUT', 'Active weapon and armor shaping your Husar combat profile')
+      );
+      const eqRow = document.createElement('div');
+      eqRow.className = 'sanctuary-grid';
+      for (const eq of [derived.weapon, derived.armor]) {
+        const rCol = rarityColors[eq.displayRarity] || '#d8d0c4';
+        const card = document.createElement('div');
+        card.className = 'sanctuary-item-card is-equipped';
+        const head = document.createElement('div');
+        head.className = 'sanctuary-item-head';
+        const left = document.createElement('div');
+        left.className = 'sanctuary-item-title-row';
+        left.appendChild(createIconFrame(createItemIcon(eq), rCol));
+        const copy = document.createElement('div');
+        copy.innerHTML = `<div class="sanctuary-item-owned-tag">${eq.kind === 'weapon' ? 'MAIN WEAPON' : 'ARMOR SET'}</div><div class="sanctuary-item-name">${eq.fullName}</div>`;
+        left.appendChild(copy);
+        const badge = document.createElement('span');
+        badge.className = 'sanctuary-rarity-badge';
+        badge.style.color = rCol;
+        badge.textContent = `${eq.displayRarity.toUpperCase()} · T${eq.tier}`;
+        head.appendChild(left);
+        head.appendChild(badge);
+        card.appendChild(head);
+
+        const sRow = document.createElement('div');
+        sRow.className = 'sanctuary-item-stats';
+        for (const t of buildStatSummaryTags(eq)) {
+          const sp = document.createElement('span');
+          sp.textContent = t;
+          sRow.appendChild(sp);
+        }
+        card.appendChild(sRow);
+        eqRow.appendChild(card);
+      }
+      playerMenuBodyEl.appendChild(eqRow);
+
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader('VITALS & DEFENSE', 'Survivability, poise mitigation & mobility')
+      );
+      const vitGrid = document.createElement('div');
+      vitGrid.className = 'rpg-stats-grid';
+      vitGrid.appendChild(makeMenuKpi('VITALITY', `${Math.ceil(pl.hp)} / ${pl.maxHp}`, 'is-hp'));
+      vitGrid.appendChild(makeMenuKpi('STAMINA', `${Math.floor(pl.stamina)} / ${pl.maxStamina}`, 'is-stam'));
+      vitGrid.appendChild(makeMenuKpi('ESTUS FLASK', `${pl.estusCharges} / ${pl.maxEstus}`, 'is-gold'));
+      vitGrid.appendChild(makeMenuKpi('ARMOR MITIGATION', `${Math.round(derived.armorReduction * 100)}%`));
+      vitGrid.appendChild(makeMenuKpi('HAZARD WARD', `-${Math.round((derived.hazardResist || 0) * 100)}%`));
+      vitGrid.appendChild(makeMenuKpi('MOVE SPEED', `${Math.round((derived.moveSpeedMult || 1) * 100)}%`));
+      vitGrid.appendChild(makeMenuKpi('STAMINA REGEN', `${Math.round((derived.staminaRegenMult || 1) * 100)}%`));
+      playerMenuBodyEl.appendChild(vitGrid);
+
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader('OFFENSE & SOUL ARTS', 'Blade power, criticals, magic scaling & run progress')
+      );
+      const offGrid = document.createElement('div');
+      offGrid.className = 'rpg-stats-grid';
+      offGrid.appendChild(makeMenuKpi('WEAPON ATK BONUS', `+${derived.weaponDamageBonus}`, 'is-gold'));
+      offGrid.appendChild(makeMenuKpi('MAGIC POWER', `${derived.magicPowerPct || Math.round((derived.magicPowerMult || 1) * 100)}%`, 'is-soul'));
+      offGrid.appendChild(makeMenuKpi('CRIT CHANCE BONUS', `+${Math.round((derived.critBonus || 0) * 100)}%`));
+      offGrid.appendChild(makeMenuKpi('STAGGER MULT', `×${derived.staggerMult}`));
+      offGrid.appendChild(makeMenuKpi('REACH BONUS', `+${Number(derived.reachBonus || 0).toFixed(2)}m`));
+      offGrid.appendChild(makeMenuKpi('SOUL GAIN RATE', `${Math.round((derived.soulGainMult || 1) * 100)}%`, 'is-soul'));
+      offGrid.appendChild(makeMenuKpi('SOULS PURSE', `${snapshot.soulsBalance} ◈`, 'is-soul'));
+      offGrid.appendChild(makeMenuKpi('SLAIN THIS RUN', `${gs.kills}`));
+      offGrid.appendChild(makeMenuKpi('TOTAL DEATHS', `${gs.deaths}`));
+      playerMenuBodyEl.appendChild(offGrid);
+    } else if (activePlayerMenuTab === 'items') {
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader(
+          'WEAPONS INVENTORY',
+          `Compare owned weapons against ${derived.weapon.fullName} and equip directly`
+        )
+      );
+      const wGrid = document.createElement('div');
+      wGrid.className = 'sanctuary-grid';
+      for (const w of snapshot.weapons) {
+        const isEq = w.uid === snapshot.equippedWeaponUid;
+        const rCol = rarityColors[w.displayRarity] || '#d8d0c4';
+        const card = document.createElement('div');
+        card.className = `sanctuary-item-card${isEq ? ' is-equipped' : ''}`;
+        const head = document.createElement('div');
+        head.className = 'sanctuary-item-head';
+        const left = document.createElement('div');
+        left.className = 'sanctuary-item-title-row';
+        left.appendChild(createIconFrame(createItemIcon(w), rCol));
+        const nameEl = document.createElement('div');
+        nameEl.className = 'sanctuary-item-name';
+        nameEl.textContent = w.fullName;
+        left.appendChild(nameEl);
+        const badge = document.createElement('span');
+        badge.className = 'sanctuary-rarity-badge';
+        badge.style.color = rCol;
+        badge.textContent = `${w.displayRarity.toUpperCase()} · T${w.tier}`;
+        head.appendChild(left);
+        head.appendChild(badge);
+        card.appendChild(head);
+
+        const sRow = document.createElement('div');
+        sRow.className = 'sanctuary-item-stats';
+        for (const t of buildStatSummaryTags(w)) {
+          const sp = document.createElement('span');
+          sp.textContent = t;
+          sRow.appendChild(sp);
+        }
+        card.appendChild(sRow);
+
+        if (!isEq) {
+          card.appendChild(
+            renderDeltaBadges(
+              buildWeaponCompareDeltas(w, derived.weapon),
+              'Same stats as equipped'
+            )
+          );
+        }
+
+        const actions = document.createElement('div');
+        actions.className = 'sanctuary-item-actions';
+        actions.appendChild(
+          makeSanctuaryBtn(
+            isEq ? 'EQUIPPED' : 'EQUIP WEAPON',
+            isEq ? 'is-cyan' : '',
+            () => {
+              const res = onEquipPlayerItem?.(w.uid);
+              playerMenuFeedback = res?.message || `Equipped ${w.fullName}`;
+              renderPlayerMenu();
+            },
+            isEq
+          )
+        );
+        card.appendChild(actions);
+        wGrid.appendChild(card);
+      }
+      playerMenuBodyEl.appendChild(wGrid);
+
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader(
+          'ARMOR SETS INVENTORY',
+          `Compare owned armor against ${derived.armor.fullName} and equip directly`
+        )
+      );
+      const aGrid = document.createElement('div');
+      aGrid.className = 'sanctuary-grid';
+      for (const a of snapshot.armors) {
+        const isEq = a.uid === snapshot.equippedArmorUid;
+        const rCol = rarityColors[a.displayRarity] || '#d8d0c4';
+        const card = document.createElement('div');
+        card.className = `sanctuary-item-card${isEq ? ' is-equipped' : ''}`;
+        const head = document.createElement('div');
+        head.className = 'sanctuary-item-head';
+        const left = document.createElement('div');
+        left.className = 'sanctuary-item-title-row';
+        left.appendChild(createIconFrame(createItemIcon(a), rCol));
+        const nameEl = document.createElement('div');
+        nameEl.className = 'sanctuary-item-name';
+        nameEl.textContent = a.fullName;
+        left.appendChild(nameEl);
+        const badge = document.createElement('span');
+        badge.className = 'sanctuary-rarity-badge';
+        badge.style.color = rCol;
+        badge.textContent = `${a.displayRarity.toUpperCase()} · T${a.tier}`;
+        head.appendChild(left);
+        head.appendChild(badge);
+        card.appendChild(head);
+
+        const sRow = document.createElement('div');
+        sRow.className = 'sanctuary-item-stats';
+        for (const t of buildStatSummaryTags(a)) {
+          const sp = document.createElement('span');
+          sp.textContent = t;
+          sRow.appendChild(sp);
+        }
+        card.appendChild(sRow);
+
+        if (!isEq) {
+          card.appendChild(
+            renderDeltaBadges(
+              buildArmorCompareDeltas(a, derived.armor),
+              'Same stats as equipped'
+            )
+          );
+        }
+
+        const actions = document.createElement('div');
+        actions.className = 'sanctuary-item-actions';
+        actions.appendChild(
+          makeSanctuaryBtn(
+            isEq ? 'EQUIPPED' : 'EQUIP ARMOR',
+            isEq ? 'is-cyan' : '',
+            () => {
+              const res = onEquipPlayerItem?.(a.uid);
+              playerMenuFeedback = res?.message || `Equipped ${a.fullName}`;
+              renderPlayerMenu();
+            },
+            isEq
+          )
+        );
+        card.appendChild(actions);
+        aGrid.appendChild(card);
+      }
+      playerMenuBodyEl.appendChild(aGrid);
+
+      const shopShortcut = document.createElement('div');
+      shopShortcut.className = 'rpg-inline-cta';
+      shopShortcut.innerHTML = '<span>Want to buy new gear, bind Runes, or forge Weapon Merges?</span>';
+      shopShortcut.appendChild(
+        makeSanctuaryBtn('OPEN SANCTUARY [B]', '', () => {
+          setPlayerMenuVisible(false);
+          openSanctuaryFromUi('shop');
+        })
+      );
+      playerMenuBodyEl.appendChild(shopShortcut);
+    } else if (activePlayerMenuTab === 'skills') {
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader(
+          'ACTIVE SOUL SKILLS (PRESS [E] TO CAST)',
+          `Current Soul Meter: ${Math.floor(pl.soul)} / ${pl.maxSoul} · Magic Power: ${derived.magicPowerPct || Math.round((derived.magicPowerMult || 1) * 100)}%`
+        )
+      );
+
+      const skillCards = [
+        {
+          id: 'offensive',
+          key: '1',
+          name: 'SOUL CLEAVE',
+          cost: 35,
+          color: '#72eeff',
+          desc: 'Sweeping radial blade wave that damages, staggers, and shatters nearby foes. Scales with Magic Power, Weapon ATK & Heavy Bonus.',
+          stats: [
+            `DAMAGE: ${skillStats?.offensive?.damage ?? 56}`,
+            `RADIUS: ${(skillStats?.offensive?.range ?? 4.4).toFixed(1)}m`,
+            `BACKSTAB ×1.55 / RIPOSTE ×1.75`,
+          ],
+        },
+        {
+          id: 'speedup',
+          key: '2',
+          name: 'QUICKSILVER RUSH',
+          cost: 25,
+          color: '#5ef7b8',
+          desc: 'Surges movement, melee combo cadence, dodge roll speed, and Stamina regeneration. Duration & haste scale with Magic Power.',
+          stats: [
+            `MOVE +${Math.round(((skillStats?.speedup?.moveMult ?? 1.35) - 1) * 100)}%`,
+            `ATTACK +${Math.round(((skillStats?.speedup?.atkMult ?? 1.22) - 1) * 100)}%`,
+            `STAM REGEN +${Math.round(((skillStats?.speedup?.staminaMult ?? 1.35) - 1) * 100)}%`,
+            `DURATION ${skillStats?.speedup?.duration ?? 7}s`,
+          ],
+        },
+        {
+          id: 'defense',
+          key: '3',
+          name: 'AEGIS BASTION',
+          cost: 30,
+          color: '#ffd25a',
+          desc: 'Raises an arcane poise ward reducing incoming damage and shielding from hit stagger. Mitigation & duration scale with Magic Power.',
+          stats: [
+            `MITIGATION -${Math.round((skillStats?.defense?.mitigation ?? 0.42) * 100)}%`,
+            `POISE WARD ACTIVE`,
+            `DURATION ${skillStats?.defense?.duration ?? 7}s`,
+          ],
+        },
+      ];
+
+      const skGrid = document.createElement('div');
+      skGrid.className = 'rpg-skills-grid';
+      for (const sk of skillCards) {
+        const isEq = pl.activeSkillId === sk.id;
+        const canCast = pl.soul >= sk.cost;
+        const card = document.createElement('div');
+        card.className = `sanctuary-item-card rpg-skill-card${isEq ? ' is-equipped' : ''}`;
+        const head = document.createElement('div');
+        head.className = 'sanctuary-item-head';
+        const left = document.createElement('div');
+        left.className = 'sanctuary-item-title-row';
+        left.appendChild(createIconFrame(createSkillIcon(sk.id, sk.color), sk.color));
+        const copy = document.createElement('div');
+        copy.innerHTML = `<div class="sanctuary-item-owned-tag">HOTKEY [${sk.key}] · COST ${sk.cost} SOUL</div><div class="sanctuary-item-name">${sk.name}</div>`;
+        left.appendChild(copy);
+        const badge = document.createElement('span');
+        badge.className = 'sanctuary-rarity-badge';
+        badge.style.color = isEq ? sk.color : canCast ? '#9af0ff' : '#9e9484';
+        badge.textContent = isEq ? 'EQUIPPED' : canCast ? 'READY' : 'LOW SOUL';
+        head.appendChild(left);
+        head.appendChild(badge);
+        card.appendChild(head);
+
+        const desc = document.createElement('div');
+        desc.className = 'sanctuary-item-desc';
+        desc.textContent = sk.desc;
+        card.appendChild(desc);
+
+        const sRow = document.createElement('div');
+        sRow.className = 'sanctuary-item-stats';
+        for (const t of sk.stats) {
+          const sp = document.createElement('span');
+          sp.textContent = t;
+          sRow.appendChild(sp);
+        }
+        card.appendChild(sRow);
+
+        const actions = document.createElement('div');
+        actions.className = 'sanctuary-item-actions';
+        actions.appendChild(
+          makeSanctuaryBtn(
+            isEq ? 'ACTIVE SKILL' : `EQUIP [${sk.key}]`,
+            isEq ? 'is-cyan' : '',
+            () => {
+              onSelectSkill?.(sk.id);
+              playerMenuFeedback = `Equipped ${sk.name} (${sk.cost} Soul) [E]`;
+              renderPlayerMenu();
+            },
+            isEq
+          )
+        );
+        card.appendChild(actions);
+        skGrid.appendChild(card);
+      }
+      playerMenuBodyEl.appendChild(skGrid);
+
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader('PASSIVE SOUL ARTS', 'Always active during combat')
+      );
+      const pGrid = document.createElement('div');
+      pGrid.className = 'sanctuary-grid';
+      const passives = [
+        {
+          id: 'absorption',
+          name: 'SOUL ABSORPTION',
+          color: '#72eeff',
+          desc: 'Landing Light Combo strikes (1–2) restores 4%–7% Soul Meter (+2% bonus vs Bosses).',
+        },
+        {
+          id: 'offensive',
+          name: 'SOUL SHATTER',
+          color: '#ffd57a',
+          desc: 'Slaying a foe with Heavy Attacks (Strikes 3–5) or Soul Cleave grants ×1.65 Soul & Purse rate for 10s.',
+        },
+      ];
+      for (const ps of passives) {
+        const pc = document.createElement('div');
+        pc.className = 'sanctuary-item-card';
+        const pHead = document.createElement('div');
+        pHead.className = 'sanctuary-item-head';
+        const pLeft = document.createElement('div');
+        pLeft.className = 'sanctuary-item-title-row';
+        pLeft.appendChild(createIconFrame(createSkillIcon(ps.id, ps.color), ps.color));
+        const pName = document.createElement('div');
+        pName.className = 'sanctuary-item-name';
+        pName.textContent = ps.name;
+        pLeft.appendChild(pName);
+        pHead.appendChild(pLeft);
+        pc.appendChild(pHead);
+        const pDesc = document.createElement('div');
+        pDesc.className = 'sanctuary-item-desc';
+        pDesc.textContent = ps.desc;
+        pc.appendChild(pDesc);
+        pGrid.appendChild(pc);
+      }
+      playerMenuBodyEl.appendChild(pGrid);
+    } else if (activePlayerMenuTab === 'quests') {
+      if (gs.practiceMode) {
+        const drillDefs = [
+          ['combo5', '5-Hit Combo Chain'],
+          ['roll', '8-Way Dodge Roll [SPACE]'],
+          ['block', 'Shield Block [L-SHIFT / RMB]'],
+          ['parry', 'Timed Parry Clang'],
+          ['crit', 'Backstab / Riposte Critical'],
+          ['offensive', 'Soul Cleave [1] + [E]'],
+          ['speedup', 'Quicksilver Rush [2] + [E]'],
+          ['defense', 'Aegis Bastion [3] + [E]'],
+        ];
+        const doneCount = drillDefs.filter(([k]) => practiceState?.drills?.[k]).length;
+        playerMenuBodyEl.appendChild(
+          makeSectionHeader(
+            'CURRENT OBJECTIVE · PRACTICE ARENA',
+            `Master combat drills without losing wave progress (${doneCount} / ${drillDefs.length} completed)`
+          )
+        );
+        const qCard = document.createElement('div');
+        qCard.className = 'rpg-quest-card is-primary';
+        qCard.innerHTML = `<div class="rpg-quest-title">PRACTICE ARENA · ${doneCount}/${drillDefs.length} DRILLS COMPLETE</div><div class="rpg-quest-sub">Last Hit: ${practiceState?.lastHitLabel || '—'} · Combo Dmg: ${practiceState?.comboDmg || 0} · Parries: ${practiceState?.parries || 0}</div>`;
+        const dList = document.createElement('div');
+        dList.className = 'rpg-drill-grid';
+        for (const [k, label] of drillDefs) {
+          const ok = Boolean(practiceState?.drills?.[k]);
+          const row = document.createElement('div');
+          row.className = `rpg-drill-row${ok ? ' is-done' : ''}`;
+          row.textContent = `${ok ? '✓' : '○'} ${label}`;
+          dList.appendChild(row);
+        }
+        qCard.appendChild(dList);
+        playerMenuBodyEl.appendChild(qCard);
+      } else {
+        const leftCount = aliveEnemies.length;
+        const leftLabel = leftCount === 1 ? '1 enemy left' : `${leftCount} enemies left`;
+        const primaryGoal =
+          leftCount > 0 ? `Clear Wave ${gs.wave} · ${leftLabel}` : `Wave ${gs.wave} Cleared · Next wave approaching`;
+
+        playerMenuBodyEl.appendChild(
+          makeSectionHeader(
+            'CURRENT WAVE OBJECTIVE',
+            'Defeat every foe in the active wave to unlock wave rewards and arena expansion'
+          )
+        );
+
+        const qCard = document.createElement('div');
+        qCard.className = 'rpg-quest-card is-primary';
+        const qHead = document.createElement('div');
+        qHead.className = 'sanctuary-item-head';
+        const qTitle = document.createElement('div');
+        qTitle.className = 'rpg-quest-title';
+        qTitle.textContent = primaryGoal;
+        const qBadge = document.createElement('span');
+        qBadge.className = 'sanctuary-rarity-badge';
+        qBadge.style.color = activeBoss ? '#ff8fd2' : '#fce196';
+        qBadge.textContent = activeBoss ? `BOSS: ${activeBoss.name.toUpperCase()}` : `WAVE ${gs.wave}`;
+        qHead.appendChild(qTitle);
+        qHead.appendChild(qBadge);
+        qCard.appendChild(qHead);
+
+        // Live enemy breakdown
+        const counts = new Map();
+        for (const en of aliveEnemies) {
+          const n = en.name || 'Hollow Cultist';
+          counts.set(n, (counts.get(n) || 0) + 1);
+        }
+        const breakdown = Array.from(counts.entries())
+          .map(([n, c]) => `${c}× ${n}`)
+          .join(' · ');
+        const qSub = document.createElement('div');
+        qSub.className = 'rpg-quest-sub';
+        qSub.textContent =
+          leftCount > 0
+            ? `Remaining foes: ${breakdown}`
+            : 'Stand ready — next Ash Legion wave arrives momentarily.';
+        qCard.appendChild(qSub);
+
+        const nextWave = gs.wave + 1;
+        const rewardsRow = document.createElement('div');
+        rewardsRow.className = 'sanctuary-item-stats';
+        [
+          `REWARD: +32% MAX HP HEAL`,
+          `+1 ESTUS (UP TO MAX)`,
+          `+20 SOUL METER`,
+          `+${Math.round(32 + nextWave * 10)} BASE ◈`,
+          nextWave === 2 ? `WAVE 2 BOSS: ARCH-HOLLOW PRELATE` : `ARENA EXPANDS ON WAVE ${nextWave}`,
+        ].forEach((tag) => {
+          const sp = document.createElement('span');
+          sp.textContent = tag;
+          rewardsRow.appendChild(sp);
+        });
+        qCard.appendChild(rewardsRow);
+        playerMenuBodyEl.appendChild(qCard);
+
+        playerMenuBodyEl.appendChild(
+          makeSectionHeader('FIELD GOALS & SAFE AREA RULES', 'Active world conditions this run')
+        );
+        const subGrid = document.createElement('div');
+        subGrid.className = 'sanctuary-grid';
+
+        if (soulEchoState?.active) {
+          const echoCard = document.createElement('div');
+          echoCard.className = 'rpg-quest-card is-echo';
+          echoCard.innerHTML = `<div class="rpg-quest-title">RECOVER SOUL ECHO</div><div class="rpg-quest-sub">Press [F] near your fallen spectral remnant to reclaim +${soulEchoState.soul} Soul and +${soulEchoState.kills} Slain.</div>`;
+          subGrid.appendChild(echoCard);
+        }
+
+        const safeCard = document.createElement('div');
+        safeCard.className = 'rpg-quest-card';
+        safeCard.innerHTML = `<div class="rpg-quest-title">BONFIRE &amp; SANCTUARY ACCESS</div><div class="rpg-quest-sub">Press [F] at the Bonfire to refill HP, Soul &amp; Estus. Note: entering the Bonfire Safe Area after damaging foes resets Wave ${gs.wave}; press [B] anytime to access Sanctuary NPCs without resetting wave progress.</div>`;
+        subGrid.appendChild(safeCard);
+        playerMenuBodyEl.appendChild(subGrid);
+      }
+
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader('RUN LEDGER (SEPARATE FROM CURRENT OBJECTIVE)', 'Lifetime & current run totals')
+      );
+      const ledgerGrid = document.createElement('div');
+      ledgerGrid.className = 'rpg-stats-grid';
+      ledgerGrid.appendChild(makeMenuKpi('SLAIN THIS RUN', gs.kills, 'is-gold'));
+      ledgerGrid.appendChild(makeMenuKpi('CURRENT WAVE', gs.practiceMode ? 'PRACTICE' : `WAVE ${gs.wave}`));
+      ledgerGrid.appendChild(makeMenuKpi('SOULS PURSE', `${snapshot.soulsBalance} ◈`, 'is-soul'));
+      ledgerGrid.appendChild(makeMenuKpi('TOTAL DEATHS', gs.deaths));
+      playerMenuBodyEl.appendChild(ledgerGrid);
+    } else if (activePlayerMenuTab === 'menu') {
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader('SYSTEM & REALM COMMANDS', 'Manage game screens, Sanctuary services, and studio tools')
+      );
+      const menuGrid = document.createElement('div');
+      menuGrid.className = 'rpg-menu-actions-grid';
+
+      const actions = [
+        {
+          title: 'RESUME BATTLE',
+          sub: 'Close Player Menu and return directly to the arena',
+          cls: 'is-cyan',
+          onClick: () => {
+            setPlayerMenuVisible(false);
+            onClosePlayerMenu?.();
+          },
+        },
+        {
+          title: gs.practiceMode ? 'EXIT PRACTICE ARENA' : 'ENTER PRACTICE ARENA',
+          sub: gs.practiceMode
+            ? 'Return to live Citadel combat waves'
+            : 'Train combos, parries & skills against selectable targets',
+          cls: '',
+          onClick: () => {
+            setPlayerMenuVisible(false);
+            onClosePlayerMenu?.();
+            if (gs.practiceMode) onExitPractice?.();
+            else onEnterPractice?.();
+          },
+        },
+        {
+          title: 'OPEN SANCTUARY NPCs [B]',
+          sub: 'Visit Halvar (Armory), Vespera (Enchant/Runes/Prefix) & Torin (Merge)',
+          cls: '',
+          onClick: () => {
+            setPlayerMenuVisible(false);
+            openSanctuaryFromUi('shop');
+          },
+        },
+        {
+          title: 'SETTINGS & WORLD MAP',
+          sub: 'Switch realm (Ash Citadel / Highland Wilds / Caldera Depths), audio & graphics',
+          cls: '',
+          onClick: () => {
+            setPlayerMenuVisible(false);
+            openSettingsFromUi();
+          },
+        },
+        {
+          title: 'DEATH SUMMARY & BESTIARY',
+          sub: 'View demise history, top threats & enemy mastery progress',
+          cls: '',
+          onClick: () => {
+            setPlayerMenuVisible(false);
+            openDeathSummary();
+          },
+        },
+        {
+          title: 'ATTACH MODELS & TEXTURES',
+          sub: 'Load custom .glb/.gltf/.obj models or PBR textures',
+          cls: '',
+          onClick: () => {
+            setPlayerMenuVisible(false);
+            onOpenAssets?.();
+            setAssetModalVisible(true);
+          },
+        },
+        {
+          title: '3D MODEL ASSET EDITOR',
+          sub: 'Inspect, auto-rig & adjust 3D character or world slots',
+          cls: '',
+          onClick: () => {
+            setPlayerMenuVisible(false);
+            onOpenModelEditor?.('player');
+          },
+        },
+        {
+          title: 'START / CONTROLS SCREEN',
+          sub: 'Open the main title card & full keyboard/mouse control guide',
+          cls: 'is-muted',
+          onClick: () => {
+            setPlayerMenuVisible(false);
+            onReturnToTitle?.();
+          },
+        },
+      ];
+
+      for (const act of actions) {
+        const card = document.createElement('div');
+        card.className = 'sanctuary-item-card';
+        const t = document.createElement('div');
+        t.className = 'sanctuary-item-name';
+        t.textContent = act.title;
+        const s = document.createElement('div');
+        s.className = 'sanctuary-item-desc';
+        s.textContent = act.sub;
+        const btnWrap = document.createElement('div');
+        btnWrap.className = 'sanctuary-item-actions';
+        btnWrap.appendChild(makeSanctuaryBtn(act.title, act.cls, act.onClick));
+        card.appendChild(t);
+        card.appendChild(s);
+        card.appendChild(btnWrap);
+        menuGrid.appendChild(card);
+      }
+      playerMenuBodyEl.appendChild(menuGrid);
+    }
+  }
+
+  function setPlayerMenuVisible(visible, initialTab = null) {
+    if (!playerMenuModalEl) return;
+    if (visible && initialTab) {
+      activePlayerMenuTab = initialTab;
+    }
+    if (visible) {
+      playerMenuFeedback = '';
+    }
+    playerMenuModalEl.classList.toggle('hidden', !visible);
+    if (visible) {
+      renderPlayerMenu();
+    }
+    syncModalAccessibilityState({ restoreFocus: !visible });
+  }
+
+  function isPlayerMenuOpen() {
+    return Boolean(playerMenuModalEl && !playerMenuModalEl.classList.contains('hidden'));
+  }
+
+  function getActivePlayerMenuTab() {
+    return activePlayerMenuTab;
+  }
+
+  btnClosePlayerMenuEl?.addEventListener('click', () => {
+    setPlayerMenuVisible(false);
+    onClosePlayerMenu?.();
+  });
+  for (const tabBtn of playerMenuTabBtns) {
+    tabBtn.addEventListener('click', () => {
+      activePlayerMenuTab = tabBtn.dataset.menuTab || 'stats';
+      playerMenuFeedback = '';
+      renderPlayerMenu();
     });
   }
 
@@ -1450,6 +2700,7 @@ export function createCombatHud({
     if (visible) {
       syncSettingsUi();
     }
+    syncModalAccessibilityState({ restoreFocus: !visible });
   }
 
   function isSettingsModalOpen() {
@@ -1519,6 +2770,7 @@ export function createCombatHud({
     if (visible) {
       syncSettingsUi();
     }
+    syncModalAccessibilityState({ restoreFocus: !visible });
   }
 
   function setDeathVisible(visible, wave = 1, kills = 0) {
@@ -1527,6 +2779,7 @@ export function createCombatHud({
     if (deathStatsEl) {
       deathStatsEl.textContent = `WAVE ${wave} · ${kills} HOLLOW${kills === 1 ? '' : 'S'} SLAIN`;
     }
+    syncModalAccessibilityState({ restoreFocus: !visible });
   }
 
   function setMuteState(muted) {
@@ -1574,6 +2827,9 @@ export function createCombatHud({
     rollMinStamina = 14,
     wave,
     kills,
+    aliveEnemiesCount = 0,
+    practiceDrillsDone = 0,
+    practiceDrillsTotal = 8,
     soulsBalance = 0,
     soulShatterTimer = 0,
     estusCharges = 3,
@@ -1653,10 +2909,16 @@ export function createCombatHud({
       }
     }
 
+    if (goalPillEl) {
+      goalPillEl.textContent = practiceMode
+        ? `PRACTICE · ${practiceDrillsDone}/${practiceDrillsTotal} DRILLS`
+        : aliveEnemiesCount > 0
+          ? `WAVE ${wave} · ${aliveEnemiesCount} LEFT`
+          : `WAVE ${wave} · CLEARED`;
+    }
+
     if (wavePillEl) {
-      wavePillEl.textContent = practiceMode
-        ? 'PRACTICE ARENA · TRAINING'
-        : `WAVE ${wave} · SLAIN ${kills}`;
+      wavePillEl.textContent = `SLAIN ${kills}`;
     }
 
     if (estusChargesEl) {
@@ -3164,8 +4426,14 @@ export function createCombatHud({
     isSanctuaryModalOpen,
     renderSanctuaryModal,
     setSanctuaryFeedback,
+    setPlayerMenuVisible,
+    isPlayerMenuOpen,
+    getActivePlayerMenuTab,
+    renderPlayerMenu,
     setSettingsModalVisible,
     isSettingsModalOpen,
     syncSettingsUi,
+    syncModalAccessibilityState,
+    getTopActiveModalEl,
   };
 }
