@@ -20,6 +20,7 @@ import { createLoadingScreen } from './ui/LoadingScreen.js';
 import { createGameAssetManager } from './assets/GameAssetManager.js';
 import { createVfxPreloader } from './assets/VfxPreloader.js';
 import { createArmorySystem } from './systems/ArmorySystem.js';
+import { createRunRecords } from './systems/RunRecords.js';
 import { VFX_LIMITS, createVfxEventBudget } from './systems/VfxBudget.js';
 
 const SOUL_SPECIAL_COST = 35;
@@ -102,12 +103,26 @@ const DEATH_HISTORY_STORAGE_KEY = 'husar_souls_death_history_v1';
 const SETTINGS_STORAGE_KEY = 'husar_souls_settings_v1';
 const MAX_RECENT_DEATHS = 25;
 
+function clampHudScale(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 1.0;
+  return Math.max(0.75, Math.min(1.25, Math.round(num * 20) / 20));
+}
+
+function clampHudOpacity(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 1.0;
+  return Math.max(0.35, Math.min(1.0, Math.round(num * 20) / 20));
+}
+
 function loadGameSettings() {
   const defaults = {
     worldMap: 'citadel',
     audioEnabled: true,
     bloomEnabled: true,
     shadowQuality: 'high',
+    hudScale: 1.0,
+    hudOpacity: 1.0,
   };
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
@@ -118,6 +133,8 @@ function loadGameSettings() {
       audioEnabled: parsed?.audioEnabled !== false,
       bloomEnabled: parsed?.bloomEnabled !== false,
       shadowQuality: parsed?.shadowQuality === 'balanced' ? 'balanced' : 'high',
+      hudScale: clampHudScale(parsed?.hudScale),
+      hudOpacity: clampHudOpacity(parsed?.hudOpacity),
     };
   } catch (_err) {
     return defaults;
@@ -133,6 +150,8 @@ function saveGameSettings(settings) {
         audioEnabled: settings.audioEnabled !== false,
         bloomEnabled: settings.bloomEnabled !== false,
         shadowQuality: settings.shadowQuality === 'balanced' ? 'balanced' : 'high',
+        hudScale: clampHudScale(settings.hudScale),
+        hudOpacity: clampHudOpacity(settings.hudOpacity),
       })
     );
   } catch (_err) {
@@ -649,6 +668,8 @@ async function initHusarSouls() {
   }
 
   const deathHistory = loadDeathHistory();
+  const runRecords = createRunRecords();
+  let waveStartElapsedSec = 0;
 
   const gameState = {
     started: false,
@@ -878,6 +899,13 @@ async function initHusarSouls() {
         speedup: getScaledSpeedStats(derivedStats.magicPowerMult),
         defense: getScaledDefenseStats(derivedStats.magicPowerMult),
       },
+      runRecords: runRecords.getSnapshot({
+        currentRun: {
+          wave: gameState.wave,
+          kills: gameState.kills,
+          mapId: arena.getWorldMap(),
+        },
+      }),
     }),
     onEquipPlayerItem: (uid) => {
       const res = armory.equipItem(uid);
@@ -1055,7 +1083,20 @@ async function initHusarSouls() {
       audioEnabled: !audio.isMuted(),
       bloomEnabled: settings.bloomEnabled,
       shadowQuality: settings.shadowQuality,
+      hudScale: clampHudScale(settings.hudScale),
+      hudOpacity: clampHudOpacity(settings.hudOpacity),
     };
+  }
+
+  function notifyAchievements(unlocked) {
+    if (!Array.isArray(unlocked) || unlocked.length === 0) return;
+    for (const ach of unlocked) {
+      hud.showAchievementToast?.(ach);
+      hud.logCombatEvent(`★ Milestone Unlocked: ${ach.title} — ${ach.description}`, 'special');
+      if (!audio.isMuted()) {
+        audio.playSanctuaryPurchase?.();
+      }
+    }
   }
 
   async function switchWorldMapWithLoading(nextMap) {
@@ -1153,6 +1194,12 @@ async function initHusarSouls() {
       const muted = audio.setMuted(!partial.audioEnabled);
       settings.audioEnabled = !muted;
       hud.setMuteState(muted);
+    }
+    if ('hudScale' in partial) {
+      settings.hudScale = clampHudScale(partial.hudScale);
+    }
+    if ('hudOpacity' in partial) {
+      settings.hudOpacity = clampHudOpacity(partial.hudOpacity);
     }
     saveGameSettings(settings);
     return getSettingsState();
@@ -1540,6 +1587,8 @@ async function initHusarSouls() {
           resumeIfNoModalOpen();
         }
       );
+      runRecords.startRun({ mapId: arena.getWorldMap(), wave: 1 });
+      waveStartElapsedSec = elapsed;
       scheduleNextWavePreload(gameState.wave + 1);
       hud.showBanner('WAVE 1 — THE HOLLOW CULT');
       hud.logCombatEvent(`Entered ${mapLabel} · Wave 1 Begins`, 'system');
@@ -1606,6 +1655,17 @@ async function initHusarSouls() {
         );
       }
 
+      const clearedWaveNum = Math.max(1, gameState.wave - 1);
+      const waveDurationSec = Math.max(0.1, elapsed - waveStartElapsedSec);
+      waveStartElapsedSec = elapsed;
+      notifyAchievements(
+        runRecords.recordWaveCleared({
+          clearedWave: clearedWaveNum,
+          nextWave: gameState.wave,
+          mapId: arena.getWorldMap(),
+          waveDurationSec,
+        })
+      );
       scheduleNextWavePreload(gameState.wave + 1);
       const realmLabel = WORLD_MAPS[arena.getWorldMap()].expansion;
       const msg =
@@ -1681,6 +1741,8 @@ async function initHusarSouls() {
           gameState.wave = 1;
           gameState.kills = 0;
           gameState.waveClearTimer = 0;
+          waveStartElapsedSec = elapsed;
+          runRecords.startRun({ mapId: arena.getWorldMap(), wave: 1 });
 
           player.pos.set(0, 0, -3.2);
           player.facingYaw = 0;
@@ -2334,6 +2396,7 @@ async function initHusarSouls() {
       KeyI: 'items',
       KeyK: 'skills',
       KeyJ: 'quests',
+      KeyL: 'records',
     };
     const requestedMenuTab = playerMenuHotkeyMap[e.code];
     if (requestedMenuTab && !e.repeat && !gameState.dead && !welcomeVisible) {
@@ -2548,6 +2611,9 @@ async function initHusarSouls() {
 
       if (isParry) {
         audio.playParryClang();
+        if (!gameState.practiceMode) {
+          notifyAchievements(runRecords.recordParry({ wave: gameState.wave }));
+        }
         const parrySoul = grantSoulAndCurrency({ meterBase: 20, purseBonus: 6 });
         camState.shake = Math.max(camState.shake, 0.28);
         triggerKnightShockwave(0xffe066, 0.38, false, { priority: true });
@@ -2657,6 +2723,14 @@ async function initHusarSouls() {
       deathHistory.length = MAX_RECENT_DEATHS;
     }
     saveDeathHistory(deathHistory);
+    notifyAchievements(
+      runRecords.recordRunEnd({
+        wave: gameState.wave,
+        kills: gameState.kills,
+        cause: String(cause || 'Hollow Cultist'),
+        mapId: arena.getWorldMap(),
+      })
+    );
     hud.updateDeaths(gameState.deaths, true);
     if (hud.isDeathSummaryModalOpen()) {
       hud.renderDeathSummary({ totalDeaths: gameState.deaths, recentDeaths: deathHistory });
@@ -2789,6 +2863,16 @@ async function initHusarSouls() {
 
           if (enemy.state === 'dead') {
             gameState.kills++;
+            if (!gameState.practiceMode) {
+              notifyAchievements(
+                runRecords.recordKill({
+                  isBoss: Boolean(enemy.isBoss),
+                  wave: gameState.wave,
+                  mapId: arena.getWorldMap(),
+                })
+              );
+              hud.dismissOnboardingTip?.();
+            }
             const killGrant = grantSoulAndCurrency({
               meterBase: enemy.isBoss ? 28 : 10,
               purseBonus: enemy.isBoss ? 55 + gameState.wave * 10 : 16 + gameState.wave * 3,
@@ -3026,6 +3110,16 @@ async function initHusarSouls() {
           hud.logCombatEvent(`✦ ${enemy.name} broken! HP replenished for training`, 'special');
         } else if (enemy.state === 'dead') {
           gameState.kills++;
+          if (!gameState.practiceMode) {
+            notifyAchievements(
+              runRecords.recordKill({
+                isBoss: Boolean(enemy.isBoss),
+                wave: gameState.wave,
+                mapId: arena.getWorldMap(),
+              })
+            );
+            hud.dismissOnboardingTip?.();
+          }
           const killGrant = grantSoulAndCurrency({
             meterBase: enemy.isBoss ? 28 : 10,
             purseBonus: enemy.isBoss ? 55 + gameState.wave * 10 : 16 + gameState.wave * 3,
@@ -3148,6 +3242,16 @@ async function initHusarSouls() {
           hud.logCombatEvent(`✦ ${enemy.name} broken! HP replenished for training`, 'special');
         } else if (enemy.state === 'dead') {
           gameState.kills++;
+          if (!gameState.practiceMode) {
+            notifyAchievements(
+              runRecords.recordKill({
+                isBoss: Boolean(enemy.isBoss),
+                wave: gameState.wave,
+                mapId: arena.getWorldMap(),
+              })
+            );
+            hud.dismissOnboardingTip?.();
+          }
           const killGrant = grantSoulAndCurrency({
             meterBase: enemy.isBoss ? 28 : 10,
             purseBonus: enemy.isBoss ? 55 + gameState.wave * 10 : 16 + gameState.wave * 3,
@@ -3205,6 +3309,9 @@ async function initHusarSouls() {
     }
     const dt = rawDt * timeScale;
     elapsed += dt;
+    if (gameState.started && !gameState.paused && !gameState.dead && !gameState.practiceMode) {
+      runRecords.tickRun(rawDt, { mapId: arena.getWorldMap(), wave: gameState.wave });
+    }
 
     arena.update(elapsed, dt, player.pos);
 

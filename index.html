@@ -517,6 +517,12 @@
             Choose your battleground. Chain 5-strike saber combos, raise your shield against the Hollow Cultists, roll through lethal cleaves, and unleash your Soul Meter.
           </p>
 
+          <div class="welcome-onboarding-strip" aria-label="Quick Start Steps">
+            <div class="onboarding-step"><span class="onboarding-num">1</span><span>Move &amp; strike with <kbd>WASD</kbd> + <kbd>LMB</kbd></span></div>
+            <div class="onboarding-step"><span class="onboarding-num">2</span><span>Parry <kbd>RMB</kbd> or roll <kbd>SPACE</kbd> through glows</span></div>
+            <div class="onboarding-step"><span class="onboarding-num">3</span><span>Spend Souls <kbd>B</kbd> · View menu <kbd>C</kbd> / records <kbd>L</kbd></span></div>
+          </div>
+
           <div class="welcome-controls-grid">
             <div class="welcome-control-block">
               <div class="welcome-control-label">MOVEMENT &amp; DEFENSE</div>
@@ -617,7 +623,7 @@
             </div>
           </div>
 
-          <div class="welcome-footer-row">
+          <div class="welcome-footer-primary">
             <button id="btn-welcome-start" class="welcome-start-btn" type="button">
               <span id="welcome-start-text" class="welcome-start-text">ENTER THE CITADEL</span>
               <kbd class="welcome-enter-kbd">ENTER ↵</kbd>
@@ -625,20 +631,25 @@
             <button id="btn-welcome-practice" class="welcome-practice-btn" type="button">
               PRACTICE MODE
             </button>
+          </div>
+          <div class="welcome-footer-secondary" aria-label="Additional Menu Shortcuts">
             <button id="btn-welcome-settings" class="asset-secondary-btn" type="button">
-              SETTINGS &amp; MAP
+              SETTINGS
+            </button>
+            <button id="btn-welcome-records" class="asset-secondary-btn" type="button">
+              RECORDS
             </button>
             <button id="btn-welcome-sanctuary" class="asset-secondary-btn" type="button">
-              SANCTUARY &amp; FORGE
+              SANCTUARY
             </button>
             <button id="btn-welcome-assets" class="asset-secondary-btn" type="button">
-              ATTACH MODELS &amp; TEXTURES
+              ASSETS
             </button>
             <button id="btn-welcome-model-editor" class="asset-secondary-btn" type="button">
-              3D MODEL EDITOR
+              3D EDITOR
             </button>
             <button id="btn-welcome-deaths" class="asset-secondary-btn" type="button">
-              DEATH SUMMARY
+              DEATHS
             </button>
           </div>
         </div>
@@ -728,6 +739,33 @@
                 <option value="high">High (PCF Soft Shadows)</option>
                 <option value="balanced">Balanced (Fast Performance)</option>
               </select>
+            </div>
+          </div>
+
+          <div class="asset-panel settings-toggles-panel">
+            <div class="settings-panel-head-row">
+              <div class="asset-panel-title">HUD DISPLAY</div>
+              <button id="btn-reset-hud-settings" class="settings-reset-btn" type="button">RESET HUD</button>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">HUD Scale</div>
+                <div class="settings-row-sub">Resize bars, minimap, combat log &amp; bottom controls</div>
+              </div>
+              <div class="settings-slider-group">
+                <input id="setting-hud-scale" class="settings-range" type="range" min="0.75" max="1.25" step="0.05" value="1" aria-label="HUD Scale" />
+                <span id="setting-hud-scale-value" class="settings-slider-val">100%</span>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">HUD Opacity</div>
+                <div class="settings-row-sub">Fade combat overlays while keeping menus crisp</div>
+              </div>
+              <div class="settings-slider-group">
+                <input id="setting-hud-opacity" class="settings-range" type="range" min="0.35" max="1" step="0.05" value="1" aria-label="HUD Opacity" />
+                <span id="setting-hud-opacity-value" class="settings-slider-val">100%</span>
+              </div>
             </div>
           </div>
         </div>
@@ -882,6 +920,10 @@
                 <span class="player-menu-tab-icon"></span>
                 <span>QUESTS</span>
               </button>
+              <button class="player-menu-tab" type="button" role="tab" aria-selected="false" data-menu-tab="records" data-ui-icon="records">
+                <span class="player-menu-tab-icon"></span>
+                <span>RECORDS</span>
+              </button>
               <button class="player-menu-tab" type="button" role="tab" aria-selected="false" data-menu-tab="menu" data-ui-icon="menu">
                 <span class="player-menu-tab-icon"></span>
                 <span>MENU</span>
@@ -958,8 +1000,21 @@
             <button id="btn-death-summary" class="asset-secondary-btn" type="button">
               DEATH SUMMARY
             </button>
+            <button id="btn-death-records" class="asset-secondary-btn" type="button">
+              RECORDS
+            </button>
           </div>
         </div>
+      </div>
+
+      <!-- Achievement Milestone Toast Stack (non-blocking) -->
+      <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite" aria-label="Achievement Notifications"></div>
+
+      <!-- Dismissible First-Run Onboarding Tip -->
+      <div id="hud-onboarding-tip" class="hud-onboarding-tip hidden" role="status">
+        <span class="onboarding-tip-badge">TIP</span>
+        <span class="onboarding-tip-text">Chain <kbd>LMB</kbd> combos · Parry <kbd>RMB</kbd> on glint · Roll <kbd>SPACE</kbd> · Records <kbd>L</kbd></span>
+        <button id="btn-dismiss-onboarding" class="onboarding-tip-close" type="button" aria-label="Dismiss tip">✕</button>
       </div>
     </div>
 

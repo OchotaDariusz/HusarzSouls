@@ -8,8 +8,10 @@ import {
   createUiIcon,
 } from './RpgIcons.js';
 import { VFX_LIMITS, createVfxEventBudget } from '../systems/VfxBudget.js';
+import { formatRunDuration } from '../systems/RunRecords.js';
 
 const BESTIARY_DEFEATS_STORAGE_KEY = 'husar_souls_bestiary_defeats_v1';
+const ONBOARDING_DISMISSED_STORAGE_KEY = 'husar_souls_onboarding_dismissed_v1';
 
 const BESTIARY_ENTRIES = {
   'Hollow Cultist': {
@@ -328,6 +330,16 @@ export function createCombatHud({
   const settingBloomEnabledEl = document.getElementById('setting-bloom-enabled');
   const settingBloomLabelEl = document.getElementById('setting-bloom-label');
   const settingShadowQualityEl = document.getElementById('setting-shadow-quality');
+  const settingHudScaleEl = document.getElementById('setting-hud-scale');
+  const settingHudScaleValueEl = document.getElementById('setting-hud-scale-value');
+  const settingHudOpacityEl = document.getElementById('setting-hud-opacity');
+  const settingHudOpacityValueEl = document.getElementById('setting-hud-opacity-value');
+  const btnResetHudSettingsEl = document.getElementById('btn-reset-hud-settings');
+  const btnWelcomeRecordsEl = document.getElementById('btn-welcome-records');
+  const btnDeathRecordsEl = document.getElementById('btn-death-records');
+  const achievementToastStackEl = document.getElementById('achievement-toast-stack');
+  const onboardingTipEl = document.getElementById('hud-onboarding-tip');
+  const btnDismissOnboardingEl = document.getElementById('btn-dismiss-onboarding');
 
   const hudRootEl = document.getElementById('hud-root');
   const modelEditorModalEl = document.getElementById('model-editor-modal');
@@ -2527,6 +2539,141 @@ export function createCombatHud({
       ledgerGrid.appendChild(makeMenuKpi('SOULS PURSE', `${snapshot.soulsBalance} ◈`, 'is-soul'));
       ledgerGrid.appendChild(makeMenuKpi('TOTAL DEATHS', gs.deaths));
       playerMenuBodyEl.appendChild(ledgerGrid);
+    } else if (activePlayerMenuTab === 'records') {
+      const rec = data.runRecords || {
+        totals: { runs: 0, totalKills: 0, totalBossKills: 0, totalParries: 0, totalWavesCleared: 0, totalPlayTimeSec: 0 },
+        records: { bestWave: 1, bestRunKills: 0, bestRunParries: 0, longestRunSec: 0, fastestWave1Sec: null, bestWaveMap: 'citadel' },
+        achievements: [],
+        unlockedCount: 0,
+        totalAchievements: 0,
+        runs: [],
+        activeRun: { wave: gs.wave, kills: gs.kills, parries: 0, bossKills: 0, durationSec: 0, mapId: 'citadel' },
+      };
+
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader('ALL-TIME RECORDS & RUN LEDGER', 'Saved locally across sessions — live runs update automatically')
+      );
+
+      const recKpiGrid = document.createElement('div');
+      recKpiGrid.className = 'rpg-stats-grid records-kpi-grid';
+      recKpiGrid.appendChild(makeMenuKpi('BEST WAVE', `WAVE ${rec.records.bestWave}`, 'is-gold'));
+      recKpiGrid.appendChild(makeMenuKpi('BEST RUN SLAIN', rec.records.bestRunKills, 'is-gold'));
+      recKpiGrid.appendChild(makeMenuKpi('LIFETIME KILLS', rec.totals.totalKills));
+      recKpiGrid.appendChild(makeMenuKpi('BOSSES SLAIN', rec.totals.totalBossKills, 'is-soul'));
+      recKpiGrid.appendChild(makeMenuKpi('TOTAL PARRIES', rec.totals.totalParries));
+      recKpiGrid.appendChild(makeMenuKpi('RUNS LOGGED', rec.totals.runs));
+      playerMenuBodyEl.appendChild(recKpiGrid);
+
+      const subRecordsRow = document.createElement('div');
+      subRecordsRow.className = 'records-sub-strip';
+      const fastestText =
+        rec.records.fastestWave1Sec != null ? formatRunDuration(rec.records.fastestWave1Sec) : '—';
+      const longestText =
+        rec.records.longestRunSec > 0 ? formatRunDuration(rec.records.longestRunSec) : '—';
+      const playTimeText = formatRunDuration(rec.totals.totalPlayTimeSec || 0);
+      subRecordsRow.innerHTML = `
+        <span class="records-sub-pill">FASTEST WAVE 1: <strong>${fastestText}</strong></span>
+        <span class="records-sub-pill">LONGEST RUN: <strong>${longestText}</strong></span>
+        <span class="records-sub-pill">BEST PARRIES / RUN: <strong>${rec.records.bestRunParries}</strong></span>
+        <span class="records-sub-pill">TIME IN COMBAT: <strong>${playTimeText}</strong></span>
+      `;
+      playerMenuBodyEl.appendChild(subRecordsRow);
+
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader(
+          `ACHIEVEMENTS & MILESTONES (${rec.unlockedCount} / ${rec.totalAchievements})`,
+          'Earn milestones through combat mastery, parries, boss kills & wave progression'
+        )
+      );
+
+      const achGrid = document.createElement('div');
+      achGrid.className = 'records-ach-grid';
+      for (const ach of rec.achievements) {
+        const card = document.createElement('div');
+        card.className = `records-ach-card is-tier-${ach.tier}${ach.unlocked ? ' is-unlocked' : ''}`;
+        const iconFrame = createIconFrame(
+          createUiIcon('records', null, 'rpg-svg-icon'),
+          ach.unlocked ? '#fce196' : '#5f574b',
+          'is-ach'
+        );
+        const body = document.createElement('div');
+        body.className = 'records-ach-body';
+        const topRow = document.createElement('div');
+        topRow.className = 'records-ach-top';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'records-ach-title';
+        titleEl.textContent = ach.title;
+        const badgeEl = document.createElement('span');
+        badgeEl.className = `records-ach-badge${ach.unlocked ? ' is-done' : ''}`;
+        badgeEl.textContent = ach.unlocked ? 'UNLOCKED' : `${ach.progress} / ${ach.target}`;
+        topRow.appendChild(titleEl);
+        topRow.appendChild(badgeEl);
+
+        const descEl = document.createElement('div');
+        descEl.className = 'records-ach-desc';
+        descEl.textContent = ach.description;
+
+        const barTrack = document.createElement('div');
+        barTrack.className = 'records-ach-track';
+        const barFill = document.createElement('div');
+        barFill.className = 'records-ach-fill';
+        barFill.style.width = `${ach.pct}%`;
+        barTrack.appendChild(barFill);
+
+        body.appendChild(topRow);
+        body.appendChild(descEl);
+        body.appendChild(barTrack);
+        card.appendChild(iconFrame);
+        card.appendChild(body);
+        achGrid.appendChild(card);
+      }
+      playerMenuBodyEl.appendChild(achGrid);
+
+      playerMenuBodyEl.appendChild(
+        makeSectionHeader('RECENT RUN HISTORY', 'Last 15 fallen runs sorted newest first')
+      );
+
+      if (gs.started && !gs.practiceMode && !gs.dead) {
+        const activeBanner = document.createElement('div');
+        activeBanner.className = 'records-active-run-banner';
+        const activeMapName = WORLD_MAPS[worldMapId(rec.activeRun.mapId)]?.name || 'Ash Citadel';
+        activeBanner.innerHTML = `
+          <span class="records-live-dot"></span>
+          <span><strong>CURRENT RUN</strong> · ${activeMapName} · Wave ${gs.wave} · ${gs.kills} Slain · ${rec.activeRun.parries || 0} Parries · ${formatRunDuration(rec.activeRun.durationSec || 0)}</span>
+        `;
+        playerMenuBodyEl.appendChild(activeBanner);
+      }
+
+      const historyList = document.createElement('div');
+      historyList.className = 'records-run-list';
+      if (!rec.runs || rec.runs.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'asset-log-empty';
+        empty.textContent = 'No completed runs logged yet. Enter the arena and test your steel!';
+        historyList.appendChild(empty);
+      } else {
+        for (const run of rec.runs) {
+          const row = document.createElement('div');
+          row.className = 'records-run-row';
+          const mapName = WORLD_MAPS[worldMapId(run.mapId)]?.name || 'Ash Citadel';
+          const dateStr = new Date(run.timestamp).toLocaleDateString(undefined, {
+            month: 'short',
+            day: 'numeric',
+          });
+          row.innerHTML = `
+            <span class="records-run-wave">W${run.wave}</span>
+            <span class="records-run-main">
+              <strong>${mapName}</strong>
+              <span class="records-run-meta">Fell to ${run.cause} · ${dateStr}</span>
+            </span>
+            <span class="records-run-stat">${run.kills} SLAIN</span>
+            <span class="records-run-stat">${run.parries} PARRY</span>
+            <span class="records-run-time">${formatRunDuration(run.durationSec)}</span>
+          `;
+          historyList.appendChild(row);
+        }
+      }
+      playerMenuBodyEl.appendChild(historyList);
     } else if (activePlayerMenuTab === 'menu') {
       playerMenuBodyEl.appendChild(
         makeSectionHeader('SYSTEM & REALM COMMANDS', 'Manage game screens, Sanctuary services, and studio tools')
@@ -2573,6 +2720,16 @@ export function createCombatHud({
           onClick: () => {
             setPlayerMenuVisible(false);
             openSettingsFromUi();
+          },
+        },
+        {
+          title: 'RECORDS & ACHIEVEMENTS [L]',
+          sub: 'All-time best waves, run history, parries & milestone progress',
+          cls: '',
+          onClick: () => {
+            activePlayerMenuTab = 'records';
+            playerMenuFeedback = '';
+            renderPlayerMenu();
           },
         },
         {
@@ -2670,6 +2827,23 @@ export function createCombatHud({
     });
   }
 
+  function applyHudDisplaySettings(scale = 1, opacity = 1) {
+    const safeScale = Math.max(0.75, Math.min(1.25, Number(scale) || 1));
+    const safeOpacity = Math.max(0.35, Math.min(1, Number(opacity) || 1));
+    if (hudRootEl) {
+      hudRootEl.style.setProperty('--hud-scale', String(safeScale));
+      hudRootEl.style.setProperty('--hud-opacity', String(safeOpacity));
+    }
+    if (settingHudScaleEl) settingHudScaleEl.value = String(safeScale);
+    if (settingHudScaleValueEl) {
+      settingHudScaleValueEl.textContent = `${Math.round(safeScale * 100)}%`;
+    }
+    if (settingHudOpacityEl) settingHudOpacityEl.value = String(safeOpacity);
+    if (settingHudOpacityValueEl) {
+      settingHudOpacityValueEl.textContent = `${Math.round(safeOpacity * 100)}%`;
+    }
+  }
+
   function syncSettingsUi(settings = null) {
     const s = settings || getSettingsState?.() || {};
     const mapId = worldMapId(s.worldMap);
@@ -2690,6 +2864,8 @@ export function createCombatHud({
     if (settingShadowQualityEl && s.shadowQuality) {
       settingShadowQualityEl.value = s.shadowQuality;
     }
+
+    applyHudDisplaySettings(s.hudScale ?? 1, s.hudOpacity ?? 1);
 
     const startText = document.getElementById('welcome-start-text');
     if (startText && startText.textContent.startsWith('ENTER')) {
@@ -2745,6 +2921,82 @@ export function createCombatHud({
     const next = onChangeSettings?.({ shadowQuality: e.target.value });
     syncSettingsUi(next);
   });
+  settingHudScaleEl?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    const next = onChangeSettings?.({ hudScale: val });
+    applyHudDisplaySettings(next?.hudScale ?? val, next?.hudOpacity ?? (settingHudOpacityEl?.value || 1));
+  });
+  settingHudOpacityEl?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    const next = onChangeSettings?.({ hudOpacity: val });
+    applyHudDisplaySettings(next?.hudScale ?? (settingHudScaleEl?.value || 1), next?.hudOpacity ?? val);
+  });
+  btnResetHudSettingsEl?.addEventListener('click', () => {
+    const next = onChangeSettings?.({ hudScale: 1.0, hudOpacity: 1.0 });
+    syncSettingsUi(next);
+  });
+
+  const openRecordsFromUi = () => {
+    onOpenPlayerMenu?.();
+    setPlayerMenuVisible(true, 'records');
+  };
+  btnWelcomeRecordsEl?.addEventListener('click', openRecordsFromUi);
+  btnDeathRecordsEl?.addEventListener('click', openRecordsFromUi);
+
+  function isOnboardingDismissed() {
+    try {
+      return localStorage.getItem(ONBOARDING_DISMISSED_STORAGE_KEY) === '1';
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function dismissOnboardingTip() {
+    if (onboardingTipEl) onboardingTipEl.classList.add('hidden');
+    try {
+      localStorage.setItem(ONBOARDING_DISMISSED_STORAGE_KEY, '1');
+    } catch (_err) {
+      // Ignore storage errors
+    }
+  }
+  btnDismissOnboardingEl?.addEventListener('click', dismissOnboardingTip);
+
+  function showAchievementToast(achievement) {
+    if (!achievementToastStackEl || !achievement) return;
+    const toast = document.createElement('div');
+    toast.className = `achievement-toast is-tier-${achievement.tier || 'bronze'}`;
+    const iconWrap = document.createElement('div');
+    iconWrap.className = 'achievement-toast-icon';
+    iconWrap.appendChild(createUiIcon('records', '#fce196', 'rpg-svg-icon'));
+    const copy = document.createElement('div');
+    copy.className = 'achievement-toast-copy';
+    const eyebrow = document.createElement('div');
+    eyebrow.className = 'achievement-toast-eyebrow';
+    eyebrow.textContent = 'MILESTONE UNLOCKED';
+    const title = document.createElement('div');
+    title.className = 'achievement-toast-title';
+    title.textContent = achievement.title || 'Achievement';
+    const desc = document.createElement('div');
+    desc.className = 'achievement-toast-desc';
+    desc.textContent = achievement.description || '';
+    copy.appendChild(eyebrow);
+    copy.appendChild(title);
+    copy.appendChild(desc);
+    toast.appendChild(iconWrap);
+    toast.appendChild(copy);
+    achievementToastStackEl.appendChild(toast);
+
+    while (achievementToastStackEl.children.length > 3) {
+      achievementToastStackEl.removeChild(achievementToastStackEl.firstElementChild);
+    }
+
+    requestAnimationFrame(() => toast.classList.add('is-visible'));
+    window.setTimeout(() => {
+      toast.classList.remove('is-visible');
+      toast.classList.add('is-leaving');
+      window.setTimeout(() => toast.remove(), 340);
+    }, 4200);
+  }
 
   function updatePreloader({ progress = 0, label = '', done = false } = {}) {
     const pct = Math.max(0, Math.min(100, Math.round(progress)));
@@ -2761,6 +3013,13 @@ export function createCombatHud({
   function setWelcomeVisible(visible, buttonLabel = null) {
     if (!welcomeOverlayEl) return;
     welcomeOverlayEl.classList.toggle('hidden', !visible);
+    if (onboardingTipEl) {
+      if (visible) {
+        onboardingTipEl.classList.add('hidden');
+      } else if (!isOnboardingDismissed()) {
+        onboardingTipEl.classList.remove('hidden');
+      }
+    }
     const startText = document.getElementById('welcome-start-text');
     if (startText) {
       if (buttonLabel) {
@@ -4632,6 +4891,8 @@ export function createCombatHud({
     setSettingsModalVisible,
     isSettingsModalOpen,
     syncSettingsUi,
+    showAchievementToast,
+    dismissOnboardingTip,
     syncModalAccessibilityState,
     getTopActiveModalEl,
   };

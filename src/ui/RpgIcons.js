@@ -243,6 +243,11 @@ export function createUiIcon(kind, color = null, className = 'rpg-svg-icon') {
       svg.appendChild(svgEl('path', { d: 'M8.5 9h7M8.5 13h7M8.5 16.5h4.5' }));
       break;
     }
+    case 'records': {
+      svg.appendChild(svgEl('path', { d: 'M8 4h8v5a4 4 0 0 1-8 0V4z', fill: 'currentColor', 'fill-opacity': '0.2' }));
+      svg.appendChild(svgEl('path', { d: 'M8 6H5v1.5A3 3 0 0 0 8 10.5M16 6h3v1.5a3 3 0 0 1-3 3M12 13v4M8.5 20h7M10 17h4' }));
+      break;
+    }
     case 'menu': {
       svg.appendChild(svgEl('path', { d: 'M4 7h16M4 12h16M4 17h16' }));
       break;
