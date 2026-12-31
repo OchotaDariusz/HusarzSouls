@@ -1,3 +1,5 @@
+import { element, attributes, pct, itemTooltip } from './GearView.js';
+import { RARITY_ORDER } from '../systems/ArmorySystem.js';
 import { createItemIcon, createRuneIcon } from './RpgIcons.js';
 
 const categories = {
@@ -7,38 +9,21 @@ const categories = {
   merge: ['Keep', 'Sacrifice'],
 };
 
-function element(tag, cls, text) {
-  const node = document.createElement(tag);
-  node.className = cls;
-  if (text != null) node.textContent = text;
-  return node;
-}
-
-const pct = n => Math.round(n * 100) + '%';
-const attributes = {
-  weapon: [
-    ['Attack bonus', 'totalBonusDamage'], ['Magic', 'magicBonus', pct],
-    ['Critical chance', 'critBonus', pct], ['Extra reach', 'reachBonus', n => n.toFixed(2) + ' m'],
-    ['Stagger', 'staggerMult', pct], ['Heavy bonus', 'heavyBonus', pct],
-    ['Life steal', 'lifesteal'], ['Soul gain', 'soulMult', pct],
-  ],
-  armor: [
-    ['Vitality bonus', 'bonusHp'], ['Stamina bonus', 'bonusStamina'],
-    ['Attack bonus', 'bonusAttack'],
-    ['Defense', 'mitigation', pct], ['Magic', 'magicBonus', pct],
-    ['Movement', 'moveSpeedMult', pct], ['Stamina recovery', 'staminaRegenMult', pct],
-    ['Hazard resistance', 'hazardResist', pct], ['Soul gain', 'soulMult', pct],
-  ],
-};
-
 function comparison(item, reference, title) {
   const box = element('div', 'gear-comparison');
-  box.append(element('p', 'gear-note', title));
+  const current = item.uid === reference.uid && item.fullName === reference.fullName &&
+    attributes[item.kind].every(([,key]) => item[key] === reference[key]);
+  box.append(element('p', 'gear-note', current ? 'Item attributes' : title));
+  if (!current) {
+    const labels = element('div', 'gear-stat gear-columns');
+    labels.append(element('span', '', 'Attribute'), element('span', '', 'Before'), element('span', '', 'After'));
+    box.append(labels);
+  }
   for (const [label, key, format = String] of attributes[item.kind]) {
     const a = reference[key] || 0, b = item[key] || 0;
     if (!a && !b) continue;
     const row = element('div', 'gear-stat');
-    row.append(element('span', '', label), element('span', '', format(a)),
+    row.append(element('span', '', label), element('span', '', current ? '' : format(a)),
       element('strong', b > a ? 'gain' : b < a ? 'loss' : '',
         (b > a ? '▲ ' : b < a ? '▼ ' : '') + format(b)));
     box.append(row);
@@ -47,10 +32,13 @@ function comparison(item, reference, title) {
 }
 
 // All views use stable instance IDs. Comparing or browsing a row never commits it.
-export function mountGearPanel(root, mode, read, commit, refreshPurse) {
+export function mountGearPanel(root, mode, read, commit, refreshPurse, initialItem) {
   const host = element('div', 'gear-panel');
   root.append(host);
-  let tab = 0, slotFilter = 'all', selection = '', keep = '', runeId = '', highStakes = false;
+  let tab = initialItem?.kind === 'armor' ? 1 : 0;
+  let slotFilter = initialItem?.slot || 'all', selection = initialItem?.uid || '';
+  let order = 'Default';
+  let keep = '', runeId = '', highStakes = false;
   let confirming = false;
   let notice = '';
   let scroll = 0;
@@ -89,8 +77,12 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
       ? filterBySlot(s[kind + 'Catalog'].map(t => helpers.getCatalogItem(kind, t.id)))
       : forge ? s.weapons.filter(w => !tab || w.uid !== keep)
       : magic || sell ? owned : filterBySlot(s[kind + 's']);
-    const selected = rows.find(row => row.uid === selection) ||
-      (forge && tab ? null : rows.find(equipped) || rows[0]);
+    const sorted = [...rows];
+    if (order === 'Tier') sorted.sort((a,b) => b.tier - a.tier);
+    if (order === 'Name') sorted.sort((a,b) => a.fullName.localeCompare(b.fullName));
+    if (order === 'Rarity') sorted.sort((a,b) => RARITY_ORDER.indexOf(b.displayRarity) - RARITY_ORDER.indexOf(a.displayRarity));
+    const selected = sorted.find(row => row.uid === selection) ||
+      (forge && tab ? null : sorted.find(equipped) || sorted[0]);
     selection = selected?.uid || '';
     if (forge && !tab) keep = selection;
     const filters = element('div', 'gear-filters');
@@ -130,6 +122,21 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
     filters.append(element('span', 'gear-count', rows.length + (rows.length === 1 ? ' item' : ' items')));
     if (mode === 'items') filters.append(element('span', 'gear-hint', 'Trade at the bonfire between waves'));
 
+    const sort = element('select', 'gear-button gear-sort');
+    sort.setAttribute('aria-label', 'Sort items');
+    sort.dataset.gearKey = 'sort';
+    for (const name of ['Default', 'Tier', 'Rarity', 'Name']) {
+      sort.add(new Option('Sort · ' + name, name, false, name === order));
+    }
+    sort.onchange = () => {
+      order = sort.value;
+      scroll = 0;
+      confirming = false;
+      render('sort');
+      list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+    };
+    filters.append(sort);
+
     if (showSlotFilter) {
       const slotRow = element('div', 'gear-slot-filters');
       slotRow.append(button('slot-all', 'All', () => { slotFilter = 'all'; selection = ''; scroll = 0; }, slotFilter === 'all'));
@@ -143,9 +150,10 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
       filters.append(slotRow);
     }
 
-    for (const item of rows) {
+    for (const item of sorted) {
       const btn = button(item.uid, '', () => { selection = item.uid; }, item === selected);
       btn.classList.add('gear-row');
+      btn.title = itemTooltip(item);
       const info = element('span', 'gear-row-copy');
       const slotBadge = item.kind === 'armor' ? `${slotLabels[item.slot] || 'Armor'}  ·  ` : '';
       const tag = equipped(item) ? 'Equipped' : buying && owned.some(o => o.templateId === item.templateId) ? 'Owned' : item.displayRarity;
@@ -165,7 +173,7 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
       if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
       e.preventDefault();
       const direction = e.key === 'ArrowDown' ? 1 : -1;
-      const row = rows[Array.from(list.children).indexOf(e.target.closest('button')) + direction];
+      const row = sorted[Array.from(list.children).indexOf(e.target.closest('button')) + direction];
       if (row) {
         scroll = list.scrollTop;
         selection = row.uid;
@@ -186,6 +194,7 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
       heading.append(createItemIcon(item), title);
       heading.style.setProperty('--rarity', s.rarityColors[item.displayRarity]);
       content.append(heading);
+      if (mode === 'items' && item.template.desc) content.append(element('p', 'gear-note', item.template.desc));
       if (item.rune || item.prefix) content.append(element('p', 'gear-note',
         [item.prefix?.name, item.rune?.name].filter(Boolean).join(' · ')));
       const uid = item.uid;
@@ -267,7 +276,7 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
       } else {
         action = 'equip';
         label = equipped(item) ? 'Equipped' : 'Equip';
-        if (equipped(item)) blocked = 'Currently equipped';
+        if (equipped(item)) blocked = 'Select another item to swap.';
       }
       if (target) content.append(comparison(target, before, compareTitle));
       const shortfall = cost - s.soulsBalance;
@@ -289,6 +298,8 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
       submit.classList.add('gear-submit');
       bar.append(submit);
       footer.append(bar);
+    } else if (!sorted.length) {
+      content.append(element('p', 'gear-note', 'No items in this category.'));
     } else {
       content.append(element('h3', 'gear-result', 'Keeping ' + primary.fullName),
         element('p', 'gear-note', 'Choose a different weapon from the list. The sacrifice is permanently consumed.'));
@@ -296,10 +307,10 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse) {
     list.scrollTop = scroll;
     if (focusKey) {
       const key = confirming ? 'cancel' : focusKey === 'submit' ? selection : focusKey;
-      const next = [...host.querySelectorAll('button')].find(btn => btn.dataset.gearKey === key && !btn.disabled);
+      const next = [...host.querySelectorAll('[data-gear-key]')].find(btn => btn.dataset.gearKey === key && !btn.disabled);
       (next || list.querySelector('button') || filters.firstChild).focus({ preventScroll: true });
       document.activeElement.scrollIntoView({ block: 'nearest' });
     }
   }
-  render();
+  render(initialItem?.uid);
 }

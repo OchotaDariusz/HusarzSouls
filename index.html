@@ -54,9 +54,10 @@
                 </svg>
                 <span class="bar-tag hp-tag">VITALITY</span>
               </span>
+              <span id="hit-loss" hidden></span>
               <span id="hud-hp-text" class="bar-value hp-value">120 / 120</span>
             </div>
-            <div class="souls-bar-track hp-track">
+            <div class="souls-bar-track hp-track" role="progressbar" aria-label="Vitality" aria-valuemin="0" aria-valuemax="120" aria-valuenow="120">
               <div id="hud-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
               <div id="hud-hp-fill" class="souls-bar-fill hp-fill" style="width: 100%"></div>
               <div class="bar-segments" aria-hidden="true"></div>
@@ -269,6 +270,7 @@
       <!-- Middle Area: Combo Counter / Guard Status / Boss Banner -->
       <div class="hud-center-layer">
         <div class="hud-notifications">
+          <div id="loot-notice" role="status" hidden></div>
           <div id="hud-banner-msg" class="hud-banner-msg hidden" role="status"></div>
           <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite" aria-label="Achievements"></div>
         </div>
@@ -436,7 +438,7 @@
               <div id="boss-stun-fill" class="souls-bar-fill boss-stun-fill" style="width: 0%"></div>
             </div>
           </div>
-          <div class="souls-bar-track boss-track">
+          <div class="souls-bar-track boss-track" role="progressbar" aria-label="Boss health" aria-valuemin="0">
             <div id="boss-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
             <div id="boss-hp-fill" class="souls-bar-fill boss-fill" style="width: 100%"></div>
           </div>
@@ -799,8 +801,8 @@
           <div class="player-menu-top-chrome">
             <div class="asset-modal-header">
               <div>
-                <div class="welcome-eyebrow">HUSAR CHARACTER LEDGER · PAUSED</div>
-                <h2 id="player-menu-title" class="asset-modal-title">PLAYER MENU</h2>
+                <div class="welcome-eyebrow">HUSAR SOULS · PAUSED</div>
+                <h2 id="player-menu-title" class="asset-modal-title">Character</h2>
               </div>
               <div class="sanctuary-header-right">
                 <div id="player-menu-wave-badge" class="player-menu-wave-badge">WAVE 1</div>
@@ -816,7 +818,7 @@
               </button>
               <button class="player-menu-tab" type="button" role="tab" aria-selected="false" data-menu-tab="items" data-ui-icon="items">
                 <span class="player-menu-tab-icon"></span>
-                <span>ITEMS</span>
+                <span>GEAR</span>
               </button>
               <button class="player-menu-tab" type="button" role="tab" aria-selected="false" data-menu-tab="skills" data-ui-icon="skills">
                 <span class="player-menu-tab-icon"></span>

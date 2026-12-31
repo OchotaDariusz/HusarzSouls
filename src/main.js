@@ -1,3 +1,4 @@
+import { strikePower, incomingFactor, CRITICAL_FACTOR, SHATTER_FACTOR } from './systems/CombatProfile.js';
 import { bosses, bossKeyForWave } from './scene/BossProfiles.js';
 import * as THREE from './engine/index.js';
 import {
@@ -77,7 +78,6 @@ const ACTIVE_SKILL_COSTS = {
   lance: ACTIVE_SKILLS.lance.cost,
 };
 const DEFENSE_SKILL_BLOCK_STAMINA_COST = 6;
-const STRIKE_WEAPON_WEIGHTS = [0.75, 0.9, 1.05, 1.22, 1.45];
 
 function getScaledSpeedStats(magicPowerMult = 1.0) {
   const magBonus = Math.max(0, magicPowerMult - 1.0);
@@ -121,7 +121,7 @@ const ROLL_STAMINA_COST = 24;
 const COMBO_WINDOW_SEC = 1.15;
 const PARRY_WINDOW_SEC = 0.22;
 const SOUL_SHATTER_DURATION = 10.0;
-const SOUL_SHATTER_RATE_MULT = 1.65;
+
 const SOUL_ABSORPTION_BASE_PCT = 0.04; // 4% of maxSoul on Light Strike 1
 const SOUL_ABSORPTION_COMBO_PCT = 0.07; // 7% of maxSoul on Light Strike 2 combo chain
 const SOUL_ABSORPTION_BOSS_BONUS_PCT = 0.02; // +2% vs Bosses for longer encounters
@@ -966,6 +966,7 @@ async function initHusarSouls() {
       resumeIfNoModalOpen();
     },
     getPlayerMenuState: () => ({
+      firstStrike: COMBO_STRIKES[0],
       snapshot: armory.getStateSnapshot(),
       derived: derivedStats,
       helpers: armory,
@@ -1327,7 +1328,7 @@ async function initHusarSouls() {
   }
 
   function grantSoulAndCurrency({ meterBase = 0, purseBonus = 0 } = {}) {
-    const shatterMult = player.soulShatterTimer > 0 ? SOUL_SHATTER_RATE_MULT : 1.0;
+    const shatterMult = player.soulShatterTimer > 0 ? SHATTER_FACTOR : 1.0;
     const totalMult = shatterMult * (derivedStats.soulGainMult || 1.0);
     const meterGain = Math.round(meterBase * totalMult);
     const purseGain = gameState.practiceMode
@@ -2939,7 +2940,7 @@ async function initHusarSouls() {
     const defStats = defenseBuffActive ? getScaledDefenseStats(derivedStats.magicPowerMult) : null;
     const armorMit = derivedStats.armorReduction || 0;
     const aegisMit = defStats ? defStats.mitigation : 0;
-    const combinedFactor = Math.max(0.28, (1 - armorMit) * (1 - aegisMit));
+    const combinedFactor = incomingFactor(armorMit, aegisMit);
     const mitigatedIncoming = Math.max(1, Math.round(rawDamage * combinedFactor));
 
     // Check Shield Block & Precise Parry Timing Window (Left Shift or Right Mouse Button)
@@ -3015,6 +3016,7 @@ async function initHusarSouls() {
       const chipDmg = Math.max(1, mitigatedIncoming - blockedAmt);
       const blockStamCost = defenseBuffActive ? DEFENSE_SKILL_BLOCK_STAMINA_COST : 16;
       player.stamina = Math.max(0, player.stamina - blockStamCost);
+      hud.showHit('Block', Math.min(player.hp, chipDmg));
       player.hp = Math.max(0, player.hp - chipDmg);
       audio.playBlock(rawDamage);
       triggerCombatImpact({
@@ -3034,6 +3036,7 @@ async function initHusarSouls() {
       markPracticeDrill('block');
     } else {
       // Unblocked incoming hit
+      hud.showHit('Hit', Math.min(player.hp, mitigatedIncoming));
       player.hp = Math.max(0, player.hp - mitigatedIncoming);
       player.hurtTimer = defenseBuffActive ? 0.08 : 0.28;
       triggerCombatImpact({
@@ -3144,9 +3147,10 @@ async function initHusarSouls() {
             player.defenseBuffTimer > 0
               ? getScaledDefenseStats(derivedStats.magicPowerMult).mitigation
               : 0;
-          const hazardFactor = Math.max(0.25, (1 - (derivedStats.hazardResist || 0)) * (1 - aegisMit));
+          const hazardFactor = incomingFactor(derivedStats.hazardResist || 0, aegisMit, true);
           const dmg = Math.max(1, Math.round(rawHazardDmg * hazardFactor));
           player.hazardCooldown = isSpikes ? 0.85 : 0.65;
+          hud.showHit('Hazard', Math.min(player.hp, dmg));
           player.hp = Math.max(0, player.hp - dmg);
           player.hurtTimer = player.defenseBuffTimer > 0 ? 0.08 : 0.22;
           camState.shake = Math.max(camState.shake, isSpikes ? 0.2 : 0.14);
@@ -3274,7 +3278,7 @@ async function initHusarSouls() {
     spawnSparks(tmpVfxOrigin, enemy.eliteColorHex || 0xffd25a, 24, { priority: true });
     if (drop?.message) {
       const icon = drop.kind === 'weapon' || drop.kind === 'armor' ? '⚔' : drop.kind === 'temper' ? '✦' : '◈';
-      hud.showBanner(`${enemy.isBoss ? 'BOSS SPOILS' : 'ELITE SPOILS'} — ${drop.message.toUpperCase()}`, 2400);
+      hud.showLoot(enemy.isBoss ? 'Boss spoils' : 'Elite spoils', drop.message);
       hud.logCombatEvent(`${icon} ${enemy.name} dropped: ${drop.message} (+1 Estus)`, 'special');
     }
   }
@@ -3317,13 +3321,7 @@ async function initHusarSouls() {
         const isWeaponCrit =
           !isRiposte && !isBackstab && Math.random() < (derivedStats.critBonus || 0);
 
-        const strikeWeight =
-          STRIKE_WEAPON_WEIGHTS[Math.max(0, Math.min(4, strike.step - 1))] || 1.0;
-        const baseScaledDmg =
-          (strike.damage + (derivedStats.weaponDamageBonus || 0) * strikeWeight) *
-          (derivedStats.weaponDamageMult || 1.0) *
-          (isHeavyAttack ? derivedStats.heavyDamageMult || 1.0 : 1.0);
-
+        const baseScaledDmg = strikePower(strike, derivedStats, isHeavyAttack);
         const isSunderStrike = Boolean(strike.isSunder);
         const staggerShatterMult = isHeavyAttack && wasStaggered && !isRiposte ? 1.25 : 1.0;
 
@@ -3332,7 +3330,7 @@ async function initHusarSouls() {
           : isBackstab
             ? Math.round(baseScaledDmg * 1.65 * staggerShatterMult)
             : isWeaponCrit
-              ? Math.round(baseScaledDmg * 1.45 * staggerShatterMult)
+              ? Math.round(baseScaledDmg * CRITICAL_FACTOR * staggerShatterMult)
               : Math.round(baseScaledDmg * staggerShatterMult);
 
         const hitStagger =
@@ -4606,6 +4604,8 @@ async function initHusarSouls() {
       soulCost: activeSkill.cost,
       activeSkillId: activeSkill.id,
       activeSkillCosts: ACTIVE_SKILL_COSTS,
+      casting: player.isSpecial ? player.specialSkillCast : null,
+      castProgress: player.isSpecial ? player.specialTimer / player.specialDuration : 0,
       speedBuffTimer: player.speedBuffTimer,
       speedBuffPct: hudSpeedPct,
       defenseBuffTimer: player.defenseBuffTimer,
