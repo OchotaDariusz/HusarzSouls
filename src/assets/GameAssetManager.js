@@ -10,7 +10,6 @@ import {
 import { ensureSkeletonForModel, inspectModelSkeleton } from './AutoRigBuilder.js';
 import {
   autoGenerateModelTextures,
-  getSafeBlankTextureDataUrl,
   inspectModelTextureMaps,
 } from './ProceduralTextureGenerator.js';
 import { verifySceneGraphIntegrity } from './ModelIntegrityChecker.js';
@@ -157,6 +156,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
   extLoader.init(
     {
       THREE,
+      verifySceneGraphIntegrity,
       LoaderClasses: { GLTFLoader, OBJLoader, MTLLoader, FBXLoader },
       loaders: {
         texture: new THREE.TextureLoader(),
@@ -403,67 +403,20 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
     const files = Array.from(fileList || []);
     if (files.length === 0) return null;
 
-    const companionMap = new Map();
-    let modelEntry = null;
-    const textureFiles = [];
+    return extLoader.withLocalFiles(files, (entries, companionMap, linked) =>
+      loadEditorSelection(entries, companionMap, linked, target));
+  }
 
-    for (const file of files) {
-      const ext = file.name.split('.').pop()?.toLowerCase() || '';
-      const blobUrl = URL.createObjectURL(file);
-      companionMap.set(file.name.toLowerCase(), blobUrl);
-      if (['glb', 'gltf', 'obj', 'fbx'].includes(ext)) {
-        modelEntry = { file, ext, blobUrl };
-      } else if (['png', 'jpg', 'jpeg', 'webp', 'bmp'].includes(ext)) {
-        textureFiles.push({ file, blobUrl });
-      }
-    }
-
-    if (!modelEntry) return null;
-
-    const manager = new THREE.LoadingManager();
-    const safeBlankTexUrl = getSafeBlankTextureDataUrl();
-    manager.setURLModifier((requestedUrl) => {
-      if (!requestedUrl || requestedUrl.startsWith('blob:') || requestedUrl.startsWith('data:')) {
-        return requestedUrl;
-      }
-      const clean = decodeURIComponent(requestedUrl.split('?')[0]);
-      const base = clean.split('/').pop().toLowerCase();
-      if (companionMap.has(base)) {
-        return companionMap.get(base);
-      }
-      // Prevent optional external texture references in .gltf/.obj/.fbx from failing import
-      if (/\.(png|jpe?g|webp|bmp|tga|gif|tif|tiff)$/i.test(base)) {
-        return safeBlankTexUrl;
-      }
-      return requestedUrl;
-    });
-
-    let loadedScene = null;
-    let loadedAnims = [];
+  async function loadEditorSelection(entries, companionMap, linked, target) {
+    const models = entries.filter(entry => ['glb', 'gltf', 'obj', 'fbx'].includes(entry.ext));
+    if (!models.length) return null;
+    const modelEntry = models[0];
+    let loadedScene, loadedAnims;
     try {
-      if (modelEntry.ext === 'glb' || modelEntry.ext === 'gltf') {
-        const loader = new GLTFLoader(manager);
-        const gltf = await new Promise((resolve, reject) => loader.load(modelEntry.blobUrl, resolve, undefined, reject));
-        loadedScene = gltf.scene || (Array.isArray(gltf.scenes) ? gltf.scenes[0] : null);
-        loadedAnims = gltf.animations || [];
-      } else if (modelEntry.ext === 'obj') {
-        const objLoader = new OBJLoader(manager);
-        for (const [name, bUrl] of companionMap.entries()) {
-          if (name.endsWith('.mtl')) {
-            const mtlLoader = new MTLLoader(manager);
-            const mats = await new Promise((resolve, reject) => mtlLoader.load(bUrl, resolve, undefined, reject));
-            mats.preload();
-            objLoader.setMaterials(mats);
-            break;
-          }
-        }
-        loadedScene = await new Promise((resolve, reject) => objLoader.load(modelEntry.blobUrl, resolve, undefined, reject));
-      } else if (modelEntry.ext === 'fbx') {
-        const fbxLoader = new FBXLoader(manager);
-        const fbx = await new Promise((resolve, reject) => fbxLoader.load(modelEntry.blobUrl, resolve, undefined, reject));
-        loadedScene = fbx;
-        loadedAnims = fbx.animations || [];
-      }
+      if (models.length > 1) throw new Error('Choose one model at a time for the editor.');
+      const loaded = await extLoader.loadModelFromUrl(modelEntry.blobUrl, modelEntry.ext, companionMap, linked);
+      loadedScene = loaded.scene;
+      loadedAnims = loaded.animations;
     } catch (parseError) {
       const integrityReport = verifySceneGraphIntegrity(null, {
         fileName: modelEntry.file.name,
@@ -507,26 +460,16 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       };
     }
 
-    // Apply any dropped texture files onto the loaded model
-    if (loadedScene && textureFiles.length > 0) {
-      const texLoader = new THREE.TextureLoader();
-      for (const tf of textureFiles) {
-        const slot = extLoader.detectTextureSlot(tf.file.name, target);
-        const tex = await new Promise((resolve, reject) => texLoader.load(tf.blobUrl, resolve, undefined, reject));
-        tex.colorSpace = slot === 'color' || slot === 'emissive' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        tex.needsUpdate = true;
-        loadedScene.traverse((child) => {
-          if (!child.isMesh || !child.material) return;
-          const mats = Array.isArray(child.material) ? child.material : [child.material];
-          for (const mat of mats) {
-            if (slot === 'color') mat.map = tex;
-            else if (slot === 'normal') mat.normalMap = tex;
-            else if (slot === 'roughness') mat.roughnessMap = tex;
-            else if (slot === 'metalness') mat.metalnessMap = tex;
-            mat.needsUpdate = true;
-          }
-        });
-      }
+    // Images referenced by glTF already belong to their specific materials.
+    const texLoader = new THREE.TextureLoader();
+    for (const { file, ext, blobUrl } of entries) {
+      if (linked.has(blobUrl) || !['png', 'jpg', 'jpeg', 'webp', 'bmp'].includes(ext)) continue;
+      const slot = extLoader.detectTextureSlot(file.name, target);
+      const tex = await new Promise((resolve, reject) => texLoader.load(
+        blobUrl, resolve, undefined, () => reject(new Error(`Could not decode ${file.name}.`))
+      ));
+      tex.colorSpace = slot === 'color' || slot === 'emissive' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      extLoader.applyTextureSetToObject(loadedScene, { [slot]: tex });
     }
 
     // Normalize scale & ground cleanly for editor & game

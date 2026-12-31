@@ -827,11 +827,30 @@ export class Bone extends Object3D {
 }
 
 export class Skeleton {
-  constructor(bones = [], boneInverses = []) {
+  constructor(bones = [], boneInverses = [], restPose = null) {
     this.isSkeleton = true;
     this.bones = bones;
     this.boneInverses = boneInverses.length ? boneInverses : [];
+    // Store local transforms before animation. World-space inverses also contain
+    // the armature transform and become ambiguous after grounding or scaling.
+    this._restPose = restPose ?? this._capturePose();
     if (!boneInverses.length) this.calculateInverses();
+  }
+  _capturePose() {
+    return this.bones.map(b => b && ({
+      position: b.position.clone(),
+      quaternion: b.quaternion.clone(),
+      scale: b.scale.clone(),
+    }));
+  }
+  pose() {
+    this.bones.forEach((bone, index) => {
+      const rest = this._restPose[index];
+      if (!bone || !rest) return;
+      bone.position.copy(rest.position);
+      bone.quaternion.copy(rest.quaternion);
+      bone.scale.copy(rest.scale);
+    });
   }
   calculateInverses() {
     this.boneInverses = this.bones.map((b) => {
@@ -1269,7 +1288,7 @@ export const SkeletonUtils = {
       if (!orig?.skeleton?.bones) return;
       const newBones = orig.skeleton.bones.map((b) => cloneLookup.get(b) || b);
       const newInvs = orig.skeleton.boneInverses.map((m) => m.clone());
-      node.bind(new Skeleton(newBones, newInvs), orig.bindMatrix);
+      node.bind(new Skeleton(newBones, newInvs, orig.skeleton._restPose), orig.bindMatrix);
     });
 
     return clonedRoot;

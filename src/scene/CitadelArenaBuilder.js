@@ -1,5 +1,8 @@
 import * as THREE from '../engine/index.js';
+import { buildCalderaDepths } from './CalderaDepths.js';
+import { worldMapId } from './WorldMaps.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
+export { WORLD_MAPS } from './WorldMaps.js';
 
 function createCobblestoneTextures() {
   const size = 1024;
@@ -350,19 +353,6 @@ function createFullWorldSurfaceGeometry(maxRadius, radialRings = 28, angularSegs
   return geo;
 }
 
-export const WORLD_MAPS = {
-  citadel: {
-    id: 'citadel',
-    name: 'Ash Citadel',
-    subtitle: 'Moonlit Gothic courtyard, ruined battlements & crypt expansions',
-  },
-  highlands: {
-    id: 'highlands',
-    name: 'Highland Wilds',
-    subtitle: 'Open alpine valley with craggy mountains, pine forests & lush meadows',
-  },
-};
-
 export function buildCitadelArena(scene) {
   const BASE_ARENA_RADIUS = 34.0;
   const RADIUS_STEP_PER_WAVE = 8.0;
@@ -371,6 +361,17 @@ export function buildCitadelArena(scene) {
   const BASE_FOG_DENSITY_HIGHLANDS = 0.0068;
 
   let activeWorldMap = 'citadel';
+  let caldera = null;
+  const wallInset = 0.85;
+  const mapScale = () => activeWorldMap === 'volcano' ? Math.sqrt(5) : 1;
+  // Scale the playable disc, leaving the same clearance for characters at the wall.
+  function waveRadius(wave) {
+    const edge = Math.min(
+      FULL_MAP_RADIUS - 0.8,
+      BASE_ARENA_RADIUS + (Math.max(1, wave) - 1) * RADIUS_STEP_PER_WAVE
+    );
+    return (edge - wallInset) * mapScale();
+  }
   let currentExpandedWave = 1;
   let currentVisualRadius = BASE_ARENA_RADIUS;
   let targetVisualRadius = BASE_ARENA_RADIUS;
@@ -1087,6 +1088,9 @@ ${grassMixBlock}
   rebuildHighlandBoundaryPosts(BASE_ARENA_RADIUS);
 
   function getActiveBaseObstacles() {
+    if (activeWorldMap === 'volcano') {
+      return [...sharedBaseObstacles, ...caldera.obstaclesBetween(0, waveRadius(1))];
+    }
     return activeWorldMap === 'highlands'
       ? [...sharedBaseObstacles, ...highlandBaseObstacles]
       : [...sharedBaseObstacles, ...citadelPillarObstacles];
@@ -1527,17 +1531,8 @@ ${grassMixBlock}
     side: THREE.DoubleSide,
   });
 
-  function buildExpansionRing(waveIndex, { staged = false } = {}) {
-    const innerEdge = BASE_ARENA_RADIUS + (waveIndex - 2) * RADIUS_STEP_PER_WAVE;
-    const outerEdge = BASE_ARENA_RADIUS + (waveIndex - 1) * RADIUS_STEP_PER_WAVE;
-    const ringGroup = new THREE.Group();
-    ringGroup.position.y = -3.8;
-    if (staged) ringGroup.visible = false;
-
-    const ringObstacles = [];
-    const ringTorchLights = [];
-    const ringHazards = [];
-
+  const routeCount = 8;
+  function buildRuins(waveIndex, innerEdge, outerEdge, ringGroup, ringObstacles, ringTorchLights) {
     // Carved threshold stone ring marking the newly unlocked frontier
     const thresholdRing = new THREE.Mesh(
       new THREE.RingGeometry(innerEdge - 0.18, innerEdge + 0.28, 64),
@@ -1549,7 +1544,6 @@ ${grassMixBlock}
     ringGroup.add(thresholdRing);
 
     // 8 Radial Routes & Mid-Sector Collision Objects
-    const routeCount = 8;
     const gateRadius = innerEdge + 1.45;
     const midRadius = innerEdge + RADIUS_STEP_PER_WAVE * 0.56;
 
@@ -1743,9 +1737,26 @@ ${grassMixBlock}
       capRing.position.y = 0.015;
       ringGroup.add(capRing);
     }
+  }
 
-    // 4. Environmental Hazard Zones in newly revealed territory (2 Burning Ember Pits + 2 Spike Traps per ring)
-    const hazardRadiusDist = innerEdge + RADIUS_STEP_PER_WAVE * 0.55;
+  function buildExpansionRing(waveIndex, { staged = false } = {}) {
+    const innerEdge = waveRadius(waveIndex - 1) + wallInset;
+    const outerEdge = waveRadius(waveIndex) + wallInset;
+    const ringGroup = new THREE.Group();
+    ringGroup.position.y = -3.8;
+    if (staged) ringGroup.visible = false;
+
+    const ringObstacles = [];
+    const ringTorchLights = [];
+    const ringHazards = [];
+    if (activeWorldMap === 'volcano') {
+      ringObstacles.push(...caldera.obstaclesBetween(waveRadius(waveIndex - 1), waveRadius(waveIndex)));
+    } else {
+      buildRuins(waveIndex, innerEdge, outerEdge, ringGroup, ringObstacles, ringTorchLights);
+    }
+
+    // Keep gameplay hazards distinct from cosmetic hot rock.
+    const hazardRadiusDist = innerEdge + (outerEdge - innerEdge) * 0.55;
     for (let q = 0; q < 4; q++) {
       const hRouteIdx = q * 2 + (waveIndex % 2);
       const hAngle = (hRouteIdx / routeCount) * Math.PI * 2;
@@ -1929,7 +1940,9 @@ ${grassMixBlock}
     moonLight.shadow.camera.far = Math.max(140, radius * 2.5 + 36);
     moonLight.shadow.camera.updateProjectionMatrix();
 
-    if (activeWorldMap === 'highlands') {
+    if (activeWorldMap === 'volcano') {
+      scene.fog.density = 0.016;
+    } else if (activeWorldMap === 'highlands') {
       scene.fog.density = Math.max(0.004, BASE_FOG_DENSITY_HIGHLANDS - (waveNum - 1) * 0.0005);
     } else {
       // Slightly ease exponential fog as arena widens so distant outer ruins remain legible
@@ -1939,17 +1952,36 @@ ${grassMixBlock}
 
   function applyWorldMapAtmosphere() {
     const isHighlands = activeWorldMap === 'highlands';
+    const isVolcano = activeWorldMap === 'volcano';
+    const isCitadel = activeWorldMap === 'citadel';
     revealUniforms.uHighlandMode.value = isHighlands ? 1.0 : 0.0;
 
-    citadelPillarGroup.visible = !isHighlands;
-    perimeterWallGroup.visible = !isHighlands;
-    outerAbyss.visible = !isHighlands;
-    moonMesh.visible = !isHighlands;
+    citadelPillarGroup.visible = isCitadel;
+    perimeterWallGroup.visible = isCitadel;
+    outerAbyss.visible = isCitadel;
+    moonMesh.visible = isCitadel;
+    defaultFloorMesh.visible = !isVolcano && !customWorldShapeGroup;
+    worldSurfaceContainer.visible = !isVolcano;
+    sanctuaryDais.material = isVolcano ? caldera.stone : stoneMat;
+    dais.material = isVolcano ? caldera.stone : stoneMat;
+    if (caldera) caldera.root.visible = isVolcano;
 
     highlandsGroup.visible = isHighlands;
     sunDiscMesh.visible = isHighlands;
 
-    if (isHighlands) {
+    if (isVolcano) {
+      scene.background.setHex(0x2d0b09);
+      scene.fog.color.setHex(0x53150b);
+      hemiLight.color.setHex(0xba9ea7);
+      hemiLight.groundColor.setHex(0xff4315);
+      hemiLight.intensity = 0.85;
+      moonLight.color.setHex(0xffcfac);
+      moonLight.intensity = 1.4;
+      moonLight.position.set(14, 24, -12);
+      rimLight.color.setHex(0xff4a12);
+      rimLight.intensity = 1.2;
+      moteMat.color.setHex(0xff5922);
+    } else if (isHighlands) {
       scene.background.setHex(0x1b2b38);
       scene.fog.color.setHex(0x1e303a);
       hemiLight.color.setHex(0xa8d4ff);
@@ -1978,9 +2010,13 @@ ${grassMixBlock}
   }
 
   function setWorldMap(mapId) {
-    const next = mapId === 'highlands' ? 'highlands' : 'citadel';
+    const next = worldMapId(mapId);
     if (next === activeWorldMap) return next;
     activeWorldMap = next;
+    if (next === 'volcano' && !caldera) {
+      caldera = buildCalderaDepths(arenaObj.fullMapRadius + 10, waveRadius(1), arenaObj.radiusStepPerWave);
+      root.add(caldera.root);
+    }
     applyWorldMapAtmosphere();
 
     // Rebuild base obstacles cleanly while preserving any dynamic wave ring obstacles
@@ -1988,6 +2024,7 @@ ${grassMixBlock}
     setWaveExpansion(1);
     if (prevWave > 1) {
       setWaveExpansion(prevWave);
+      syncVisualRadius(targetVisualRadius);
     }
     return activeWorldMap;
   }
@@ -2007,7 +2044,7 @@ ${grassMixBlock}
       customWorldShapeGroup = null;
     }
     if (!modelGroup) {
-      defaultFloorMesh.visible = true;
+      defaultFloorMesh.visible = activeWorldMap !== 'volcano';
       return;
     }
 
@@ -2130,11 +2167,23 @@ ${grassMixBlock}
     hazard.triggerFlash = 1.0;
   }
 
+  function syncVisualRadius(radius) {
+    currentVisualRadius = radius;
+    arenaObj.arenaRadius = radius - wallInset;
+    if (activeWorldMap === 'volcano') {
+      caldera.setRadius(radius);
+    } else {
+      syncFloorAndAbyssScales(radius);
+      syncPerimeterWallPositions(radius);
+      syncHighlandBoundaryPositions(radius);
+    }
+  }
+
   function setWaveExpansion(waveNum) {
     const clampedWave = Math.max(1, Math.floor(waveNum));
 
     if (clampedWave <= 1) {
-      const didReset = currentExpandedWave > 1 || targetVisualRadius !== BASE_ARENA_RADIUS;
+      const didReset = currentExpandedWave > 1 || targetVisualRadius !== arenaObj.baseRadius;
       while (expansionRingsGroup.children.length > 0) {
         expansionRingsGroup.remove(expansionRingsGroup.children[0]);
       }
@@ -2149,14 +2198,13 @@ ${grassMixBlock}
       for (const tl of baseTorchLights) torchLights.push(tl);
 
       currentExpandedWave = 1;
-      currentVisualRadius = BASE_ARENA_RADIUS;
-      targetVisualRadius = BASE_ARENA_RADIUS;
-      arenaObj.arenaRadius = BASE_ARENA_RADIUS - 0.85;
-
-      rebuildPerimeterWalls(BASE_ARENA_RADIUS);
-      rebuildHighlandBoundaryPosts(BASE_ARENA_RADIUS);
-      syncFloorAndAbyssScales(BASE_ARENA_RADIUS);
-      updateAtmosphereForRadius(BASE_ARENA_RADIUS, 1);
+      targetVisualRadius = arenaObj.baseRadius;
+      if (activeWorldMap !== 'volcano') {
+        rebuildPerimeterWalls(targetVisualRadius);
+        rebuildHighlandBoundaryPosts(targetVisualRadius);
+      }
+      syncVisualRadius(targetVisualRadius);
+      updateAtmosphereForRadius(targetVisualRadius, 1);
       return didReset;
     }
 
@@ -2177,12 +2225,11 @@ ${grassMixBlock}
     }
 
     currentExpandedWave = clampedWave;
-    targetVisualRadius = Math.min(
-      FULL_MAP_RADIUS - 0.8,
-      BASE_ARENA_RADIUS + (clampedWave - 1) * RADIUS_STEP_PER_WAVE
-    );
-    rebuildPerimeterWalls(targetVisualRadius);
-    rebuildHighlandBoundaryPosts(targetVisualRadius);
+    targetVisualRadius = waveRadius(clampedWave) + wallInset;
+    if (activeWorldMap !== 'volcano') {
+      rebuildPerimeterWalls(targetVisualRadius);
+      rebuildHighlandBoundaryPosts(targetVisualRadius);
+    }
     updateAtmosphereForRadius(targetVisualRadius, clampedWave);
     return true;
   }
@@ -2225,7 +2272,7 @@ ${grassMixBlock}
     safeAreaActive = Boolean(isInside);
   }
 
-  function update(elapsed, dt) {
+  function update(elapsed, dt, playerPos = bonfirePos) {
     revealUniforms.uTime.value = elapsed;
 
     // Smoothly expand perimeter battlement walls, reveal radius & playable bounds
@@ -2238,11 +2285,9 @@ ${grassMixBlock}
       if (Math.abs(currentVisualRadius - targetVisualRadius) <= 0.01) {
         currentVisualRadius = targetVisualRadius;
       }
-      arenaObj.arenaRadius = currentVisualRadius - 0.85;
-      syncFloorAndAbyssScales(currentVisualRadius);
-      syncPerimeterWallPositions(currentVisualRadius);
-      syncHighlandBoundaryPositions(currentVisualRadius);
+      syncVisualRadius(currentVisualRadius);
     }
+    if (activeWorldMap === 'volcano') caldera.update(elapsed, playerPos, currentVisualRadius);
 
     // Animate newly revealed outer ruins rising out of the ash floor
     for (const ring of expansionRings) {
@@ -2352,10 +2397,10 @@ ${grassMixBlock}
 
   const arenaObj = {
     root,
-    arenaRadius: BASE_ARENA_RADIUS - 0.85,
-    baseRadius: BASE_ARENA_RADIUS,
-    radiusStepPerWave: RADIUS_STEP_PER_WAVE,
-    fullMapRadius: FULL_MAP_RADIUS,
+    arenaRadius: waveRadius(1),
+    get baseRadius() { return waveRadius(1) + wallInset; },
+    get radiusStepPerWave() { return RADIUS_STEP_PER_WAVE * mapScale(); },
+    get fullMapRadius() { return FULL_MAP_RADIUS * mapScale(); },
     obstacles,
     hazards,
     bonfirePos,
@@ -2367,11 +2412,7 @@ ${grassMixBlock}
     npcs,
     setActiveNpcHighlight,
     getVisualRadius: () => currentVisualRadius,
-    getWaveRadius: (wave = currentExpandedWave) =>
-      Math.min(
-        FULL_MAP_RADIUS - 0.8,
-        BASE_ARENA_RADIUS + (Math.max(1, wave) - 1) * RADIUS_STEP_PER_WAVE
-      ) - 0.85,
+    getWaveRadius: (wave = currentExpandedWave) => waveRadius(wave),
     getCurrentWaveExpansion: () => currentExpandedWave,
     setWaveExpansion,
     preloadWaveExpansion,

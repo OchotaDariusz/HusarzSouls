@@ -1,4 +1,5 @@
 import * as THREE from '../engine/index.js';
+import { WORLD_MAPS, worldMapId } from '../scene/WorldMaps.js';
 
 const BESTIARY_DEFEATS_STORAGE_KEY = 'husar_souls_bestiary_defeats_v1';
 
@@ -446,7 +447,12 @@ export function createCombatHud({
     const target = assetTargetSelectEl?.value || 'auto';
     const runAttach = async (update) => {
       update?.({ progress: 25, status: `Parsing ${files.length} file(s)...` });
-      const results = await onAttachAssetFiles(files, target);
+      let results;
+      try {
+        results = await onAttachAssetFiles(files, target);
+      } catch (error) {
+        results = [{ fileName: files[0].name, target, slot: 'import', status: error.message || 'Import failed' }];
+      }
       update?.({ progress: 85, status: 'Refreshing asset slots & rig summaries...' });
       renderAssetSlots();
       if (assetMatchLogEl && Array.isArray(results) && results.length > 0) {
@@ -1413,7 +1419,7 @@ export function createCombatHud({
 
   function syncSettingsUi(settings = null) {
     const s = settings || getSettingsState?.() || {};
-    const mapId = s.worldMap === 'highlands' ? 'highlands' : 'citadel';
+    const mapId = worldMapId(s.worldMap);
     for (const card of welcomeMapCards) {
       card.classList.toggle('is-active', card.dataset.mapChoice === mapId);
     }
@@ -1434,7 +1440,7 @@ export function createCombatHud({
 
     const startText = document.getElementById('welcome-start-text');
     if (startText && startText.textContent.startsWith('ENTER')) {
-      startText.textContent = mapId === 'highlands' ? 'ENTER THE HIGHLANDS' : 'ENTER THE CITADEL';
+      startText.textContent = WORLD_MAPS[mapId].enter;
     }
   }
 
@@ -1507,8 +1513,7 @@ export function createCombatHud({
         startText.textContent = buttonLabel;
       } else {
         const s = getSettingsState?.();
-        startText.textContent =
-          s?.worldMap === 'highlands' ? 'ENTER THE HIGHLANDS' : 'ENTER THE CITADEL';
+        startText.textContent = WORLD_MAPS[worldMapId(s?.worldMap)].enter;
       }
     }
     if (visible) {
@@ -2684,9 +2689,13 @@ export function createCombatHud({
       minimapCtx.setLineDash([]);
     }
 
-    // 2. Discovered playable citadel or highland meadow floor disc
+    // 2. Discovered playable floor disc
     const floorGrad = minimapCtx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(8, discoveredPx));
-    if (mapId === 'highlands') {
+    if (mapId === 'volcano') {
+      floorGrad.addColorStop(0, 'rgba(58, 25, 30, 0.64)');
+      floorGrad.addColorStop(0.7, 'rgba(94, 29, 19, 0.55)');
+      floorGrad.addColorStop(1, 'rgba(199, 61, 18, 0.64)');
+    } else if (mapId === 'highlands') {
       floorGrad.addColorStop(0, 'rgba(34, 62, 40, 0.62)');
       floorGrad.addColorStop(0.58, 'rgba(30, 68, 36, 0.54)');
       floorGrad.addColorStop(1, 'rgba(22, 54, 28, 0.48)');

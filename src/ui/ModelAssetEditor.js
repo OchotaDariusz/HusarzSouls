@@ -116,11 +116,13 @@ function getAllMaterials(root, scopeMesh = null) {
   return list;
 }
 
-function makeUniqueEditorMaterials(root) {
+function isolateEditorMeshes(root) {
   if (!root) return;
   const clonedCache = new Map();
   root.traverse((obj) => {
-    if (!obj.isMesh || !obj.material) return;
+    if (!obj.isMesh) return;
+    if (obj.geometry) obj.geometry = obj.geometry.clone();
+    if (!obj.material) return;
     const cloneOne = (m) => {
       if (clonedCache.has(m)) return clonedCache.get(m);
       const next = m.clone();
@@ -303,6 +305,7 @@ export function createModelAssetEditor({
   const vpBlendNoiseValEl = document.getElementById('me-vp-blend-noise-val');
 
   let openState = false;
+  let loadVersion = 0;
   let activeTarget = 'player';
   let activeTab = 'transform';
   let activeModelRoot = null;
@@ -685,6 +688,7 @@ export function createModelAssetEditor({
       if (boxHelper && boxHelper.visible) {
         boxHelper.update();
       }
+      if (skeletonHelper?.visible && (turntable || animPlaying)) skeletonHelper.update();
       controls?.update();
       renderer?.render(scene, camera);
       lodStatusTickCounter += 1;
@@ -703,16 +707,14 @@ export function createModelAssetEditor({
   }
 
   function disposeHelpers() {
-    if (skeletonHelper) {
-      scene?.remove(skeletonHelper);
-      skeletonHelper.dispose?.();
-      skeletonHelper = null;
+    for (const helper of [skeletonHelper, boxHelper]) {
+      if (!helper) continue;
+      scene.remove(helper);
+      helper.geometry.dispose();
+      helper.material.dispose();
     }
-    if (boxHelper) {
-      scene?.remove(boxHelper);
-      boxHelper.dispose?.();
-      boxHelper = null;
-    }
+    skeletonHelper = null;
+    boxHelper = null;
   }
 
   function rebuildHelpers() {
@@ -766,14 +768,19 @@ export function createModelAssetEditor({
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
     const maxDim = Math.max(0.8, size.x, size.y, size.z);
-    const dist = maxDim * 1.85;
+    const dist = maxDim * 1.65 / Math.min(1, camera.aspect);
+    scene.fog.density = Math.min(0.014, 0.18 / dist);
+    camera.far = Math.max(900, dist + maxDim * 2);
+    camera.updateProjectionMatrix();
+    controls.maxDistance = Math.max(420, dist * 1.5);
 
     controls.target.copy(center);
     camera.position.set(
       center.x + dist * 0.62,
-      center.y + Math.max(0.45, size.y * 0.28),
+      center.y + Math.max(0.45, maxDim * 0.42),
       center.z + dist * 0.88
     );
+    controls.syncFromCamera();
     controls.update();
   }
 
@@ -794,11 +801,8 @@ export function createModelAssetEditor({
           sm.skeleton.pose();
         }
       }
-      // Also zero custom bone offsets if unbound Bones exist
-      if (resetSkels.size === 0 && info.bones.length > 0) {
-        // Leave geometry-driven bind pose untouched when unbound
-      }
       activeModelRoot.updateMatrixWorld(true);
+      skeletonHelper?.update();
     }
     syncBoneInputs();
   }
@@ -806,7 +810,6 @@ export function createModelAssetEditor({
   function setupAnimationMixer() {
     if (mixer) {
       mixer.stopAllAction();
-      mixer.uncacheRoot(mixer.getRoot());
       mixer = null;
       currentAction = null;
     }
@@ -1386,12 +1389,29 @@ export function createModelAssetEditor({
     if (boneRotZValEl) boneRotZValEl.textContent = `${dz}°`;
   }
 
+  function releasePreview() {
+    mixer?.stopAllAction();
+    mixer = null;
+    currentAction = null;
+    animPlaying = false;
+    disposeHelpers();
+    if (activeModelRoot) {
+      modelStage.remove(activeModelRoot);
+      // Geometry and materials belong to the preview. Textures may belong to the game.
+      for (const mesh of getAllMeshes(activeModelRoot)) mesh.geometry?.dispose();
+      for (const mat of getAllMaterials(activeModelRoot)) mat.dispose();
+    }
+    activeModelRoot = null;
+    selectedNode = null;
+    selectedBone = null;
+    activeAnimations = [];
+    vpUndoStack.length = 0;
+  }
+
   function setActiveModel(modelScene, animations = [], sourceName = '3D Model') {
     if (!modelStage) return;
-    resetAnimationPoseCleanly();
-    while (modelStage.children.length > 0) {
-      modelStage.remove(modelStage.children[0]);
-    }
+    isolateEditorMeshes(modelScene);
+    releasePreview();
     modelStage.rotation.set(0, 0, 0);
 
     activeModelRoot = modelScene;
@@ -1400,7 +1420,6 @@ export function createModelAssetEditor({
     if (sourceInputEl) sourceInputEl.value = activeSourceName;
 
     if (activeModelRoot) {
-      makeUniqueEditorMaterials(activeModelRoot);
       activeModelRoot.traverse((child) => {
         if (child.isMesh) {
           child.castShadow = true;
@@ -1417,8 +1436,7 @@ export function createModelAssetEditor({
     }
 
     selectedNode = activeModelRoot;
-    selectedBone = null;
-    vpUndoStack.length = 0;
+    resetAnimationPoseCleanly();
 
     const existingReport = activeModelRoot?.userData?.integrityReport;
     if (existingReport) {
@@ -1447,11 +1465,11 @@ export function createModelAssetEditor({
   }
 
   function loadTargetFromGameOrProxy(target) {
+    const existing = assetManager?.getSlotModelPayload?.(target);
     activeTarget = target;
     editorDirty = false;
     if (targetSelectEl) targetSelectEl.value = target;
 
-    const existing = assetManager?.getSlotModelPayload?.(target);
     if (existing?.scene) {
       setActiveModel(
         existing.scene,
@@ -1681,7 +1699,7 @@ export function createModelAssetEditor({
       onLog?.(entry.text, entry.kind);
     }
     if (activeReport?.status === 'error') {
-      console.error('[ModelAssetEditor] Integrity Report:', activeReport);
+      console.warn('[ModelAssetEditor] Integrity Report:', activeReport);
       showFeedback(
         `Integrity Report: ${activeReport.summary}. See Integrity Report panel & event log.`,
         'error'
@@ -1705,13 +1723,17 @@ export function createModelAssetEditor({
   async function handleImportFiles(fileList) {
     const files = Array.from(fileList || []);
     if (files.length === 0 || !assetManager?.loadRawFilesForEditor) return;
+    const version = ++loadVersion;
+    const target = activeTarget;
     const execute = async (update) => {
+      if (!openState || version !== loadVersion) return;
       try {
         update?.({ progress: 24, status: `Loading & verifying ${files.length} selected file(s)...` });
-        const loaded = await assetManager.loadRawFilesForEditor(files, activeTarget);
+        const loaded = await assetManager.loadRawFilesForEditor(files, target);
+        if (!openState || version !== loadVersion) return;
         if (!loaded) {
           showFeedback(
-            'Please select a valid 3D model (.glb, .gltf, .obj, .fbx). Textures are auto-generated if missing.',
+            'Select one GLB, glTF or OBJ model together with its companion files.',
             'error'
           );
           return;
@@ -1762,6 +1784,7 @@ export function createModelAssetEditor({
           showFeedback(`Imported "${loaded.sourceName}" into 3D Editor.${texSummary}`, 'info');
         }
       } catch (err) {
+        if (!openState || version !== loadVersion) return;
         console.error('[ModelAssetEditor] Import failed:', err);
         const modelFile = files.find((f) => /\.(glb|gltf|obj|fbx)$/i.test(f.name));
         const failReport = verifySceneGraphIntegrity(null, {
@@ -1798,19 +1821,10 @@ export function createModelAssetEditor({
   function cloneCleanPayloadForOutput() {
     if (!activeModelRoot) return null;
     resetAnimationPoseCleanly();
-    // Temporarily disable wireframe before exporting/applying to game
-    const prevWire = showWireframe;
-    if (prevWire) {
-      showWireframe = false;
-      applyWireframeFlag();
-    }
     const cleanScene = SkeletonUtils.clone(activeModelRoot);
-    syncVertexBlendShadersOnHierarchy(cleanScene);
+    isolateEditorMeshes(cleanScene);
+    for (const material of getAllMaterials(cleanScene)) material.wireframe = false;
     const cleanAnims = (activeAnimations || []).map((c) => c.clone());
-    if (prevWire) {
-      showWireframe = true;
-      applyWireframeFlag();
-    }
     return {
       scene: cleanScene,
       animations: cleanAnims,
@@ -1850,12 +1864,22 @@ export function createModelAssetEditor({
   btnCloseEl?.addEventListener('click', () => close());
 
   async function switchTargetWithLoading(nextTarget) {
+    const version = ++loadVersion;
     const label = formatTargetLabel(nextTarget);
     const run = (update) => {
+      if (!openState || version !== loadVersion) return;
       update?.({ progress: 45, status: `Loading ${label}...` });
-      loadTargetFromGameOrProxy(nextTarget);
-      if (renderer && scene && camera) {
+      const previousTarget = activeTarget;
+      const previousRoot = activeModelRoot;
+      try {
+        loadTargetFromGameOrProxy(nextTarget);
         renderer.compile(scene, camera);
+      } catch (error) {
+        if (activeModelRoot === previousRoot) {
+          activeTarget = previousTarget;
+          targetSelectEl.value = previousTarget;
+        }
+        showFeedback(`Unable to load ${label}: ${error.message}`, 'error');
       }
     };
     if (loadingScreen?.runTask) {
@@ -1889,6 +1913,7 @@ export function createModelAssetEditor({
   });
 
   btnProxyEl?.addEventListener('click', () => {
+    loadVersion++;
     if (activeTarget === 'world:shape') {
       const terrain = createEditableWorldTerrainProxy();
       setActiveModel(terrain, [], 'Citadel_Terrain_Proxy.glb');
@@ -2065,7 +2090,10 @@ export function createModelAssetEditor({
   // Viewport Toolbar Buttons
   btnToggleSkeletonEl?.addEventListener('click', () => {
     showSkeleton = !showSkeleton;
-    if (skeletonHelper) skeletonHelper.visible = showSkeleton;
+    if (skeletonHelper) {
+      skeletonHelper.visible = showSkeleton;
+      if (showSkeleton) skeletonHelper.update();
+    }
     btnToggleSkeletonEl.classList.toggle('is-active', showSkeleton && Boolean(skeletonHelper));
   });
   btnToggleWireEl?.addEventListener('click', () => {
@@ -2354,31 +2382,36 @@ export function createModelAssetEditor({
     e.target.value = '';
     if (!file || !activeModelRoot) return;
     const url = URL.createObjectURL(file);
+    const version = loadVersion;
+    const slot = pendingTexSlot;
     texLoader.load(
       url,
       (tex) => {
-        tex.colorSpace = pendingTexSlot === 'color' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        URL.revokeObjectURL(url);
+        if (!openState || version !== loadVersion) return;
+        tex.colorSpace = slot === 'color' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.needsUpdate = true;
         updateMaterials((mat) => {
-          if (pendingTexSlot === 'color') {
+          if (slot === 'color') {
             mat.map = tex;
             if (mat.color && mat.color.getHex() === 0x000000) mat.color.setHex(0xffffff);
-          } else if (pendingTexSlot === 'normal') {
+          } else if (slot === 'normal') {
             mat.normalMap = tex;
-          } else if (pendingTexSlot === 'roughness') {
+          } else if (slot === 'roughness') {
             mat.roughnessMap = tex;
-          } else if (pendingTexSlot === 'metalness') {
+          } else if (slot === 'metalness') {
             mat.metalnessMap = tex;
           }
         });
         syncMaterialInputs();
-        showFeedback(`Applied ${pendingTexSlot} texture "${file.name}".`, 'info');
+        showFeedback(`Applied ${slot} texture "${file.name}".`, 'info');
       },
       undefined,
       () => {
         URL.revokeObjectURL(url);
+        if (!openState || version !== loadVersion) return;
         showFeedback(`Failed to decode texture "${file.name}".`, 'error');
       }
     );
@@ -2909,6 +2942,7 @@ export function createModelAssetEditor({
       THREE.MathUtils.degToRad(dz)
     );
     selectedBone.updateMatrixWorld(true);
+    skeletonHelper?.update();
   }
 
   [boneRotXEl, boneRotYEl, boneRotZEl].forEach((el) => {
@@ -2919,6 +2953,7 @@ export function createModelAssetEditor({
     if (!selectedBone) return;
     selectedBone.rotation.set(0, 0, 0);
     selectedBone.updateMatrixWorld(true);
+    skeletonHelper?.update();
     syncBoneInputs();
   });
 
@@ -2954,6 +2989,7 @@ export function createModelAssetEditor({
       lastViewportW = 0;
       lastViewportH = 0;
       modalEl.classList.remove('hidden');
+      modalEl.querySelector('.me-modal-card').scrollTop = 0;
       resizeViewport();
       scheduleViewportResize();
       update?.({ progress: 62, status: `Loading ${formatTargetLabel(resolvedTarget)}...` });
@@ -2989,16 +3025,23 @@ export function createModelAssetEditor({
   }
 
   function close() {
-    if (!modalEl) return;
+    if (!modalEl || !openState) return;
+    loadVersion++;
     openState = false;
+    modalEl.classList.add('hidden');
+    stopRenderLoop();
     isPaintingStroke = false;
     wasPaintingStroke = false;
+    activeStrokeMesh = null;
     if (vpBrushCursor) vpBrushCursor.visible = false;
     if (controls) controls.enabled = true;
-    resetAnimationPoseCleanly();
-    stopRenderLoop();
-    modalEl.classList.add('hidden');
-    onClose?.();
+    try {
+      releasePreview();
+    } catch (error) {
+      console.warn('[ModelAssetEditor] Could not release preview:', error);
+    } finally {
+      onClose?.();
+    }
   }
 
   function isOpen() {

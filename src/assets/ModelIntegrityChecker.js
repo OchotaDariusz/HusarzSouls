@@ -686,7 +686,7 @@ export function verifySceneGraphIntegrity(sceneRoot, options = {}) {
     }
   }
 
-  const canProcess = Boolean(sceneRoot && meshCount > 0 && validPositionMeshCount > 0);
+  const canProcess = meshCount > 0 && validPositionMeshCount > 0 && !issues.some(i => i.severity === 'error');
 
   return finalizeReport({
     fileName,

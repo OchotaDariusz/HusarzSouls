@@ -33,7 +33,7 @@ function valueNoise(x, y, period, seed) {
   return nx0 * (1 - v) + nx1 * v;
 }
 
-function tileableFbm(u, v, baseFreq, seed) {
+export function tileableFbm(u, v, baseFreq, seed) {
   let sum = 0;
   let amp = 0.52;
   let freq = baseFreq;

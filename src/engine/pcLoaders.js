@@ -46,7 +46,7 @@ export class OrbitControls {
     this._mode = null; // 'orbit' | 'pan'
     this._lastX = 0;
     this._lastY = 0;
-    this._syncFromCamera();
+    this.syncFromCamera();
 
     this._onPointerDown = (e) => {
       if (!this.enabled) return;
@@ -108,7 +108,7 @@ export class OrbitControls {
     domElement.addEventListener('contextmenu', this._onContextMenu);
   }
 
-  _syncFromCamera() {
+  syncFromCamera() {
     const off = new Vector3().subVectors(this.camera.position, this.target);
     const r = Math.max(this.minDistance, off.length());
     const phi = MathUtils.clamp(Math.acos(MathUtils.clamp(off.y / r, -1, 1)), this.minPolarAngle, this.maxPolarAngle);
@@ -227,7 +227,9 @@ export class SkeletonHelper extends LineSegments {
       }
     }
     if (pts.length === 0) pts.push(0, 0, 0, 0, 0, 0);
-    this.geometry.setAttribute('position', new Float32BufferAttribute(pts, 3));
+    const position = this.geometry.attributes.position;
+    if (position.array.length === pts.length) position.array.set(pts);
+    else this.geometry.setAttribute('position', new Float32BufferAttribute(pts, 3));
     this.geometry.attributes.position.needsUpdate = true;
   }
 }
@@ -250,6 +252,11 @@ function readAccessor(json, buffers, idx) {
   const numComp = TYPE_COUNT[acc.type] || 1;
   const byteOffset = (bv.byteOffset || 0) + (acc.byteOffset || 0);
   const stride = bv.byteStride || numComp * compSize;
+  const end = (acc.byteOffset || 0) + (acc.count - 1) * stride + numComp * compSize;
+  if (!Number.isSafeInteger(acc.count) || acc.count < 1 || stride < numComp * compSize ||
+      end > bv.byteLength || (bv.byteOffset || 0) + end > buf.byteLength) {
+    throw new Error(`Invalid or truncated glTF data for accessor ${idx}.`);
+  }
   const view = new DataView(buf, byteOffset);
 
   const Ctor =
@@ -272,10 +279,15 @@ function readAccessor(json, buffers, idx) {
       else if (acc.componentType === 5120) out[i * numComp + c] = view.getInt8(off);
     }
   }
-  return { array: out, count: acc.count, itemSize: numComp, normalized: Boolean(acc.normalized) };
+  if (acc.normalized && acc.componentType !== 5126) {
+    const signed = acc.componentType === 5120 || acc.componentType === 5122;
+    const max = 2 ** (compSize * 8 - (signed ? 1 : 0)) - 1;
+    return { array: Float32Array.from(out, n => Math.max(-1, n / max)), count: acc.count, itemSize: numComp };
+  }
+  return { array: out, count: acc.count, itemSize: numComp };
 }
 
-async function decodeImageFromGltf(json, buffers, imageIdx, baseUrl) {
+async function decodeImageFromGltf(json, buffers, imageIdx, resolveUri) {
   const imgDef = json.images?.[imageIdx];
   if (!imgDef || typeof Image === 'undefined') return null;
   let src = null;
@@ -288,9 +300,7 @@ async function decodeImageFromGltf(json, buffers, imageIdx, baseUrl) {
     src = URL.createObjectURL(blob);
     revoke = true;
   } else if (imgDef.uri) {
-    src = imgDef.uri.startsWith('data:') || /^https?:|^blob:/.test(imgDef.uri)
-      ? imgDef.uri
-      : baseUrl + imgDef.uri;
+    src = resolveUri(imgDef.uri);
   }
   if (!src) return null;
   return new Promise((resolve) => {
@@ -315,7 +325,7 @@ export class GLTFLoader {
         return r.arrayBuffer();
       })
       .then((ab) => {
-        const baseUrl = url.includes('/') ? url.slice(0, url.lastIndexOf('/') + 1) : '';
+        const baseUrl = !url.startsWith('blob:') && url.includes('/') ? url.slice(0, url.lastIndexOf('/') + 1) : '';
         return this._parseBuffer(ab, baseUrl);
       })
       .then((gltf) => {
@@ -353,28 +363,32 @@ export class GLTFLoader {
       // Plain JSON .gltf
       const text = new TextDecoder().decode(new Uint8Array(arrayBuffer));
       json = JSON.parse(text);
-      for (const b of json.buffers || []) {
-        if (!b.uri) continue;
-        if (b.uri.startsWith('data:')) {
-          const b64 = b.uri.split(',')[1] || '';
-          const bin = atob(b64);
-          const u8 = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-          buffers.push(u8.buffer);
-        } else {
-          const r = await fetch(baseUrl + b.uri);
-          buffers.push(await r.arrayBuffer());
-        }
-      }
     }
 
     if (!json) throw new Error('Invalid GLB/GLTF file.');
+    const compression = json.extensionsRequired?.find(name =>
+      ['EXT_meshopt_compression', 'KHR_draco_mesh_compression'].includes(name));
+    if (compression) throw new Error(`Unsupported ${compression}. Export an uncompressed GLB.`);
+    const resolveUri = (uri) => {
+      const path = /^(?:[a-z]+:|\/)/i.test(uri) ? uri : baseUrl + uri;
+      return this.manager?.resolveURL(path) ?? path;
+    };
+    for (const [index, buffer] of (json.buffers || []).entries()) {
+      if (buffer.uri) {
+        const response = await fetch(resolveUri(buffer.uri));
+        if (!response.ok) throw new Error(`Failed to load glTF buffer ${index} (HTTP ${response.status}).`);
+        buffers[index] = await response.arrayBuffer();
+      }
+      if (!buffers[index] || buffers[index].byteLength < buffer.byteLength) {
+        throw new Error(`Missing or truncated glTF buffer ${index}. Include the matching .bin file.`);
+      }
+    }
 
     // Decode textures
     const textures = [];
     for (let i = 0; i < (json.textures || []).length; i++) {
       const td = json.textures[i];
-      const img = await decodeImageFromGltf(json, buffers, td.source, baseUrl);
+      const img = await decodeImageFromGltf(json, buffers, td.source, resolveUri);
       const tex = new Texture(img);
       tex.wrapS = RepeatWrapping;
       tex.wrapT = RepeatWrapping;
@@ -472,11 +486,10 @@ export class GLTFLoader {
         const col = readAccessor(json, buffers, prim.attributes?.COLOR_0);
         if (col) {
           const carr = new Float32Array(col.count * 3);
-          const scale = col.normalized && !(col.array instanceof Float32Array) ? 1 / 255 : 1;
           for (let c = 0; c < col.count; c++) {
-            carr[c * 3] = col.array[c * col.itemSize] * scale;
-            carr[c * 3 + 1] = col.array[c * col.itemSize + 1] * scale;
-            carr[c * 3 + 2] = col.array[c * col.itemSize + 2] * scale;
+            carr[c * 3] = col.array[c * col.itemSize];
+            carr[c * 3 + 1] = col.array[c * col.itemSize + 1];
+            carr[c * 3 + 2] = col.array[c * col.itemSize + 2];
           }
           geo.setAttribute('color', new Float32BufferAttribute(carr, 3));
         }
@@ -633,7 +646,8 @@ export class OBJLoader {
         return i < 0 ? arrLen + i : i - 1;
       };
       const vi = resolve(viStr, v.length / 3);
-      if (vi >= 0) pos.push(v[vi * 3] || 0, v[vi * 3 + 1] || 0, v[vi * 3 + 2] || 0);
+      if (vi < 0 || vi >= v.length / 3) throw new Error(`Invalid OBJ vertex index: ${viStr}`);
+      pos.push(v[vi * 3], v[vi * 3 + 1], v[vi * 3 + 2]);
       const ti = tiStr ? resolve(tiStr, vt.length / 2) : -1;
       if (ti >= 0) uv.push(vt[ti * 2] || 0, vt[ti * 2 + 1] || 0);
       const ni = niStr ? resolve(niStr, vn.length / 3) : -1;
@@ -641,7 +655,7 @@ export class OBJLoader {
     };
 
     for (const line of text.split(/\r?\n/)) {
-      const t = line.trim();
+      const t = line.split('#', 1)[0].trim();
       if (!t || t.startsWith('#')) continue;
       const p = t.split(/\s+/);
       if (p[0] === 'v') v.push(Number(p[1]), Number(p[2]), Number(p[3]));

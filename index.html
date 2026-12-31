@@ -483,7 +483,7 @@
           <div class="welcome-eyebrow">DARK FANTASY THIRD-PERSON ACTION</div>
           <h1 id="welcome-title" class="welcome-title">HUSAR SOULS</h1>
           <p class="welcome-subtitle">
-            Stand in the Ash Citadel. Chain 5-strike saber combos, raise your shield against the Hollow Cultists, roll through lethal cleaves, and unleash your Soul Meter.
+            Choose your battleground. Chain 5-strike saber combos, raise your shield against the Hollow Cultists, roll through lethal cleaves, and unleash your Soul Meter.
           </p>
 
           <div class="welcome-controls-grid">
@@ -569,6 +569,10 @@
               <span class="welcome-map-name">HIGHLAND WILDS</span>
               <span class="welcome-map-sub">Open Valley · Mountains, Forest &amp; Grass</span>
             </button>
+            <button type="button" class="welcome-map-card" data-map-choice="volcano">
+              <span class="welcome-map-name">CALDERA DEPTHS</span>
+              <span class="welcome-map-sub">Volcanic Cave · 5× Area</span>
+            </button>
           </div>
 
           <!-- Startup Asset & VFX Shader Preloader Progress -->
@@ -614,7 +618,7 @@
         <div class="asset-modal-card settings-modal-card">
           <div class="asset-modal-header">
             <div>
-              <div class="welcome-eyebrow">CITADEL OPTIONS &amp; BIOME</div>
+              <div class="welcome-eyebrow">REALM OPTIONS &amp; BIOME</div>
               <h2 id="settings-modal-title" class="asset-modal-title">GAME SETTINGS</h2>
             </div>
             <button id="btn-close-settings" class="asset-close-btn" type="button" aria-label="Close Settings">✕</button>
@@ -645,6 +649,18 @@
                 <div class="settings-map-title">Highland Wilds</div>
                 <div class="settings-map-desc">
                   Expansive open valley framed by snow-capped mountains, pine forests, and swaying 3D grass meadows.
+                </div>
+              </button>
+              <button
+                type="button"
+                id="settings-map-volcano"
+                class="settings-map-card"
+                data-settings-map="volcano"
+              >
+                <div class="settings-map-badge is-magma">VOLCANIC CAVE</div>
+                <div class="settings-map-title">Caldera Depths</div>
+                <div class="settings-map-desc">
+                  Magma drips from the ceiling onto red-hot basalt. Five times the area of Ash Citadel.
                 </div>
               </button>
             </div>
@@ -706,7 +722,7 @@
             <label for="asset-target-select" class="asset-target-label">MATCH TARGET</label>
             <select id="asset-target-select" class="asset-target-select">
               <option value="auto">Auto-Match by Filename (Recommended)</option>
-              <option value="world:shape">World Map Shape / Surface (.glb, .obj, .fbx)</option>
+              <option value="world:shape">World Map Shape / Surface (.glb, .gltf, .obj)</option>
               <option value="world:grass">World Texture: Grass</option>
               <option value="world:rock">World Texture: Rock</option>
               <option value="world:wood">World Texture: Wood</option>
@@ -723,12 +739,12 @@
               id="asset-file-input"
               type="file"
               multiple
-              accept=".glb,.gltf,.bin,.obj,.mtl,.fbx,.png,.jpg,.jpeg,.webp"
+              accept=".glb,.gltf,.bin,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp"
               hidden
             />
             <div class="asset-dropzone-title">DRAG &amp; DROP MODEL OR TEXTURE FILES HERE</div>
             <div class="asset-dropzone-sub">
-              Supports <code>.glb</code>, <code>.gltf + .bin</code>, <code>.obj + .mtl</code>, <code>.fbx</code>, and PBR maps (<code>_color</code>, <code>_normal</code>, <code>_roughness</code>, <code>_metalness</code>).
+              Supports <code>.glb</code>, <code>.gltf + .bin</code>, <code>.obj + .mtl</code>, and PBR maps (<code>_color</code>, <code>_normal</code>, <code>_roughness</code>, <code>_metalness</code>).
             </div>
             <button id="btn-browse-assets" class="asset-browse-btn" type="button">
               BROWSE FILES
@@ -891,7 +907,7 @@
                 id="me-file-input"
                 type="file"
                 multiple
-                accept=".glb,.gltf,.obj,.fbx,.bin,.mtl"
+                accept=".glb,.gltf,.obj,.bin,.mtl,.png,.jpg,.jpeg,.webp,.bmp"
                 hidden
               />
               <input
@@ -904,7 +920,7 @@
                 id="me-btn-import"
                 class="me-mini-btn"
                 type="button"
-                title="Import 3D model (.glb, .gltf, .obj, .fbx) — missing textures are auto-generated"
+                title="Import one GLB, glTF or OBJ model with its companion files and textures"
               >
                 IMPORT 3D FILE
               </button>
@@ -1448,7 +1464,7 @@
                 >
                   AUTO-UV UNWRAP
                 </button>
-                <span class="me-viewport-hint">Drag to Orbit · Scroll Zoom · Click Part to Select · Drop .GLB/.OBJ/.FBX</span>
+                <span class="me-viewport-hint">Drag to Orbit · Scroll Zoom · Click Part to Select · Drop .GLB/.GLTF/.OBJ</span>
               </div>
               <div id="me-viewport-host" class="me-viewport-host"></div>
             </div>

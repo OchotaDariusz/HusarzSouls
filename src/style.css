@@ -2644,7 +2644,34 @@ body {
   max-height: 93vh;
   border-color: rgba(114, 232, 255, 0.58);
   gap: 10px;
-  padding: 18px 20px;
+  padding: 0 20px 16px;
+}
+
+.me-modal-card > *, #asset-loader-modal .asset-modal-card > * {
+  flex-shrink: 0;
+}
+
+.me-modal-card > .asset-modal-header,
+#asset-loader-modal .asset-modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #0f0e14;
+  padding: 14px 0 6px;
+}
+
+#asset-loader-modal .asset-modal-card {
+  padding-top: 0;
+}
+
+.me-header-actions, .me-modal-card .asset-modal-header > div {
+  min-width: 0;
+}
+
+.me-modal-card .asset-close-btn {
+  position: absolute;
+  right: 0;
+  top: 14px;
 }
 
 .me-header-actions {
@@ -2652,6 +2679,7 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  padding-right: 40px;
 }
 
 .me-rig-badge {
@@ -2736,9 +2764,29 @@ body {
 
 .me-workspace {
   display: grid;
-  grid-template-columns: 325px 1fr;
+  grid-template-columns: 325px minmax(0, 1fr);
   gap: 12px;
-  min-height: 455px;
+}
+
+@media (min-width: 901px) {
+  .me-workspace {
+    height: clamp(350px, calc(93vh - 294px), 540px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .me-sidebar, .me-viewport-col {
+    min-height: 0;
+  }
+  .me-sidebar .me-tab-panel {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+  .me-sidebar .me-tab-panel > * {
+    flex-shrink: 0;
+  }
+  .me-viewport-col .me-viewport-host {
+    min-height: 0;
+  }
 }
 
 @media (max-width: 900px) {
@@ -3359,6 +3407,7 @@ body {
 }
 
 .me-footer-note {
+  flex: 1 1 240px;
   font-size: 11.5px;
   color: #a49a8b;
 }
@@ -3408,7 +3457,7 @@ body {
 /* Welcome Screen World Map Selector & VFX Preloader Bar */
 .welcome-map-row {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -3523,7 +3572,7 @@ body {
 
 .settings-map-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -3577,6 +3626,18 @@ body {
 .settings-map-badge.is-emerald {
   border-color: rgba(98, 242, 180, 0.55);
   color: #8fffcf;
+}
+
+.welcome-map-card[data-map-choice='volcano'].is-active,
+.settings-map-card[data-settings-map='volcano'].is-active {
+  border-color: #ff8051;
+  background: linear-gradient(135deg, #541e12, #25131c);
+  box-shadow: 0 0 16px rgba(255, 75, 22, 0.25);
+}
+
+.settings-map-badge.is-magma {
+  border-color: #d34d28;
+  color: #ff9a68;
 }
 
 .settings-map-title {

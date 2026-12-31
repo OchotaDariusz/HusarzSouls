@@ -2,7 +2,7 @@
  * Husar Souls — External Game Asset Loader Script
  * ------------------------------------------------
  * Loaded outside the Vite bundle via <script src="./assets/external-asset-loader.js"></script>.
- * Reads assets/asset-manifest.json and supports attaching new 3D models (.glb, .gltf, .obj, .fbx)
+ * Reads assets/asset-manifest.json and supports attaching new 3D models (.glb, .gltf, .obj)
  * and textures (.png, .jpg, .webp) at runtime, automatically matching files to targets and PBR slots.
  */
 (function initHusarExternalAssetLoader(global) {
@@ -51,21 +51,20 @@
   function detectTargetFromFilename(filename, isModel) {
     const norm = normalizeTokenString(filename);
 
-    // Biome textures / props
+    // Biome targets accept textures only. A terrain model belongs in the shape slot.
     if (hasAnyToken(norm, ['grass', 'turf', 'meadow', 'moss', 'lawn', 'clover'])) {
-      return 'world:grass';
+      return isModel ? 'world:shape' : 'world:grass';
     }
     if (hasAnyToken(norm, ['tree', 'pine', 'oak', 'foliage', 'canopy', 'leaf', 'leaves', 'needle', 'bush'])) {
-      return 'world:tree';
+      return isModel ? 'world:shape' : 'world:tree';
     }
     if (hasAnyToken(norm, ['wood', 'plank', 'timber', 'bark', 'log', 'lumber', 'bridge', 'crate'])) {
-      return 'world:wood';
+      return isModel ? 'world:shape' : 'world:wood';
     }
     if (hasAnyToken(norm, ['rock', 'stone', 'cliff', 'cobble', 'granite', 'slate', 'brick', 'pebble', 'boulder'])) {
-      return 'world:rock';
+      return isModel ? 'world:shape' : 'world:rock';
     }
 
-    // World map / terrain shape
     if (hasAnyToken(norm, ['world', 'map', 'terrain', 'arena', 'landscape', 'ground', 'surface', 'floor', 'citadel', 'level'])) {
       return isModel ? 'world:shape' : 'world:rock';
     }
@@ -129,13 +128,22 @@
     ctx: null,
     manifest: null,
     handlers: null,
-    activeBlobUrls: [],
   };
 
-  function trackBlobUrl(file) {
-    const url = URL.createObjectURL(file);
-    state.activeBlobUrls.push(url);
-    return url;
+  async function withLocalFiles(files, run) {
+    const entries = [];
+    const companionMap = new Map();
+    const linked = new Set();
+    try {
+      for (const file of files) {
+        const blobUrl = URL.createObjectURL(file);
+        entries.push({ file, ext: getExt(file.name), blobUrl });
+        companionMap.set(file.name.toLowerCase(), blobUrl);
+      }
+      return await run(entries, companionMap, linked);
+    } finally {
+      for (const { blobUrl } of entries) URL.revokeObjectURL(blobUrl);
+    }
   }
 
   function configureTexture(tex, slot, maxAnisotropy, isWorldSurface) {
@@ -157,7 +165,7 @@
         url,
         (tex) => resolve(configureTexture(tex, slot, state.ctx.maxAnisotropy, isWorldSurface)),
         undefined,
-        (err) => reject(err || new Error(`Failed to load texture: ${url}`))
+        (err) => reject(err instanceof Error ? err : new Error('Failed to decode image.'))
       );
     });
   }
@@ -230,26 +238,20 @@
   const SAFE_NEUTRAL_PNG_DATA_URL =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mP8////fwYGBgYABf4C/9y8l/8AAAAASUVORK5CYII=';
 
-  async function loadModelFromUrl(url, ext, companionMap) {
+  async function loadModelFromUrl(url, ext, companionMap, linked = new Set()) {
     const { THREE, LoaderClasses } = state.ctx;
     const manager = new THREE.LoadingManager();
 
-    manager.setURLModifier((requestedUrl) => {
-      if (!requestedUrl || requestedUrl.startsWith('blob:') || requestedUrl.startsWith('data:')) {
-        return requestedUrl;
+    if (companionMap) manager.setURLModifier((uri) => {
+      if (uri.startsWith('data:')) return uri;
+      const base = decodeURIComponent(uri.split(/[?#]/)[0]).split(/[\\/]/).pop().toLowerCase();
+      const resolved = companionMap.get(base);
+      if (resolved) {
+        linked.add(resolved);
+        return resolved;
       }
-      const clean = decodeURIComponent(requestedUrl.split('?')[0]);
-      const base = clean.split('/').pop().toLowerCase();
-      if (companionMap && companionMap.has(base)) {
-        return companionMap.get(base);
-      }
-      if (
-        companionMap &&
-        /\.(png|jpe?g|webp|bmp|tga|gif|tif|tiff)$/i.test(base)
-      ) {
-        return SAFE_NEUTRAL_PNG_DATA_URL;
-      }
-      return requestedUrl;
+      if (/\.(png|jpe?g|webp|bmp|tga|gif|tif|tiff)$/i.test(base)) return SAFE_NEUTRAL_PNG_DATA_URL;
+      throw new Error(`Missing companion file "${base}". Select it together with the model.`);
     });
 
     if (ext === 'glb' || ext === 'gltf') {
@@ -267,6 +269,7 @@
       if (companionMap) {
         for (const [name, blobUrl] of companionMap.entries()) {
           if (name.endsWith('.mtl')) {
+            linked.add(blobUrl);
             const mtlLoader = new LoaderClasses.MTLLoader(manager);
             const materials = await new Promise((resolve, reject) => {
               mtlLoader.load(blobUrl, resolve, undefined, reject);
@@ -421,29 +424,23 @@
     const files = Array.from(fileList || []);
     if (files.length === 0) return [];
 
-    // Build companion URL map so .gltf/.obj models can resolve .bin, .mtl, and textures dropped together
-    const companionMap = new Map();
+    return withLocalFiles(files, (entries, companionMap, linked) =>
+      attachSelection(entries, companionMap, linked, explicitTarget));
+  }
+
+  async function attachSelection(entries, companionMap, linked, explicitTarget) {
     const modelFiles = [];
     const textureFiles = [];
     const results = [];
 
-    for (const file of files) {
-      const ext = getExt(file.name);
-      const blobUrl = trackBlobUrl(file);
-      companionMap.set(file.name.toLowerCase(), blobUrl);
-
+    for (const entry of entries) {
+      const { file, ext } = entry;
       if (MODEL_EXTENSIONS.has(ext)) {
-        modelFiles.push({ file, ext, blobUrl });
+        modelFiles.push(entry);
       } else if (TEXTURE_EXTENSIONS.has(ext)) {
-        textureFiles.push({ file, ext, blobUrl });
+        textureFiles.push(entry);
       } else if (COMPANION_EXTENSIONS.has(ext)) {
-        results.push({
-          fileName: file.name,
-          target: 'companion',
-          slot: ext,
-          kind: 'companion',
-          status: 'linked',
-        });
+        continue;
       } else {
         results.push({
           fileName: file.name,
@@ -457,7 +454,33 @@
 
     // Group textures by matched target
     const texturesByTarget = new Map();
-    const loadedModelTargets = new Map();
+    const modelTargets = new Set();
+    const validModels = [];
+
+    // Resolve companions and validate before touching a live game slot.
+    for (const entry of modelFiles) {
+      const target = explicitTarget === 'auto' ? detectTargetFromFilename(entry.file.name, true) : explicitTarget;
+      modelTargets.add(target);
+      try {
+        if (target.startsWith('world:') && target !== 'world:shape') {
+          throw new Error('Choose World Map Shape to import a model into the world.');
+        }
+        const loaded = await loadModelFromUrl(entry.blobUrl, entry.ext, companionMap, linked);
+        const report = state.ctx.verifySceneGraphIntegrity(loaded.scene, {
+          target, animations: loaded.animations, fileName: entry.file.name, phase: 'pre-process',
+        });
+        if (!report.canProcess) throw new Error(report.issues.find(i => i.severity === 'error')?.detail || report.summary);
+        validModels.push({ entry, target, loaded });
+      } catch (error) {
+        results.push({ fileName: entry.file.name, target, slot: '3d-model', kind: 'model', status: `error: ${error.message}` });
+      }
+    }
+    for (const { file, ext, blobUrl } of entries) {
+      if (COMPANION_EXTENSIONS.has(ext) || linked.has(blobUrl)) {
+        results.push({ fileName: file.name, target: 'companion', slot: ext, kind: 'companion',
+          status: linked.has(blobUrl) ? 'linked' : 'unused' });
+      }
+    }
 
     // First determine targets for models so companion textures can bind automatically if target='auto'
     const singleModelTarget =
@@ -468,6 +491,7 @@
         : null;
 
     for (const texEntry of textureFiles) {
+      if (linked.has(texEntry.blobUrl)) continue;
       let target =
         explicitTarget !== 'auto'
           ? explicitTarget
@@ -509,14 +533,8 @@
     }
 
     // Load & bind 3D models
-    for (const modelEntry of modelFiles) {
-      const target =
-        explicitTarget !== 'auto'
-          ? explicitTarget
-          : detectTargetFromFilename(modelEntry.file.name, true);
-
+    for (const { entry: modelEntry, target, loaded } of validModels) {
       try {
-        const loaded = await loadModelFromUrl(modelEntry.blobUrl, modelEntry.ext, companionMap);
         const targetTextures = texturesByTarget.get(target) || {};
         if (Object.keys(targetTextures).length > 0) {
           applyTextureSetToObject(loaded.scene, targetTextures);
@@ -552,7 +570,6 @@
           );
         }
 
-        loadedModelTargets.set(target, modelEntry.file.name);
         results.push({
           fileName: modelEntry.file.name,
           target,
@@ -571,9 +588,9 @@
       }
     }
 
-    // Apply standalone textures whose target didn't just load a brand new model
+    // A failed model import must not apply its textures to the previous model.
     for (const [target, texMap] of texturesByTarget.entries()) {
-      if (loadedModelTargets.has(target)) continue;
+      if (modelTargets.has(target)) continue;
       const sampleName =
         results.find((r) => r.target === target && r.kind === 'texture')?.fileName || 'custom texture';
 
@@ -614,6 +631,9 @@
       }
     },
     attachFiles,
+    withLocalFiles,
+    loadModelFromUrl,
+    applyTextureSetToObject,
     detectTargetFromFilename,
     detectTextureSlot,
     getManifest() {

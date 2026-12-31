@@ -3,7 +3,7 @@ const DEFAULT_TIPS = [
   'Heavy Combo Strikes (3–5) that slay enemies trigger Soul Shatter (+75% Soul rate for 10s).',
   'Return to the Bonfire Safe Area anytime to ward off foes and reset the wave back to Wave 1.',
   'Visit the North Citadel Sanctuary to buy gear, enchant runes, gamble prefixes, or merge blades.',
-  'Switch between Ash Citadel and Highland Wilds anytime in Game Settings.',
+  'Switch between Ash Citadel, Highland Wilds and Caldera Depths in Game Settings.',
   'In the 3D Model Editor, use Match Attached / Rig to align custom character orientation and scale.',
 ];
 

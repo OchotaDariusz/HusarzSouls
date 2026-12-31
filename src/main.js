@@ -8,6 +8,7 @@ import {
 } from './engine/index.js';
 
 import { buildCitadelArena } from './scene/CitadelArenaBuilder.js';
+import { WORLD_MAPS, worldMapId } from './scene/WorldMaps.js';
 import { buildHusarKnight, COMBO_STRIKES } from './scene/HusarKnightBuilder.js';
 import { createCultistEnemyManager, resolveArenaBounds } from './scene/CultistEnemyManager.js';
 import { buildSoulEcho } from './scene/SoulEchoBuilder.js';
@@ -102,7 +103,7 @@ function loadGameSettings() {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     return {
-      worldMap: parsed?.worldMap === 'highlands' ? 'highlands' : 'citadel',
+      worldMap: worldMapId(parsed?.worldMap),
       bloomEnabled: parsed?.bloomEnabled !== false,
       shadowQuality: parsed?.shadowQuality === 'balanced' ? 'balanced' : 'high',
     };
@@ -116,7 +117,7 @@ function saveGameSettings(settings) {
     localStorage.setItem(
       SETTINGS_STORAGE_KEY,
       JSON.stringify({
-        worldMap: settings.worldMap === 'highlands' ? 'highlands' : 'citadel',
+        worldMap: worldMapId(settings.worldMap),
         bloomEnabled: settings.bloomEnabled !== false,
         shadowQuality: settings.shadowQuality === 'balanced' ? 'balanced' : 'high',
       })
@@ -743,9 +744,10 @@ function initHusarSouls() {
   loadSoulEcho();
 
   // Third-person camera state
+  const startingPitch = () => arena.getWorldMap() === 'volcano' ? 0.16 : 0.34;
   const camState = {
     yaw: Math.PI, // behind player at -Z looking toward +Z
-    pitch: 0.34,
+    pitch: startingPitch(),
     distance: 5.4,
     pos: new THREE.Vector3(0, 2.8, -8.5),
     lookAt: new THREE.Vector3(0, 1.3, 0),
@@ -955,7 +957,7 @@ function initHusarSouls() {
     if (transitionInFlight) return;
     transitionInFlight = true;
     const isHighlands = nextMap === 'highlands';
-    const realmTitle = isHighlands ? 'Highland Wilds' : 'Ash Citadel';
+    const realmTitle = WORLD_MAPS[nextMap].name;
     const prevPaused = gameState.paused;
     if (!gameState.dead) {
       gameState.paused = true;
@@ -965,18 +967,25 @@ function initHusarSouls() {
         {
           eyebrow: 'REALM TRANSITION',
           title: `SHIFTING TO ${realmTitle.toUpperCase()}`,
-          status: isHighlands
-            ? 'Raising mountain peaks, pine groves & grass meadows...'
-            : 'Assembling Ash Citadel battlements & rune monoliths...',
+          status: WORLD_MAPS[nextMap].loading,
           progress: 18,
           theme: isHighlands ? 'emerald' : 'gold',
           minDurationMs: 420,
         },
         async (update) => {
           arena.setWorldMap(nextMap);
+          if (!gameState.started) camState.pitch = startingPitch();
+          resolveArenaBounds(player.pos, 0.48, arena);
+          for (const enemy of enemyManager.getAliveEnemies()) {
+            resolveArenaBounds(enemy.root.position, enemy.radius, arena);
+          }
+          if (soulEchoState.active) {
+            resolveArenaBounds(soulEchoState, 1, arena);
+            soulEchoMesh.showAt(new THREE.Vector3(soulEchoState.x, 0, soulEchoState.z), soulEchoState.yaw);
+          }
           update({
             progress: 58,
-            status: 'Refreshing realm lighting, fog & foliage...',
+            status: 'Refreshing realm lighting & fog...',
           });
           composer.render();
           if (gameState.started && !gameState.practiceMode) {
@@ -1020,8 +1029,8 @@ function initHusarSouls() {
 
   function applySettings(partial = {}) {
     if ('worldMap' in partial) {
-      const nextMap = partial.worldMap === 'highlands' ? 'highlands' : 'citadel';
-      if (nextMap !== settings.worldMap) {
+      const nextMap = worldMapId(partial.worldMap);
+      if (!transitionInFlight && nextMap !== settings.worldMap) {
         settings.worldMap = nextMap;
         switchWorldMapWithLoading(nextMap);
       }
@@ -1352,7 +1361,7 @@ function initHusarSouls() {
 
     transitionInFlight = true;
     const isHighlands = arena.getWorldMap() === 'highlands';
-    const mapLabel = isHighlands ? 'Highland Wilds' : 'Ash Citadel';
+    const mapLabel = WORLD_MAPS[arena.getWorldMap()].name;
     try {
       await loadingScreen.runTask(
         {
@@ -1405,7 +1414,7 @@ function initHusarSouls() {
         {
           eyebrow: 'BONFIRE RESPAWN',
           title: 'REKINDLING THE BONFIRE',
-          status: 'Restoring Husar knight & resetting citadel wave...',
+          status: 'Restoring Husar knight & resetting wave...',
           progress: 24,
           theme: 'gold',
           minDurationMs: 380,
@@ -1453,7 +1462,7 @@ function initHusarSouls() {
           syncEquipmentStatsAndVisuals();
 
           camState.yaw = Math.PI;
-          camState.pitch = 0.34;
+          camState.pitch = startingPitch();
           camState.lockedEnemy = null;
           chromaticPass.uniforms.uIntensity.value = 0;
           parryImpactPass.uniforms.uIntensity.value = 0;
@@ -1555,7 +1564,7 @@ function initHusarSouls() {
           }
 
           camState.yaw = Math.PI;
-          camState.pitch = 0.34;
+          camState.pitch = startingPitch();
           camState.lockedEnemy = null;
           chromaticPass.uniforms.uIntensity.value = 0;
           parryImpactPass.uniforms.uIntensity.value = 0;
@@ -2977,7 +2986,7 @@ function initHusarSouls() {
     const dt = rawDt * timeScale;
     elapsed += dt;
 
-    arena.update(elapsed, dt);
+    arena.update(elapsed, dt, player.pos);
 
     // Update Spark Particles
     let sparkUpdated = false;
@@ -3352,14 +3361,14 @@ function initHusarSouls() {
             camState.shake = Math.max(camState.shake, 0.28);
             const newRadius = Math.round(arena.getWaveRadius(gameState.wave));
             hud.logCombatEvent(
-              `⛩ Arena Expanded! New routes & ruins revealed (Radius ${newRadius}m)`,
+              `⛩ Arena Expanded! New ground revealed (Radius ${newRadius}m)`,
               'special'
             );
           }
           enemyManager.spawnWave(gameState.wave);
           scheduleNextWavePreload(gameState.wave + 1);
           const realmLabel =
-            arena.getWorldMap() === 'highlands' ? 'HIGHLANDS EXPAND' : 'CITADEL EXPANDS';
+            WORLD_MAPS[arena.getWorldMap()].expansion;
           const msg =
             gameState.wave === 2
               ? `WAVE 2 — ${realmLabel} · ARCH-HOLLOW PRELATE`
