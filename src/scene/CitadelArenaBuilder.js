@@ -2441,6 +2441,11 @@ ${grassMixBlock}
     getVisualRadius: () => currentVisualRadius,
     getWaveRadius: (wave = currentExpandedWave) => waveRadius(wave),
     getCurrentWaveExpansion: () => currentExpandedWave,
+    openFullMap() {
+      const lastRing = 1 + Math.ceil((FULL_MAP_RADIUS - BASE_ARENA_RADIUS) / RADIUS_STEP_PER_WAVE);
+      setWaveExpansion(lastRing);
+      syncVisualRadius(targetVisualRadius);
+    },
     setWaveExpansion,
     preloadWaveExpansion,
     whenReady: () => caldera?.readyPromise || Promise.resolve(true),

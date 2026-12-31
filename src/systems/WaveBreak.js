@@ -7,9 +7,10 @@ const services = {
 export const BREAK_SECONDS = 60;
 
 // A cleared wave remains current until the countdown or an explicit departure.
-export function createWaveBreak() {
+export function createWaveBreak({ freeTrade = () => false } = {}) {
   let remaining = null;
   let merchant = null;
+  const trading = () => remaining !== null || freeTrade();
 
   function reset() {
     remaining = null;
@@ -17,6 +18,7 @@ export function createWaveBreak() {
   }
 
   return {
+    get trading() { return trading(); },
     get active() { return remaining !== null; },
     get seconds() { return Math.ceil(remaining ?? 0); },
     begin() {
@@ -25,12 +27,12 @@ export function createWaveBreak() {
       return true;
     },
     visit(id) {
-      if (remaining === null || merchant || !Object.hasOwn(services, id)) return false;
+      if (!trading() || merchant || !Object.hasOwn(services, id)) return false;
       merchant = id;
       return true;
     },
     canTrade(id, action) {
-      return remaining !== null && merchant !== null && merchant === id && services[id].includes(action);
+      return trading() && merchant !== null && merchant === id && services[id].includes(action);
     },
     leave() { merchant = null; },
     tick(seconds) {

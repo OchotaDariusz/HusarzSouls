@@ -137,6 +137,7 @@ function normalizeState(raw) {
       .slice(0, MAX_RUN_HISTORY)
       .map((entry) => ({
         timestamp: normalizePositiveInt(entry.timestamp, Date.now()),
+        mode: entry.mode === 'open' ? 'open' : 'waves',
         mapId: typeof entry.mapId === 'string' && entry.mapId ? entry.mapId : 'citadel',
         wave: Math.max(1, normalizePositiveInt(entry.wave, 1)),
         kills: normalizePositiveInt(entry.kills),
@@ -183,6 +184,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
 
   const state = load();
   const activeRun = {
+    mode: 'waves',
     startedAtMs: 0,
     durationSec: 0,
     kills: 0,
@@ -220,7 +222,8 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
     return newlyUnlocked;
   }
 
-  function startRun({ mapId = 'citadel', wave = 1 } = {}) {
+  function startRun({ mapId = 'citadel', wave = 1, mode = 'waves' } = {}) {
+    activeRun.mode = mode;
     activeRun.startedAtMs = now();
     activeRun.durationSec = 0;
     activeRun.kills = 0;
@@ -235,7 +238,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
     activeRun.durationSec += safeDt;
     state.totals.totalPlayTimeSec += safeDt;
     if (mapId) activeRun.mapId = mapId;
-    if (wave != null) {
+    if (activeRun.mode !== 'open' && wave != null) {
       activeRun.wave = Math.max(1, normalizePositiveInt(wave, activeRun.wave));
     }
   }
@@ -247,7 +250,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
       state.totals.totalBossKills += 1;
       activeRun.bossKills += 1;
     }
-    if (wave != null) {
+    if (activeRun.mode !== 'open' && wave != null) {
       const w = Math.max(1, normalizePositiveInt(wave, activeRun.wave));
       activeRun.wave = Math.max(activeRun.wave, w);
       if (w > state.records.bestWave) {
@@ -266,7 +269,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
   function recordParry({ wave = null } = {}) {
     state.totals.totalParries += 1;
     activeRun.parries += 1;
-    if (wave != null) {
+    if (activeRun.mode !== 'open' && wave != null) {
       activeRun.wave = Math.max(activeRun.wave, Math.max(1, normalizePositiveInt(wave, 1)));
     }
     if (activeRun.parries > state.records.bestRunParries) {
@@ -283,6 +286,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
   }
 
   function recordWaveReached(wave, mapId) {
+    if (activeRun.mode === 'open') return [];
     const reached = Math.max(1, normalizePositiveInt(wave, activeRun.wave));
     activeRun.wave = Math.max(activeRun.wave, reached);
     activeRun.mapId = mapId || activeRun.mapId;
@@ -295,6 +299,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
   }
 
   function recordWaveCleared({ clearedWave = 1, nextWave = clearedWave, mapId = 'citadel', waveDurationSec = null } = {}) {
+    if (activeRun.mode === 'open') return [];
     state.totals.totalWavesCleared += 1;
     const nw = Math.max(1, normalizePositiveInt(nextWave, clearedWave));
     activeRun.wave = Math.max(activeRun.wave, nw);
@@ -329,7 +334,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
     const finalMap = mapId || activeRun.mapId || 'citadel';
 
     state.totals.runs += 1;
-    if (finalWave > state.records.bestWave) {
+    if (activeRun.mode !== 'open' && finalWave > state.records.bestWave) {
       state.records.bestWave = finalWave;
       state.records.bestWaveMap = finalMap;
     }
@@ -345,6 +350,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
 
     state.runs.unshift({
       timestamp: now(),
+      mode: activeRun.mode,
       mapId: finalMap,
       wave: finalWave,
       kills: finalKills,
@@ -387,6 +393,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
       totalAchievements: achievements.length,
       activeRun: currentRun
         ? {
+            mode: activeRun.mode,
             wave: Math.max(1, normalizePositiveInt(currentRun.wave, activeRun.wave)),
             kills: normalizePositiveInt(currentRun.kills, activeRun.kills),
             bossKills: activeRun.bossKills,

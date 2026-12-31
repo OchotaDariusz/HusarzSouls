@@ -109,6 +109,8 @@
 .destination figcaption { display: grid; padding: 20px var(--inset); gap: 5px; border-top: 1px solid var(--line); font: 500 14px/1.5 var(--body); color: var(--silver); }
 .destination strong { color: var(--copy); font: 700 24px/1.2 var(--body); }
 .title-actions { padding: 0 var(--inset); }
+.mode-choice { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-top: 12px; }
+#mode-hint { font: 500 14px/1.35 var(--body); color: var(--silver); margin: 6px 0 0; }
 .title-extras { padding: 0 var(--inset) 10px; }
 .title-extras .welcome-controls-grid { grid-template-columns: 1fr; }
 .title-extras p { max-width: 65ch; }
