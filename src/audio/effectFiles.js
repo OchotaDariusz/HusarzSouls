@@ -1,18 +1,20 @@
 // ElevenLabs Sound Effects v2. Each path is relative to assets/audio/.
-// Generation IDs follow each cue in playback variant order.
+// IDs identify original takes. The other combat layers are built by tools/render_combat_variations.py.
 export const effectFiles = {
-  swing: ['combat/swing.wav'], // jLE9VOwST7oK0QQufTMo
-  hit: ['combat/hit.wav'], // v3W4Uq9lQU60cZnY9vfa
-  parry: ['combat/parry.wav'], // 4iP3T01vGiNLYT0TYIGK
-  block: ['combat/block.wav'], // IFkMzGGAThvr453C7RRu
-  heavy: ['combat/heavy.wav'], // CBSg1WXNgwCLZgG6cmsJ
-  lance: ['combat/lance.wav'], // 6h9J82uoCdaPACiZCSOC
-  step: ['characters/step.wav'], // xzC6nX6LFjuQa13sGuEb
-  roll: ['characters/roll.wav'], // OaLJ3xK5RPJW9mvxFiMa
-  hurt: ['characters/hurt.wav'], // KVULb3Pn3Znh2D3CYKLD
+  swing: ['combat/swing.wav', 'combat/swing-2.wav', 'combat/swing-3.wav'], // jLE9VOwST7oK0QQufTMo
+  hit: ['combat/hit.wav', 'combat/hit-2.wav', 'combat/hit-3.wav'], // v3W4Uq9lQU60cZnY9vfa
+  parry: ['combat/parry.wav', 'combat/parry-2.wav', 'combat/parry-3.wav'], // 4iP3T01vGiNLYT0TYIGK
+  block: ['combat/block.wav', 'combat/block-2.wav', 'combat/block-3.wav'], // IFkMzGGAThvr453C7RRu
+  heavy: ['combat/heavy.wav', 'combat/heavy-2.wav', 'combat/heavy-3.wav'], // CBSg1WXNgwCLZgG6cmsJ
+  lance: ['combat/lance.wav', 'combat/lance-2.wav', 'combat/lance-3.wav'], // 6h9J82uoCdaPACiZCSOC
+  dash: ['combat/dash-2.wav', 'combat/dash-3.wav'], // swing + lance
+  critical: ['combat/critical-2.wav', 'combat/critical-3.wav'], // hit + parry
+  step: ['characters/step.wav', 'characters/step-2.wav', 'characters/step-3.wav'], // xzC6nX6LFjuQa13sGuEb
+  roll: ['characters/roll.wav', 'characters/roll-2.wav', 'characters/roll-3.wav'], // OaLJ3xK5RPJW9mvxFiMa
+  hurt: ['characters/hurt.wav', 'characters/hurt-2.wav', 'characters/hurt-3.wav'], // KVULb3Pn3Znh2D3CYKLD
   flask: ['characters/flask.wav'], // 5JcOwlXIScM9loWwXb1i
-  zombie: ['enemies/zombie.wav'], // WhFIbGrqziNIYRQivQ3r
-  elder: ['enemies/elder.wav'], // PY1ce2E9uDLTBmkmWKwZ
+  zombie: ['enemies/zombie.wav', 'enemies/zombie-2.wav', 'enemies/zombie-3.wav'], // WhFIbGrqziNIYRQivQ3r
+  elder: ['enemies/elder.wav', 'enemies/elder-2.wav', 'enemies/elder-3.wav'], // PY1ce2E9uDLTBmkmWKwZ
   boss: ['enemies/boss.wav', 'enemies/boss-2.wav'], // 3E7g2rrreD0S9lw8idpT, 6Dko5IEpevdulgj9q3Ac
   death: ['enemies/death.wav', 'enemies/death-2.wav'], // XAmdlqFhvwjvRCnRl59L, lo5tlYx9n9anIG1rl7sj
   halvar: ['npcs/halvar.wav'], // PkE8KBpC5ycBtxmuy0rs

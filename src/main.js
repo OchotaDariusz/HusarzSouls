@@ -13,6 +13,7 @@ import { buildHusarKnight, COMBO_STRIKES, SPECIAL_STRIKES } from './scene/HusarK
 import { createCultistEnemyManager, resolveArenaBounds } from './scene/CultistEnemyManager.js';
 import { buildSoulEcho } from './scene/SoulEchoBuilder.js';
 import { createSoulSiphonTether } from './scene/SoulSiphonTether.js';
+import { attackSound } from './audio/CombatMix.js';
 import { createCombatAudio } from './audio/CombatAudio.js';
 import { createCombatHud } from './ui/CombatHud.js';
 import { createModelAssetEditor } from './ui/ModelAssetEditor.js';
@@ -771,6 +772,7 @@ async function initHusarSouls() {
     comboStep: 0, // 1..5 when active
     lightComboHits: 0,
     attackTimer: 0,
+    attackSound: null,
     attackDuration: 0.36,
     hitEnemiesThisSwing: new Set(),
     comboWindowTimer: 0,
@@ -2150,7 +2152,7 @@ async function initHusarSouls() {
       );
     }
 
-    audio.playSwing(nextStep);
+    player.attackSound = attackSound(strike, player.attackDuration);
   }
 
   function triggerDashStrike() {
@@ -2199,7 +2201,7 @@ async function initHusarSouls() {
       );
     }
 
-    audio.playDashStrike();
+    player.attackSound = attackSound(dashStrike, player.attackDuration, true);
     spawnSparks(new THREE.Vector3(player.pos.x, 0.9, player.pos.z), 0xffe082, 12);
   }
 
@@ -2241,7 +2243,7 @@ async function initHusarSouls() {
       );
     }
 
-    audio.playHeavyChargePulse(false);
+    audio.playHeavyChargePulse(0);
   }
 
   function releaseHeavyCharge({ exhausted = false } = {}) {
@@ -2311,7 +2313,7 @@ async function initHusarSouls() {
       );
     }
 
-    audio.playHeavyRelease(isSunder);
+    player.attackSound = attackSound(scaledStrike, player.attackDuration);
     if (isSunder) {
       triggerCombatImpact({
         shake: exhausted ? 0.16 : 0.12,
@@ -2383,7 +2385,7 @@ async function initHusarSouls() {
     }
     updateLocalRollAxes();
 
-    audio.playRoll();
+    audio.playRoll(player.speedBuffTimer > 0 ? getScaledSpeedStats(derivedStats.magicPowerMult).rollMult : 1);
     spawnSparks(new THREE.Vector3(player.pos.x, 0.2, player.pos.z), 0xaa9988, 10);
     markPracticeDrill('roll');
   }
@@ -2960,7 +2962,7 @@ async function initHusarSouls() {
       const isParry = heldDuration <= PARRY_WINDOW_SEC;
 
       if (isParry) {
-        audio.playParryClang();
+        audio.playParryClang(rawDamage);
         if (!gameState.practiceMode) {
           notifyAchievements(runRecords.recordParry({ wave: gameState.wave }));
         }
@@ -3028,7 +3030,7 @@ async function initHusarSouls() {
       const blockStamCost = defenseBuffActive ? DEFENSE_SKILL_BLOCK_STAMINA_COST : 16;
       player.stamina = Math.max(0, player.stamina - blockStamCost);
       player.hp = Math.max(0, player.hp - chipDmg);
-      audio.playBlock(false);
+      audio.playBlock(rawDamage);
       triggerCombatImpact({
         hitstop: 0.02,
         shake: 0.075,
@@ -3056,7 +3058,7 @@ async function initHusarSouls() {
         rumbleWeak: 0.25,
         rumbleMs: 95,
       });
-      audio.playPlayerHurt();
+      audio.playPlayerHurt(mitigatedIncoming);
       hud.triggerBloodSplatter(Math.min(1.25, 0.75 + mitigatedIncoming / 35));
       tmpVfxOrigin.set(player.pos.x, 1.05, player.pos.z);
       spawnSparks(tmpVfxOrigin, defenseBuffActive ? 0xffd25a : 0xff3b48, 12);
@@ -3464,7 +3466,7 @@ async function initHusarSouls() {
         }
 
         if (isRiposte) {
-          audio.playCriticalHit();
+          audio.playCriticalHit(dmgDealt);
           camState.shake = Math.max(camState.shake, 0.34);
           tmpVfxOrigin.set(enemy.root.position.x, 1.25 * enemy.scale, enemy.root.position.z);
           spawnSparks(tmpVfxOrigin, 0xffe14d, 34, { priority: true });
@@ -3473,7 +3475,7 @@ async function initHusarSouls() {
             'critical'
           );
         } else if (isBackstab) {
-          audio.playCriticalHit();
+          audio.playCriticalHit(dmgDealt);
           camState.shake = Math.max(camState.shake, 0.22);
           tmpVfxOrigin.set(enemy.root.position.x, 1.18 * enemy.scale, enemy.root.position.z);
           spawnSparks(tmpVfxOrigin, 0xff66e5, 24);
@@ -3482,7 +3484,7 @@ async function initHusarSouls() {
             'critical'
           );
         } else if (isWeaponCrit) {
-          audio.playCriticalHit();
+          audio.playCriticalHit(dmgDealt);
           triggerCombatImpact({
             hitstop: 0.042,
             shake: 0.13,
@@ -3498,7 +3500,7 @@ async function initHusarSouls() {
             'critical'
           );
         } else {
-          audio.playHit(strike.step, strike.step >= 4 || isHeavyAttack);
+          audio.playHit(strike.step, isHeavyAttack, dmgDealt);
           if (isHeavyAttack) {
             triggerCombatImpact(
               computeHeavyImpactShake({
@@ -3785,7 +3787,7 @@ async function initHusarSouls() {
         }
         if (isRiposte) {
           enemyManager.consumeRiposte(enemy);
-          audio.playCriticalHit();
+          audio.playCriticalHit(dmg);
           tmpVfxOrigin.set(enemy.root.position.x, 1.25 * enemy.scale, enemy.root.position.z);
           spawnSparks(tmpVfxOrigin, 0xffe14d, hitCount <= 2 ? 18 : 8);
           hud.logCombatEvent(
@@ -3793,7 +3795,7 @@ async function initHusarSouls() {
             'critical'
           );
         } else if (isCritical) {
-          audio.playCriticalHit();
+          audio.playCriticalHit(dmg);
           tmpVfxOrigin.set(enemy.root.position.x, 1.2, enemy.root.position.z);
           spawnSparks(tmpVfxOrigin, 0xff66e5, hitCount <= 2 ? 15 : 7);
           hud.logCombatEvent(
@@ -4001,6 +4003,7 @@ async function initHusarSouls() {
       hitstopTimer = Math.max(0, hitstopTimer - rawDt);
       timeScale = Math.min(timeScale, 0.08);
     }
+    audio.setTimeScale(timeScale);
     const dt = rawDt * timeScale;
     elapsed += dt;
     if (gameState.started && !gameState.paused && !gameState.dead && !gameState.practiceMode) {
@@ -4267,10 +4270,10 @@ async function initHusarSouls() {
 
         if (cp >= 0.45 && player.heavyPulseStage < 1) {
           player.heavyPulseStage = 1;
-          audio.playHeavyChargePulse(false);
+          audio.playHeavyChargePulse(cp);
         } else if (cp >= HEAVY_SUNDER_THRESHOLD && player.heavyPulseStage < 2) {
           player.heavyPulseStage = 2;
-          audio.playHeavyChargePulse(true);
+          audio.playHeavyChargePulse(cp, true);
           spawnSparks(new THREE.Vector3(player.pos.x, 1.15, player.pos.z), 0xff9f38, 10);
           triggerCombatImpact({
             shake: 0.08,
@@ -4317,6 +4320,11 @@ async function initHusarSouls() {
         player.attackTimer += dt;
         const strike = player.activeSpecialStrike || COMBO_STRIKES[player.comboStep - 1];
         const p = player.attackTimer / player.attackDuration;
+
+        if (player.attackSound && player.attackTimer >= player.attackSound.at) {
+          audio.playAttack(player.attackSound);
+          player.attackSound = null;
+        }
 
         // Forward lunge during early swing
         if (p < 0.45) {
@@ -4401,7 +4409,7 @@ async function initHusarSouls() {
 
       audio.updateFootsteps(
         currentSpeed > 0 ? Math.min(currentSpeed * dt, Math.hypot(player.pos.x - stepX, player.pos.z - stepZ)) : 0,
-        player.isBlocking
+        player.isBlocking, currentSpeed
       );
 
       // Bonfire Safe Area Check & Current-Wave Reset on Entry (disabled during Practice Mode)

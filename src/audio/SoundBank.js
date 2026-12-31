@@ -1,6 +1,12 @@
 // One shared decoder/cache per game context. Keep I/O out of the input and simulation paths.
 import { effectFiles } from './effectFiles.js';
 
+// Only these one-shots follow combat slow motion. Menu feedback, NPCs and loops use real time.
+const combatCues = new Set([
+  'swing', 'heavy', 'hit', 'critical', 'dash', 'parry', 'block', 'lance',
+  'step', 'roll', 'hurt', 'zombie', 'elder', 'boss', 'death',
+]);
+
 async function readBytes(url) {
   // Electron's packaged game uses loadFile. Chromium fetch rejects file: URLs.
   if (globalThis.location?.protocol === 'file:') {
@@ -21,7 +27,8 @@ async function readBytes(url) {
 export function createSoundBank(ctx, output, spatialPanner, files = effectFiles, read = readBytes) {
   const buffers = new Map();
   const last = new Map();
-  const voices = new Set();
+  const voices = new Map();
+  let tempo = 1;
   const queue = Object.entries(files).flatMap(([cue, paths]) =>
     paths.map((path, take) => ({ cue, path, take }))
   ).sort((a, b) => a.take - b.take);
@@ -51,7 +58,8 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
     last.set(cue, index);
     const source = ctx.createBufferSource();
     source.buffer = takes[index];
-    source.playbackRate.value = rate;
+    const combat = combatCues.has(cue);
+    source.playbackRate.value = combat ? rate * tempo : rate;
     const volume = ctx.createGain();
     volume.gain.value = gain;
     const panner = position ? spatialPanner() : null;
@@ -67,7 +75,7 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
     }
     source.connect(volume);
     volume.connect(panner || output);
-    voices.add(source);
+    voices.set(source, combat ? rate : null);
     source.onended = () => {
       voices.delete(source);
       source.disconnect();
@@ -93,8 +101,20 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
     return gain;
   }
 
-  return { ready, play, loop, stopVoices() {
-    for (const voice of voices) voice.stop();
+  function setTimeScale(scale) {
+    // Smooth hit-stop and parry transitions without turning impacts into subsonic noise.
+    const next = Math.max(0.6, Math.min(1, Math.sqrt(scale)));
+    if (next === tempo) return;
+    tempo = next;
+    for (const [source, rate] of voices) {
+      if (rate !== null) source.playbackRate.setTargetAtTime(rate * tempo, ctx.currentTime, 0.019);
+    }
+  }
+
+  function stopVoices() {
+    for (const voice of voices.keys()) voice.stop();
     voices.clear();
-  } };
+  }
+
+  return { ready, play, loop, setTimeScale, stopVoices };
 }

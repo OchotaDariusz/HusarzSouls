@@ -89,3 +89,25 @@ test('one-shots alternate, pan, release slots and stop on mute without restartin
   assert.ok(played.slice(2).every(source => source.stopped));
   assert.ok(!played[0].stopped);
 });
+
+test('slow motion retimes active and new combat voices and leaves UI playback alone', async () => {
+  const { ctx, output, played } = audioFixture();
+  const bank = createSoundBank(ctx, output, null, { hit: ['a'], confirm: ['b'] }, async p => p);
+  await bank.ready;
+  bank.play('hit', 0.8, 1.2);
+  bank.play('confirm', 0.5);
+  const smooth = function(value, time, smoothing) {
+    assert.ok(smoothing > 0);
+    this.value = value;
+  };
+  played[0].playbackRate.setTargetAtTime = smooth;
+  bank.setTimeScale(0.08);
+  assert.equal(played[0].playbackRate.value, 1.2 * 0.6);
+  assert.equal(played[1].playbackRate.value, 1);
+  bank.play('hit', 0.7, 0.9);
+  assert.equal(played[2].playbackRate.value, 0.9 * 0.6);
+  played[2].playbackRate.setTargetAtTime = smooth;
+  bank.setTimeScale(1);
+  assert.equal(played[0].playbackRate.value, 1.2);
+  assert.equal(played[2].playbackRate.value, 0.9);
+});

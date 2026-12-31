@@ -1,3 +1,4 @@
+import { footfallSound, guardSound, impactSound, warningSound } from './CombatMix.js';
 import { createSoundBank } from './SoundBank.js';
 import { createVfxEventBudget } from '../systems/VfxBudget.js';
 
@@ -796,16 +797,16 @@ export function createCombatAudio(vfxBudget = null) {
 
   function playEnemyWindup(enemy) {
     if (muted || !ctx) return;
-    const cue = enemy.isBoss ? 'boss' : enemy.assetKey === 'elder' ? 'elder' : 'zombie';
+    const { cue, gain, rate } = warningSound(enemy);
     if (!audioBudget.tryConsumeSoundEvent(cue, 140)) return;
     const position = enemy.root.position;
-    if (!samples.play(cue, enemy.isBoss ? 0.85 : 0.62, enemy.phase2 ? 1.12 : 1, position)) {
+    if (!samples.play(cue, gain, rate, position)) {
       playSpatialHollowGroan(position.x, 1.4, position.z, 3);
     }
   }
 
   // Steps follow resolved travel, so walking into a wall cannot generate a running cadence.
-  function updateFootsteps(distance, blocking) {
+  function updateFootsteps(distance, blocking, speed) {
     if (muted || !ctx || distance <= 0.0001) {
       stepDistance = 0;
       return;
@@ -815,13 +816,19 @@ export function createCombatAudio(vfxBudget = null) {
     if (stepDistance < stride) return;
     stepDistance %= stride;
     if (!audioBudget.tryConsumeSoundEvent('step', 120)) return;
-    samples.play('step', blocking ? 0.2 : 0.27, 0.93 + Math.random() * 0.14);
+    const { gain, rate } = footfallSound(speed, blocking);
+    samples.play('step', gain, rate);
   }
 
-  function playSwing(comboStep = 1) {
-    if (muted || !ctx) return;
-    if (!audioBudget.tryConsumeSoundEvent('swing', 40)) return;
-    if (samples.play(comboStep === 5 ? 'heavy' : 'swing', 0.56, 1.1 - comboStep * 0.04)) return;
+  function playAttack({ cue, gain, rate, step, sunder }) {
+    if (muted || !ctx || !audioBudget.tryConsumeSoundEvent(cue, 40)) return;
+    if (samples.play(cue, gain, rate)) return;
+    if (cue === 'dash') playDashStrike();
+    else if (cue === 'heavy') playHeavyRelease(sunder);
+    else playSwing(step);
+  }
+
+  function playSwing(comboStep) {
     const now = ctx.currentTime;
     const dur = comboStep === 5 ? 0.34 : 0.18 + comboStep * 0.02;
 
@@ -862,10 +869,11 @@ export function createCombatAudio(vfxBudget = null) {
     }
   }
 
-  function playHit(comboStep = 1, heavy = false) {
+  function playHit(comboStep, heavy, damage) {
     if (muted || !ctx) return;
     if (!audioBudget.tryConsumeSoundEvent('hit', 38)) return;
-    if (samples.play('hit', heavy ? 0.88 : 0.68, heavy ? 0.81 : 0.97 + Math.random() * 0.09)) return;
+    const { gain, rate } = impactSound(damage);
+    if (samples.play('hit', gain, rate)) return;
     const now = ctx.currentTime;
 
     // Low impact thud
@@ -900,13 +908,14 @@ export function createCombatAudio(vfxBudget = null) {
     noise.stop(now + 0.13);
   }
 
-  function playParryClang() {
+  function playParryClang(damage) {
     if (muted || !ctx || !masterGain) return;
     if (!audioBudget.tryConsumeSoundEvent('parry', 55)) return;
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
-    if (samples.play('parry', 0.86)) return;
+    const { gain, rate } = guardSound(damage, true);
+    if (samples.play('parry', gain, rate)) return;
     const now = ctx.currentTime;
     const pitchJitter = 0.985 + Math.random() * 0.03;
 
@@ -1031,14 +1040,10 @@ export function createCombatAudio(vfxBudget = null) {
     scrapeOsc.stop(scrapeAt + 0.15);
   }
 
-  function playBlock(isParry = false) {
-    if (isParry) {
-      playParryClang();
-      return;
-    }
-    if (muted || !ctx) return;
-    if (!audioBudget.tryConsumeSoundEvent('block', 45)) return;
-    if (samples.play('block', 0.73, 0.96 + Math.random() * 0.08)) return;
+  function playBlock(damage) {
+    if (muted || !ctx || !audioBudget.tryConsumeSoundEvent('block', 45)) return;
+    const { gain, rate } = guardSound(damage, false);
+    if (samples.play('block', gain, rate)) return;
     const now = ctx.currentTime;
     const freqs = [410, 620];
     for (const f of freqs) {
@@ -1056,9 +1061,9 @@ export function createCombatAudio(vfxBudget = null) {
     }
   }
 
-  function playRoll() {
+  function playRoll(speed) {
     if (muted || !ctx) return;
-    if (!audioBudget.tryConsumeSoundEvent('roll', 100) || samples.play('roll', 0.52)) return;
+    if (!audioBudget.tryConsumeSoundEvent('roll', 100) || samples.play('roll', 0.52 * Math.sqrt(speed), speed)) return;
     const now = ctx.currentTime;
 
     // 1. Airy wind-swoosh sweep as the knight lunges into the roll
@@ -1128,10 +1133,11 @@ export function createCombatAudio(vfxBudget = null) {
     bodyOsc.stop(now + 0.16);
   }
 
-  function playPlayerHurt() {
+  function playPlayerHurt(damage) {
     if (muted || !ctx) return;
     if (!audioBudget.tryConsumeSoundEvent('playerHurt', 65)) return;
-    if (samples.play('hurt', 0.67)) return;
+    const severity = Math.min(1, damage / 35);
+    if (samples.play('hurt', 0.44 + severity * 0.38, 1.08 - severity * 0.18)) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -1170,9 +1176,11 @@ export function createCombatAudio(vfxBudget = null) {
     });
   }
 
-  function playCriticalHit() {
+  function playCriticalHit(damage) {
     if (muted || !ctx) return;
     if (!audioBudget.tryConsumeSoundEvent('crit', 45)) return;
+    const { gain, rate } = impactSound(damage, true);
+    if (samples.play('critical', gain, rate)) return;
     const now = ctx.currentTime;
 
     // Deep critical bass punch
@@ -1893,16 +1901,16 @@ export function createCombatAudio(vfxBudget = null) {
     });
   }
 
-  function playHeavyChargePulse(isMax = false) {
+  function playHeavyChargePulse(progress, isMax = false) {
     if (!ctx || muted || !masterGain) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = isMax ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(isMax ? 587.33 : 392.0, now);
+    osc.frequency.setValueAtTime(isMax ? 587.33 : 350 + progress * 130, now);
     osc.frequency.exponentialRampToValueAtTime(isMax ? 880.0 : 493.88, now + 0.14);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(isMax ? 0.15 : 0.08, now + 0.02);
+    g.gain.linearRampToValueAtTime(isMax ? 0.15 : 0.065 + progress * 0.09, now + 0.02);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
     osc.connect(g);
     g.connect(masterGain);
@@ -1912,8 +1920,6 @@ export function createCombatAudio(vfxBudget = null) {
 
   function playHeavyRelease(isSunder = false) {
     if (!ctx || muted || !masterGain) return;
-    if (!audioBudget.tryConsumeSoundEvent('heavy', 80)) return;
-    if (samples.play('heavy', isSunder ? 0.85 : 0.73, isSunder ? 0.78 : 0.96)) return;
     const now = ctx.currentTime;
     const sub = ctx.createOscillator();
     sub.type = 'sine';
@@ -2151,7 +2157,8 @@ export function createCombatAudio(vfxBudget = null) {
     playUiConfirm,
     playEnemyWindup,
     updateFootsteps,
-    playSwing,
+    playAttack,
+    setTimeScale: scale => samples?.setTimeScale(scale),
     playHit,
     playCriticalHit,
     playShatter,
@@ -2160,8 +2167,6 @@ export function createCombatAudio(vfxBudget = null) {
     playSkillBuff,
     playEstusDrink,
     playHeavyChargePulse,
-    playHeavyRelease,
-    playDashStrike,
     playSoulLance,
     playEliteDrop,
     playSanctuaryPurchase,
