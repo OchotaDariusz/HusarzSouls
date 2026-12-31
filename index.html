@@ -11,6 +11,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/ui/interface.css" />
   </head>
   <body>
     <!-- 3D WebGL Canvas Mount -->
@@ -42,292 +43,205 @@
 
     <!-- Main Souls-like HUD Overlay -->
     <div id="hud-root">
-      <!-- Top Bar: Top-Left Health & Soul Meter | Top-Right Fading Combat Log + Controls/Mute -->
-      <header class="hud-top-bar">
-        <!-- TOP-LEFT: Circular Astrolabe Minimap + Unified Vitals, Skill Dock & Status Strip -->
-        <div class="hud-top-left-cluster">
-          <div class="hud-top-left-row">
-            <div id="hud-minimap-wrap" class="hud-minimap-wrap" aria-label="Arena Minimap">
-              <div class="minimap-bezel-ring" aria-hidden="true"></div>
-              <canvas id="hud-minimap-canvas" class="hud-minimap-canvas" width="300" height="300"></canvas>
-              <span class="minimap-cardinal minimap-n" aria-hidden="true">N</span>
-              <span class="minimap-cardinal minimap-e" aria-hidden="true">E</span>
-              <span class="minimap-cardinal minimap-s" aria-hidden="true">S</span>
-              <span class="minimap-cardinal minimap-w" aria-hidden="true">W</span>
-              <div id="hud-minimap-radius" class="minimap-radius-tag">R 22M</div>
+      <header class="vitals-corner">
+        <div class="hud-status-bars">
+          <!-- Vitality (HP) Bar -->
+          <div class="bar-row hp-row">
+            <div class="bar-label-row">
+              <span class="bar-tag-group">
+                <svg class="bar-glyph bar-glyph-hp" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M8 14s-5.5-3.4-5.5-7.4A3.1 3.1 0 0 1 8 4.4a3.1 3.1 0 0 1 5.5 2.2C13.5 10.6 8 14 8 14z"></path>
+                </svg>
+                <span class="bar-tag hp-tag">VITALITY</span>
+              </span>
+              <span id="hud-hp-text" class="bar-value hp-value">120 / 120</span>
             </div>
-
-            <div class="hud-bars-column">
-              <!-- Unified 3-Bar Vitals Panel (never shifts when buffs or alerts trigger) -->
-              <div class="hud-status-bars">
-                <!-- Vitality (HP) Bar -->
-                <div class="bar-row hp-row">
-                  <div class="bar-label-row">
-                    <span class="bar-tag-group">
-                      <svg class="bar-glyph bar-glyph-hp" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                        <path d="M8 14s-5.5-3.4-5.5-7.4A3.1 3.1 0 0 1 8 4.4a3.1 3.1 0 0 1 5.5 2.2C13.5 10.6 8 14 8 14z"></path>
-                      </svg>
-                      <span class="bar-tag hp-tag">VITALITY</span>
-                    </span>
-                    <span id="hud-hp-text" class="bar-value hp-value">120 / 120</span>
-                  </div>
-                  <div class="souls-bar-track hp-track">
-                    <div id="hud-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
-                    <div id="hud-hp-fill" class="souls-bar-fill hp-fill" style="width: 100%"></div>
-                    <div class="bar-segments" aria-hidden="true"></div>
-                  </div>
-                </div>
-
-                <!-- SOUL METER (Special Skill Energy) -->
-                <div class="bar-row soul-meter-row" id="soul-meter-container">
-                  <div class="bar-label-row">
-                    <span class="bar-tag-group">
-                      <svg class="bar-glyph bar-glyph-soul" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                        <path d="M8 1.5l4.2 6.5L8 14.5 3.8 8 8 1.5z"></path>
-                      </svg>
-                      <span class="bar-tag soul-tag">SOUL</span>
-                    </span>
-                    <span class="soul-meta-right">
-                      <span id="soul-ready-badge" class="soul-ready-badge hidden">SPECIAL [E] READY</span>
-                      <span id="hud-soul-text" class="bar-value soul-value">40 / 100</span>
-                    </span>
-                  </div>
-                  <div class="souls-bar-track soul-track" role="progressbar" aria-label="Soul Meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
-                    <div id="hud-soul-trail" class="souls-bar-trail soul-trail" style="width: 40%"></div>
-                    <div id="hud-soul-fill" class="souls-bar-fill soul-fill" style="width: 40%"></div>
-                    <div class="bar-segments" aria-hidden="true"></div>
-                    <!-- Threshold tick dynamically positioned by equipped skill cost (35 / 25 / 30) -->
-                    <div id="soul-threshold-tick" class="soul-threshold-tick" style="left: 35%" title="Active Skill Soul Cost"></div>
-                  </div>
-                </div>
-
-                <!-- Stamina Bar (for Rolling & Blocking) -->
-                <div class="bar-row stamina-row" id="stamina-meter-container">
-                  <div class="bar-label-row stamina-label-row">
-                    <span class="bar-tag-group">
-                      <svg class="bar-glyph bar-glyph-stamina" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                        <path d="M9.4 1.5L3.6 8.8h4L6.6 14.5l5.8-7.3h-4l1-5.7z"></path>
-                      </svg>
-                      <span class="bar-tag stamina-tag">STAMINA</span>
-                    </span>
-                    <span class="stamina-meta-right">
-                      <span id="stamina-roll-alert" class="stamina-roll-alert hidden">! LOW</span>
-                      <span id="hud-stamina-text" class="bar-value stamina-value">100 / 100</span>
-                    </span>
-                  </div>
-                  <div class="souls-bar-track stamina-track" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-                    <div id="hud-stamina-fill" class="souls-bar-fill stamina-fill" style="width: 100%"></div>
-                    <div class="bar-segments" aria-hidden="true"></div>
-                    <div
-                      id="stamina-threshold-tick"
-                      class="stamina-threshold-tick"
-                      style="left: 14%"
-                      title="Minimum Stamina for Dodge Roll (14)"
-                    ></div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Combat Action Dock: Estus Flask + Active Soul Skill Slots -->
-              <div class="hud-combat-dock">
-                <button
-                  id="btn-estus-flask"
-                  class="hud-estus-pill"
-                  type="button"
-                  title="Drink Estus Flask [H] — Restores 45% Vitality (Refills at Bonfire)"
-                >
-                  <svg class="estus-flask-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M9 3h6"></path>
-                    <path d="M10 3v4.2L5.5 14.4A3.8 3.8 0 0 0 8.7 20h6.6a3.8 3.8 0 0 0 3.2-5.6L14 7.2V3"></path>
-                    <path class="estus-liquid" d="M7.3 15.2h9.4l1.1 1.7A2.4 2.4 0 0 1 15.7 19H8.3a2.4 2.4 0 0 1-2.1-2.1l1.1-1.7z"></path>
-                  </svg>
-                  <span id="hud-estus-charges" class="estus-charges">3/3</span>
-                  <kbd>H</kbd>
-                </button>
-                <div id="active-skill-bar" class="active-skill-bar" role="group" aria-label="Active Soul Skill Slot">
-                  <button
-                    type="button"
-                    class="skill-slot-chip is-selected"
-                    data-skill-id="offensive"
-                    title="Offensive Skill [1]: Soul Cleave (35 Soul) — Sweeping AoE blade wave (scales with Magic Power)"
-                  >
-                    <span class="skill-chip-key">1</span>
-                    <span class="skill-chip-icon" data-skill-icon="offensive"></span>
-                    <span class="skill-chip-name">CLEAVE</span>
-                    <span class="skill-chip-cost">35</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="skill-slot-chip"
-                    data-skill-id="speedup"
-                    title="Speedup Skill [2]: Quicksilver Rush (25 Soul) — Move, Attack &amp; Stamina haste (scales with Magic Power)"
-                  >
-                    <span class="skill-chip-key">2</span>
-                    <span class="skill-chip-icon" data-skill-icon="speedup"></span>
-                    <span class="skill-chip-name">SPEED</span>
-                    <span class="skill-chip-cost">25</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="skill-slot-chip"
-                    data-skill-id="defense"
-                    title="Defense Skill [3]: Aegis Bastion (30 Soul) — Ward Mitigation &amp; Poise (scales with Magic Power)"
-                  >
-                    <span class="skill-chip-key">3</span>
-                    <span class="skill-chip-icon" data-skill-icon="defense"></span>
-                    <span class="skill-chip-name">DEFENSE</span>
-                    <span class="skill-chip-cost">30</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="skill-slot-chip"
-                    data-skill-id="lance"
-                    title="Piercing Skill [4]: Soul Lance (30 Soul) — Forward spectral lance beam piercing all foes in line"
-                  >
-                    <span class="skill-chip-key">4</span>
-                    <span class="skill-chip-icon" data-skill-icon="lance"></span>
-                    <span class="skill-chip-name">LANCE</span>
-                    <span class="skill-chip-cost">30</span>
-                  </button>
-                  <button
-                    id="btn-cycle-skill"
-                    type="button"
-                    class="skill-swap-btn"
-                    title="Swap Active Skill [R]"
-                  >
-                    <kbd>R</kbd>
-                  </button>
-                </div>
-              </div>
-
-              <!-- Compact Run Telemetry Strip -->
-              <div class="hud-sub-pills">
-                <button id="btn-open-menu" class="hud-brand-pill" type="button" title="Open Player Menu — Stats, Items, Skills, Quests &amp; Menu [C / I / K / J / Esc]">
-                  GEAR <kbd>C</kbd>
-                </button>
-                <button id="hud-goal-pill" class="hud-goal-pill" type="button" title="View Wave &amp; Run Objectives [J]">
-                  WAVE 1 · 3 LEFT
-                </button>
-                <div id="hud-wave-pill" class="hud-wave-pill" title="Total Hollows Slain This Run">SLAIN 0</div>
-                <button id="hud-souls-pill" class="hud-souls-pill" type="button" title="Souls Purse — Visit Sanctuary NPCs [B]">
-                  ◈ <span id="hud-souls-balance">120</span>
-                </button>
-              </div>
+            <div class="souls-bar-track hp-track">
+              <div id="hud-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
+              <div id="hud-hp-fill" class="souls-bar-fill hp-fill" style="width: 100%"></div>
+              <div class="bar-segments" aria-hidden="true"></div>
             </div>
           </div>
 
-          <!-- Dedicated Non-Shifting Status & Buffs Row -->
-          <div class="hud-active-buffs-row">
-            <div
-              id="soul-absorption-badge"
-              class="soul-absorption-badge"
-              title="Passive Trait: Landing light attack combos restores Soul Meter energy (4%–9%)"
-            >
-              <span class="soul-absorption-label">✦ ABSORB</span>
-              <span id="soul-absorption-value" class="soul-absorption-value">LIGHT COMBO +4–9%</span>
+          <!-- SOUL METER (Special Skill Energy) -->
+          <div class="bar-row soul-meter-row" id="soul-meter-container">
+            <div class="bar-label-row">
+              <span class="bar-tag-group">
+                <svg class="bar-glyph bar-glyph-soul" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M8 1.5l4.2 6.5L8 14.5 3.8 8 8 1.5z"></path>
+                </svg>
+                <span class="bar-tag soul-tag">SOUL METER</span>
+              </span>
+              <span class="soul-meta-right">
+                <span id="soul-ready-badge" class="soul-ready-badge hidden">SPECIAL [E] READY</span>
+                <span id="hud-soul-text" class="bar-value soul-value">40 / 100</span>
+              </span>
             </div>
-            <div id="soul-shatter-buff" class="soul-shatter-buff hidden">
-              <span class="soul-shatter-label">✦ SOUL SHATTER ×1.65</span>
-              <span id="soul-shatter-timer" class="soul-shatter-timer">10.0s</span>
+            <div class="souls-bar-track soul-track" role="progressbar" aria-label="Soul Meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
+              <div id="hud-soul-trail" class="souls-bar-trail soul-trail" style="width: 40%"></div>
+              <div id="hud-soul-fill" class="souls-bar-fill soul-fill" style="width: 40%"></div>
+              <div class="bar-segments" aria-hidden="true"></div>
+              <!-- Threshold tick dynamically positioned by equipped skill cost (35 / 25 / 30) -->
+              <div id="soul-threshold-tick" class="soul-threshold-tick" style="left: 35%" title="Active Skill Soul Cost"></div>
             </div>
-            <div id="speed-buff-pill" class="skill-buff-pill is-speed hidden">
-              <span class="skill-buff-label">⚡ QUICKSILVER RUSH +35% SPD</span>
-              <span id="speed-buff-timer" class="skill-buff-timer">7.0s</span>
+          </div>
+
+          <!-- Stamina Bar (for Rolling & Blocking) -->
+          <div class="bar-row stamina-row" id="stamina-meter-container">
+            <div class="bar-label-row stamina-label-row">
+              <span class="bar-tag-group">
+                <svg class="bar-glyph bar-glyph-stamina" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M9.4 1.5L3.6 8.8h4L6.6 14.5l5.8-7.3h-4l1-5.7z"></path>
+                </svg>
+                <span class="bar-tag stamina-tag">STAMINA</span>
+              </span>
+              <span class="stamina-meta-right">
+                <span id="stamina-roll-alert" class="stamina-roll-alert hidden">! LOW</span>
+                <span id="hud-stamina-text" class="bar-value stamina-value">100 / 100</span>
+              </span>
             </div>
-            <div id="defense-buff-pill" class="skill-buff-pill is-defense hidden">
-              <span class="skill-buff-label">🛡 AEGIS BASTION -42% DMG</span>
-              <span id="defense-buff-timer" class="skill-buff-timer">7.0s</span>
-            </div>
-            <div id="safe-area-badge" class="safe-area-badge hidden">
-              ✦ BONFIRE SAFE AREA · PROTECTED
+            <div class="souls-bar-track stamina-track" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+              <div id="hud-stamina-fill" class="souls-bar-fill stamina-fill" style="width: 100%"></div>
+              <div class="bar-segments" aria-hidden="true"></div>
+              <div
+                id="stamina-threshold-tick"
+                class="stamina-threshold-tick"
+                style="left: 14%"
+                title="Minimum Stamina for Dodge Roll (14)"
+              ></div>
             </div>
           </div>
         </div>
-
-        <!-- TOP-RIGHT: Transparent Fading Combat Text Overlay + Utility Buttons -->
-        <div class="hud-top-right-cluster">
-          <div class="hud-utility-row">
-            <button
-              id="hud-deaths-pill"
-              class="hud-deaths-pill"
-              type="button"
-              title="View Recent Deaths &amp; Bestiary Summary"
-            >
-              <span class="deaths-skull" aria-hidden="true">☠</span> DEATHS <span id="hud-deaths-count">0</span>
-            </button>
-            <div id="hud-gamepad-badge" class="hud-gamepad-badge hidden" title="PlayStation Controller Connected">
-              <span class="gamepad-dot" aria-hidden="true"></span> PS PAD
-            </div>
-            <div id="hud-lock-hint" class="hud-mini-hint">CLICK ARENA TO LOCK MOUSE · [Q] TARGET</div>
-            <button
-              id="btn-open-practice"
-              class="hud-asset-btn hud-practice-btn"
-              type="button"
-              title="Enter Practice Arena to learn combos, parries &amp; Soul Skills"
-            >
-              PRACTICE
-            </button>
-            <button
-              id="btn-open-sanctuary"
-              class="hud-asset-btn hud-sanctuary-btn"
-              type="button"
-              title="Open Citadel Sanctuary NPCs (Press B or F near NPC)"
-            >
-              SANCTUARY
-            </button>
-            <button
-              id="btn-open-assets"
-              class="hud-asset-btn"
-              type="button"
-              title="Attach External 3D Models &amp; Textures"
-            >
-              ASSETS
-            </button>
-            <button
-              id="btn-open-model-editor"
-              class="hud-asset-btn hud-editor-btn"
-              type="button"
-              title="Open 3D Model Asset Editor &amp; Auto-Rigger"
-            >
-              3D EDITOR
-            </button>
-            <button
-              id="btn-open-settings"
-              class="hud-asset-btn hud-settings-btn"
-              type="button"
-              title="Game Settings &amp; World Map Selection"
-            >
-              SETTINGS
-            </button>
-            <button
-              id="btn-mute-sound"
-              class="hud-icon-btn is-muted"
-              type="button"
-              aria-label="Toggle Sound (M)"
-              title="Toggle Sound (M)"
-            >
-              <svg id="icon-sound-on" class="mute-svg hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-              </svg>
-              <svg id="icon-sound-off" class="mute-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <line x1="23" y1="9" x2="17" y2="15"></line>
-                <line x1="17" y1="9" x2="23" y2="15"></line>
-              </svg>
-            </button>
-          </div>
-
-          <!-- Transparent, Fading Combat Text Overlay (Incoming & Outgoing Damage Log) -->
+        <button id="btn-open-menu" class="hud-brand-pill" type="button" title="Open Player Menu — Stats, Items, Skills, Quests &amp; Menu [C / I / K / J / Esc]">
+          PLAYER <kbd>C</kbd>
+        </button>
+        <div class="hud-active-buffs-row">
           <div
-            id="combat-log-overlay"
-            class="combat-log-overlay"
-            aria-live="polite"
-            aria-label="Combat Damage Log"
-          ></div>
+            id="soul-absorption-badge"
+            class="soul-absorption-badge"
+            title="Passive Trait: Landing light attack combos restores Soul Meter energy (4%–9%)"
+          >
+            <span class="soul-absorption-label">✦ ABSORB</span>
+            <span id="soul-absorption-value" class="soul-absorption-value">LIGHT COMBO +4–9%</span>
+          </div>
+          <div id="soul-shatter-buff" class="soul-shatter-buff hidden">
+            <span class="soul-shatter-label">✦ SOUL SHATTER ×1.65</span>
+            <span id="soul-shatter-timer" class="soul-shatter-timer">10.0s</span>
+          </div>
+          <div id="speed-buff-pill" class="skill-buff-pill is-speed hidden">
+            <span class="skill-buff-label">⚡ QUICKSILVER RUSH +35% SPD</span>
+            <span id="speed-buff-timer" class="skill-buff-timer">7.0s</span>
+          </div>
+          <div id="defense-buff-pill" class="skill-buff-pill is-defense hidden">
+            <span class="skill-buff-label">🛡 AEGIS BASTION -42% DMG</span>
+            <span id="defense-buff-timer" class="skill-buff-timer">7.0s</span>
+          </div>
+          <div id="safe-area-badge" class="safe-area-badge hidden">
+            ✦ BONFIRE SAFE AREA · PROTECTED
+          </div>
         </div>
       </header>
+
+      <aside class="objective-corner">
+        <div id="hud-minimap-wrap" class="hud-minimap-wrap" aria-label="Arena Minimap">
+          <div class="minimap-bezel-ring" aria-hidden="true"></div>
+          <canvas id="hud-minimap-canvas" class="hud-minimap-canvas" width="300" height="300"></canvas>
+          <span class="minimap-cardinal minimap-n" aria-hidden="true">N</span>
+          <span class="minimap-cardinal minimap-e" aria-hidden="true">E</span>
+          <span class="minimap-cardinal minimap-s" aria-hidden="true">S</span>
+          <span class="minimap-cardinal minimap-w" aria-hidden="true">W</span>
+          <div id="hud-minimap-radius" class="minimap-radius-tag">R 22M</div>
+        </div>
+        <button id="hud-goal-pill" class="hud-goal-pill" type="button" title="View Wave &amp; Run Objectives [J]">
+          WAVE 1 · 3 LEFT
+        </button>
+        <section id="wave-break" class="hidden">
+          <strong id="break-clock"></strong>
+          <span id="break-trade">Speak to merchants at the bonfire</span>
+          <button type="button" id="return-bonfire"><kbd>B</kbd> Return to Bonfire</button>
+          <button type="button" id="start-wave"><kbd>N</kbd> Start now</button>
+        </section>
+        <div
+          id="combat-log-overlay"
+          class="combat-log-overlay"
+          aria-live="polite"
+          aria-label="Combat Damage Log"
+        ></div>
+      </aside>
+
+      <div class="hud-combat-dock">
+        <button
+          id="btn-estus-flask"
+          class="hud-estus-pill"
+          type="button"
+          title="Drink Estus Flask [H] — Restores 45% Vitality (Refills at Bonfire)"
+        >
+          <svg class="estus-flask-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 3h6"></path>
+            <path d="M10 3v4.2L5.5 14.4A3.8 3.8 0 0 0 8.7 20h6.6a3.8 3.8 0 0 0 3.2-5.6L14 7.2V3"></path>
+            <path class="estus-liquid" d="M7.3 15.2h9.4l1.1 1.7A2.4 2.4 0 0 1 15.7 19H8.3a2.4 2.4 0 0 1-2.1-2.1l1.1-1.7z"></path>
+          </svg>
+          Estus <span id="hud-estus-charges" class="estus-charges">3/3</span>
+          <kbd>H</kbd>
+        </button>
+        <div id="active-skill-bar" class="active-skill-bar" role="group" aria-label="Active Soul Skill Slot">
+          <button
+            type="button"
+            class="skill-slot-chip is-selected"
+            data-skill-id="offensive"
+            title="Offensive Skill [1]: Soul Cleave (35 Soul) — Sweeping AoE blade wave (scales with Magic Power)"
+          >
+            <span class="skill-chip-key">1</span>
+            <span class="skill-chip-icon" data-skill-icon="offensive"></span>
+            <span class="skill-chip-name">CLEAVE</span>
+            <span class="skill-chip-cost">35</span>
+          </button>
+          <button
+            type="button"
+            class="skill-slot-chip"
+            data-skill-id="speedup"
+            title="Speedup Skill [2]: Quicksilver Rush (25 Soul) — Move, Attack &amp; Stamina haste (scales with Magic Power)"
+          >
+            <span class="skill-chip-key">2</span>
+            <span class="skill-chip-icon" data-skill-icon="speedup"></span>
+            <span class="skill-chip-name">SPEED</span>
+            <span class="skill-chip-cost">25</span>
+          </button>
+          <button
+            type="button"
+            class="skill-slot-chip"
+            data-skill-id="defense"
+            title="Defense Skill [3]: Aegis Bastion (30 Soul) — Ward Mitigation &amp; Poise (scales with Magic Power)"
+          >
+            <span class="skill-chip-key">3</span>
+            <span class="skill-chip-icon" data-skill-icon="defense"></span>
+            <span class="skill-chip-name">DEFENSE</span>
+            <span class="skill-chip-cost">30</span>
+          </button>
+          <button
+            type="button"
+            class="skill-slot-chip"
+            data-skill-id="lance"
+            title="Piercing Skill [4]: Soul Lance (30 Soul) — Forward spectral lance beam piercing all foes in line"
+          >
+            <span class="skill-chip-key">4</span>
+            <span class="skill-chip-icon" data-skill-icon="lance"></span>
+            <span class="skill-chip-name">LANCE</span>
+            <span class="skill-chip-cost">30</span>
+          </button>
+          <button
+            id="btn-cycle-skill"
+            type="button"
+            class="skill-swap-btn"
+            title="Swap Active Skill [R]"
+          >
+            <kbd>R</kbd>
+          </button>
+        </div>
+        <div id="hud-souls-pill" class="hud-souls-pill" title="Spendable Souls">
+          ◈ <span id="hud-souls-balance">120</span> Souls
+        </div>
+      </div>
 
       <!-- Bestiary Hover-Tooltip Card (shown when hovering enemy names in Combat Log) -->
       <div id="bestiary-tooltip-card" class="bestiary-tooltip-card hidden" role="tooltip">
@@ -354,7 +268,10 @@
 
       <!-- Middle Area: Combo Counter / Guard Status / Boss Banner -->
       <div class="hud-center-layer">
-        <div id="hud-banner-msg" class="hud-banner-msg hidden"></div>
+        <div class="hud-notifications">
+          <div id="hud-banner-msg" class="hud-banner-msg hidden" role="status"></div>
+          <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite" aria-label="Achievements"></div>
+        </div>
 
         <!-- 5-Hit Combo Chain Indicator (appears while chaining attacks) -->
         <div id="combo-chain-widget" class="combo-chain-widget hidden">
@@ -525,122 +442,37 @@
           </div>
         </div>
 
-        <div id="hud-controls-strip" class="hud-controls-strip">
-          <span><kbd>WASD</kbd> Move</span>
-          <span><kbd>SPACE</kbd> Roll</span>
-          <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Block / Parry</span>
-          <span><kbd>LMB</kbd> 5-Hit Combo</span>
-          <span><kbd>V</kbd> / <kbd>Shift+LMB</kbd> Heavy (Hold)</span>
-          <span><kbd>SPACE→LMB</kbd> / <kbd>G</kbd> Dash-Strike</span>
-          <span><kbd>E</kbd> Active Skill</span>
-          <span><kbd>H</kbd> Estus</span>
-          <span><kbd>R</kbd> / <kbd>1-4</kbd> Swap Skill</span>
-          <span><kbd>F</kbd> Bonfire / NPC</span>
-          <span><kbd>Q</kbd> Lock-On</span>
-        </div>
       </footer>
 
       <!-- Start / Controls / Pause Overlay -->
       <div id="welcome-dialog-overlay" class="welcome-dialog-overlay">
         <div class="welcome-dialog-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
-          <div class="welcome-eyebrow">DARK FANTASY THIRD-PERSON ACTION</div>
+          <div class="welcome-eyebrow">Survival · Third-person action</div>
           <h1 id="welcome-title" class="welcome-title">HUSAR SOULS</h1>
-          <p class="welcome-subtitle">
-            Choose your battleground. Chain 5-strike saber combos, unleash Charged Heavy Sunder Slams &amp; Dash-Strikes, raise your shield against the Hollow Cultists, and channel your Soul Arts.
-          </p>
-
-          <div class="welcome-onboarding-strip" aria-label="Quick Start Steps">
-            <div class="onboarding-step"><span class="onboarding-num">1</span><span>Strike <kbd>LMB</kbd> · Hold <kbd>V</kbd> Heavy · <kbd>SPACE→LMB</kbd> Dash-Strike</span></div>
-            <div class="onboarding-step"><span class="onboarding-num">2</span><span>Parry <kbd>RMB</kbd> or roll <kbd>SPACE</kbd> through glows</span></div>
-            <div class="onboarding-step"><span class="onboarding-num">3</span><span>Spend Souls <kbd>B</kbd> · View menu <kbd>C</kbd> / records <kbd>L</kbd></span></div>
-          </div>
-
-          <div class="welcome-controls-grid">
-            <div class="welcome-control-block">
-              <div class="welcome-control-label">MOVEMENT &amp; DEFENSE</div>
-              <div class="control-keys-list">
-                <div class="control-key-row">
-                  <div class="control-kbd-pair">
-                    <kbd class="welcome-key">W</kbd><kbd class="welcome-key">A</kbd><kbd class="welcome-key">S</kbd><kbd class="welcome-key">D</kbd>
-                  </div>
-                  <span>MOVE</span>
-                </div>
-                <div class="control-key-row">
-                  <div class="control-kbd-pair">
-                    <kbd class="welcome-key">SPACE</kbd>
-                  </div>
-                  <span>8-WAY DODGE ROLL (I-FRAMES)</span>
-                </div>
-                <div class="control-key-row">
-                  <div class="control-kbd-pair">
-                    <kbd class="welcome-key">L-SHIFT</kbd>
-                    <kbd class="welcome-key welcome-key-cyan">RMB</kbd>
-                  </div>
-                  <span>HOLD SHIELD BLOCK / PARRY</span>
-                </div>
-                <div class="control-key-row">
-                  <div class="control-kbd-pair">
-                    <kbd class="welcome-key welcome-key-gold">H</kbd>
-                  </div>
-                  <span>ESTUS FLASK (HEAL)</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="welcome-control-block">
-              <div class="welcome-control-label">OFFENSE &amp; SOUL ARTS</div>
-              <div class="control-keys-list">
-                <div class="control-key-row">
-                  <div class="control-kbd-pair">
-                    <kbd class="welcome-key welcome-key-gold">LMB</kbd>
-                    <kbd class="welcome-key">V / G</kbd>
-                  </div>
-                  <span>COMBO · HEAVY HOLD (V) · DASH-STRIKE (G)</span>
-                </div>
-                <div class="control-key-row">
-                  <div class="control-kbd-pair">
-                    <kbd class="welcome-key welcome-key-cyan">E</kbd>
-                  </div>
-                  <span>USE ACTIVE SOUL SKILL</span>
-                </div>
-                <div class="control-key-row">
-                  <div class="control-kbd-pair">
-                    <kbd class="welcome-key welcome-key-gold">R</kbd>
-                    <kbd class="welcome-key">1-4</kbd>
-                  </div>
-                  <span>SWAP SKILL (CLEAVE / SPEED / DEF / LANCE)</span>
-                </div>
-                <div class="control-key-row">
-                  <div class="control-kbd-pair">
-                    <kbd class="welcome-key">Q</kbd>
-                  </div>
-                  <span>LOCK-ON / CAMERA</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- World Map Choice Strip on Start Screen -->
-          <div class="welcome-map-row" role="radiogroup" aria-label="Choose World Map">
+          <p class="welcome-subtitle">Choose your battleground</p>
+          <div class="welcome-map-row" role="group" aria-label="Choose World Map">
             <button
               type="button"
               class="welcome-map-card is-active"
               data-map-choice="citadel"
             >
+              <svg viewBox="0 0 64 42" aria-hidden="true"><path d="M5 38h54M11 38V21L8 16v-6h5v4h5v-4h5v6l-3 5v3h24v-3l-3-5v-6h5v4h5v-4h5v6l-3 5v17M26 24V13l6-10 6 10v11M27 38v-6l5-4 5 4v6M15 23v6m34-6v6"/></svg>
               <span class="welcome-map-name">ASH CITADEL</span>
-              <span class="welcome-map-sub">Moonlit Gothic Ruins &amp; Battlements</span>
+              <span class="welcome-map-sub">Moonlit ruins and battlements</span>
             </button>
             <button
               type="button"
               class="welcome-map-card"
               data-map-choice="highlands"
             >
+              <svg viewBox="0 0 64 42" aria-hidden="true"><path d="M2 36 22 8l8 13L41 4l21 32zM15 18l6 2 4-6m8 3 6 2 4-5 7 4M20 36l10-15M7 6h6m-3-3v6"/></svg>
               <span class="welcome-map-name">HIGHLAND WILDS</span>
-              <span class="welcome-map-sub">Open Valley · Mountains, Forest &amp; Grass</span>
+              <span class="welcome-map-sub">Forests and mountain paths</span>
             </button>
             <button type="button" class="welcome-map-card" data-map-choice="volcano">
+              <svg viewBox="0 0 64 42" aria-hidden="true"><path d="M3 37 17 26l8-12h14l8 12 14 11H3Zm26-23-4 11 7-3 8 15m-4-23 4 10M32 9V2m-6 7-6-4m18 4 6-4"/></svg>
               <span class="welcome-map-name">CALDERA DEPTHS</span>
-              <span class="welcome-map-sub">Volcanic Cave · 5× Area</span>
+              <span class="welcome-map-sub">Volcanic cave · 5× area</span>
             </button>
           </div>
 
@@ -671,19 +503,89 @@
             <button id="btn-welcome-records" class="asset-secondary-btn" type="button">
               RECORDS
             </button>
-            <button id="btn-welcome-sanctuary" class="asset-secondary-btn" type="button">
-              SANCTUARY
+            <button id="btn-welcome-deaths" class="asset-secondary-btn" type="button">
+              DEATHS
             </button>
+          </div>
+          <details class="game-help">
+            <summary>Help &amp; controls</summary>
+            <div class="welcome-controls-grid">
+              <div class="welcome-control-block">
+                <div class="welcome-control-label">MOVEMENT &amp; DEFENSE</div>
+                <div class="control-keys-list">
+                  <div class="control-key-row">
+                    <div class="control-kbd-pair">
+                      <kbd class="welcome-key">W</kbd><kbd class="welcome-key">A</kbd><kbd class="welcome-key">S</kbd><kbd class="welcome-key">D</kbd>
+                    </div>
+                    <span>MOVE</span>
+                  </div>
+                  <div class="control-key-row">
+                    <div class="control-kbd-pair">
+                      <kbd class="welcome-key">SPACE</kbd>
+                    </div>
+                    <span>8-WAY DODGE ROLL (I-FRAMES)</span>
+                  </div>
+                  <div class="control-key-row">
+                    <div class="control-kbd-pair">
+                      <kbd class="welcome-key">L-SHIFT</kbd>
+                      <kbd class="welcome-key welcome-key-cyan">RMB</kbd>
+                    </div>
+                    <span>HOLD SHIELD BLOCK / PARRY</span>
+                  </div>
+                  <div class="control-key-row">
+                    <div class="control-kbd-pair">
+                      <kbd class="welcome-key welcome-key-gold">H</kbd>
+                    </div>
+                    <span>ESTUS FLASK (HEAL)</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="welcome-control-block">
+                <div class="welcome-control-label">OFFENSE &amp; SOUL ARTS</div>
+                <div class="control-keys-list">
+                  <div class="control-key-row">
+                    <div class="control-kbd-pair">
+                      <kbd class="welcome-key welcome-key-gold">LMB</kbd>
+                      <kbd class="welcome-key">V / G</kbd>
+                    </div>
+                    <span>COMBO · HEAVY HOLD (V) · DASH-STRIKE (G)</span>
+                  </div>
+                  <div class="control-key-row">
+                    <div class="control-kbd-pair">
+                      <kbd class="welcome-key welcome-key-cyan">E</kbd>
+                    </div>
+                    <span>USE ACTIVE SOUL SKILL</span>
+                  </div>
+                  <div class="control-key-row">
+                    <div class="control-kbd-pair">
+                      <kbd class="welcome-key welcome-key-gold">R</kbd>
+                      <kbd class="welcome-key">1-4</kbd>
+                    </div>
+                    <span>SWAP SKILL (CLEAVE / SPEED / DEF / LANCE)</span>
+                  </div>
+                  <div class="control-key-row">
+                    <div class="control-kbd-pair">
+                      <kbd class="welcome-key">Q</kbd>
+                    </div>
+                    <span>LOCK-ON / CAMERA</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p>Click the arena to control the camera. Press Esc for Menu, C for Stats, I for Items, K for Skills, J for Quests and L for Records.</p>
+            <p>After victory, press B to return to the bonfire or N to start the next wave. Use F to rest or speak to a nearby merchant.</p>
+            <p>Controller · D-pad to navigate, Cross to select or interact, Circle to go back, Options for Menu, Share for Records. Between waves use D-pad down to return or R3 to start.</p>
+          </details>
+          <details class="game-tools">
+            <summary>Developer Tools</summary>
             <button id="btn-welcome-assets" class="asset-secondary-btn" type="button">
               ASSETS
             </button>
             <button id="btn-welcome-model-editor" class="asset-secondary-btn" type="button">
               3D EDITOR
             </button>
-            <button id="btn-welcome-deaths" class="asset-secondary-btn" type="button">
-              DEATHS
-            </button>
-          </div>
+          </details>
         </div>
       </div>
 
@@ -692,14 +594,14 @@
         <div class="asset-modal-card settings-modal-card">
           <div class="asset-modal-header">
             <div>
-              <div class="welcome-eyebrow">REALM OPTIONS &amp; BIOME</div>
+              <div class="welcome-eyebrow">Preferences</div>
               <h2 id="settings-modal-title" class="asset-modal-title">GAME SETTINGS</h2>
             </div>
-            <button id="btn-close-settings" class="asset-close-btn" type="button" aria-label="Close Settings">✕</button>
+            <button id="btn-close-settings" class="asset-close-btn" type="button" aria-label="Close Settings">Close</button>
           </div>
 
           <div class="asset-panel">
-            <div class="asset-panel-title">WORLD MAP REALM</div>
+            <div class="asset-panel-title">World map</div>
             <div class="settings-map-grid">
               <button
                 type="button"
@@ -741,7 +643,7 @@
           </div>
 
           <div class="asset-panel settings-toggles-panel">
-            <div class="asset-panel-title">AUDIO &amp; GRAPHICS</div>
+            <div class="asset-panel-title">Audio</div>
             <div class="settings-row">
               <div>
                 <div class="settings-row-title">Combat &amp; Sanctuary Audio</div>
@@ -752,6 +654,7 @@
                 <span class="settings-switch-label" id="setting-audio-label">MUTED</span>
               </label>
             </div>
+            <div class="asset-panel-title">Graphics</div>
             <div class="settings-row">
               <div>
                 <div class="settings-row-title">Bloom Post-Processing</div>
@@ -878,41 +781,11 @@
                 <h2 id="sanctuary-modal-title" class="asset-modal-title">SANCTUARY SERVICES</h2>
               </div>
               <div class="sanctuary-header-right">
+                <span class="paused-clock">Timer paused</span>
                 <div class="sanctuary-purse-badge">◈ <span id="sanctuary-souls-value">120</span> SOULS</div>
-                <button id="btn-close-sanctuary" class="asset-close-btn" type="button" aria-label="Close Sanctuary">✕</button>
+                <button id="btn-close-sanctuary" class="asset-close-btn" type="button">← Back</button>
               </div>
             </div>
-
-            <!-- Equipped Summary & Live Combat Stats Strip -->
-            <div id="sanctuary-stats-strip" class="sanctuary-stats-strip"></div>
-
-            <!-- Dedicated Bonfire NPC Service Tabs -->
-            <div class="sanctuary-tabs" role="tablist" aria-label="Bonfire NPC Services">
-              <button class="sanctuary-tab is-active" type="button" role="tab" aria-selected="true" data-tab="shop" data-npc-icon="halvar">
-                <span class="sanctuary-tab-icon"></span>
-                <span class="sanctuary-tab-copy">
-                  <strong>HALVAR</strong>
-                  <small>Armory &amp; Weapons</small>
-                </span>
-              </button>
-              <button class="sanctuary-tab" type="button" role="tab" aria-selected="false" data-tab="enchant" data-npc-icon="vespera">
-                <span class="sanctuary-tab-icon"></span>
-                <span class="sanctuary-tab-copy">
-                  <strong>VESPERA</strong>
-                  <small>Enchant, Runes &amp; Prefix</small>
-                </span>
-              </button>
-              <button class="sanctuary-tab" type="button" role="tab" aria-selected="false" data-tab="merge" data-npc-icon="torin">
-                <span class="sanctuary-tab-icon"></span>
-                <span class="sanctuary-tab-copy">
-                  <strong>TORIN</strong>
-                  <small>Merge Forge</small>
-                </span>
-              </button>
-            </div>
-
-            <!-- Action Feedback Banner inside Modal -->
-            <div id="sanctuary-feedback" class="sanctuary-feedback hidden"></div>
           </div>
 
           <!-- Dynamic Scrollable NPC Service Body -->
@@ -952,10 +825,6 @@
               <button class="player-menu-tab" type="button" role="tab" aria-selected="false" data-menu-tab="quests" data-ui-icon="quests">
                 <span class="player-menu-tab-icon"></span>
                 <span>QUESTS</span>
-              </button>
-              <button class="player-menu-tab" type="button" role="tab" aria-selected="false" data-menu-tab="records" data-ui-icon="records">
-                <span class="player-menu-tab-icon"></span>
-                <span>RECORDS</span>
               </button>
               <button class="player-menu-tab" type="button" role="tab" aria-selected="false" data-menu-tab="menu" data-ui-icon="menu">
                 <span class="player-menu-tab-icon"></span>
@@ -1040,15 +909,6 @@
         </div>
       </div>
 
-      <!-- Achievement Milestone Toast Stack (non-blocking) -->
-      <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite" aria-label="Achievement Notifications"></div>
-
-      <!-- Dismissible First-Run Onboarding Tip -->
-      <div id="hud-onboarding-tip" class="hud-onboarding-tip hidden" role="status">
-        <span class="onboarding-tip-badge">TIP</span>
-        <span class="onboarding-tip-text">Chain <kbd>LMB</kbd> combos · Parry <kbd>RMB</kbd> on glint · Roll <kbd>SPACE</kbd> · Records <kbd>L</kbd></span>
-        <button id="btn-dismiss-onboarding" class="onboarding-tip-close" type="button" aria-label="Dismiss tip">✕</button>
-      </div>
     </div>
 
       <!-- 3D Model Asset Editor & Auto-Skeleton Studio Modal -->

@@ -282,9 +282,21 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
     save();
   }
 
-  function recordWaveCleared({ clearedWave = 1, nextWave = 2, mapId = 'citadel', waveDurationSec = null } = {}) {
+  function recordWaveReached(wave, mapId) {
+    const reached = Math.max(1, normalizePositiveInt(wave, activeRun.wave));
+    activeRun.wave = Math.max(activeRun.wave, reached);
+    activeRun.mapId = mapId || activeRun.mapId;
+    if (reached <= state.records.bestWave) return [];
+    state.records.bestWave = reached;
+    state.records.bestWaveMap = activeRun.mapId;
+    const unlocked = evaluateAchievements();
+    save();
+    return unlocked;
+  }
+
+  function recordWaveCleared({ clearedWave = 1, nextWave = clearedWave, mapId = 'citadel', waveDurationSec = null } = {}) {
     state.totals.totalWavesCleared += 1;
-    const nw = Math.max(1, normalizePositiveInt(nextWave, clearedWave + 1));
+    const nw = Math.max(1, normalizePositiveInt(nextWave, clearedWave));
     activeRun.wave = Math.max(activeRun.wave, nw);
     activeRun.mapId = mapId || activeRun.mapId;
     if (nw > state.records.bestWave) {
@@ -392,6 +404,7 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
     recordKill,
     recordParry,
     recordSkillUsed,
+    recordWaveReached,
     recordWaveCleared,
     recordRunEnd,
     getSnapshot,

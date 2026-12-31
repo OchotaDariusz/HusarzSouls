@@ -713,10 +713,14 @@ export function createArmorySystem() {
     };
   }
 
+  function getPrefixCost(highStakes) {
+    return highStakes ? 130 : 60;
+  }
+
   function gamblePrefix(uid, highStakes = false) {
     const found = findOwnedItem(uid);
     if (!found) return { ok: false, error: 'Select an item to gamble a prefix.' };
-    const cost = highStakes ? 130 : 60;
+    const cost = getPrefixCost(highStakes);
     if (state.soulsBalance < cost) {
       return { ok: false, error: `Need ${cost} Souls to gamble a prefix.` };
     }
@@ -924,6 +928,21 @@ export function createArmorySystem() {
       rarityColors: RARITY_COLORS,
     }),
     getDerivedStats,
+    getCatalogItem(kind, templateId) {
+      const options = { uid: 'catalog-' + templateId };
+      return kind === 'weapon'
+        ? getWeaponDisplay(createWeaponInstance(templateId, options))
+        : getArmorDisplay(createArmorInstance(templateId, options));
+    },
+    previewEnhancement(uid, runeId = null) {
+      const found = findOwnedItem(uid);
+      if (!found) return null;
+      const item = { ...found.item };
+      if (runeId) item.runeId = runeId;
+      else item.enchantLevel++;
+      return found.kind === 'weapon' ? getWeaponDisplay(item) : getArmorDisplay(item);
+    },
+    getPrefixCost,
     getEnchantCost,
     getEnchantSuccessChance,
     addSouls,

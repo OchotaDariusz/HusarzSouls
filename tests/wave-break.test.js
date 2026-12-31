@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createWaveBreak } from '../src/systems/WaveBreak.js';
+import { createArmorySystem } from '../src/systems/ArmorySystem.js';
+import { createRunRecords } from '../src/systems/RunRecords.js';
+
+test('a victory starts one minute of preparation and only one departure', () => {
+  const phase = createWaveBreak();
+  assert.equal(phase.visit('halvar'), false);
+  assert.equal(phase.depart(), false);
+  assert.equal(phase.begin(), true);
+  assert.equal(phase.seconds, 60);
+  assert.equal(phase.tick(22), false);
+  assert.equal(phase.begin(), false);
+  assert.equal(phase.seconds, 38);
+  assert.equal(phase.visit('halvar'), true);
+  assert.equal(phase.tick(90), false);
+  assert.equal(phase.seconds, 38);
+  assert.equal(phase.depart(), false);
+  phase.leave();
+  assert.equal(phase.tick(37.8), false);
+  assert.equal(phase.seconds, 1);
+  assert.equal(phase.tick(0.3), true);
+  assert.equal(phase.depart(), true);
+  assert.equal(phase.depart(), false);
+  assert.equal(phase.tick(10), false);
+  assert.equal(phase.begin(), true);
+  assert.equal(phase.depart(), true);
+  assert.equal(phase.active, false);
+});
+
+test('trading requires the current visitor, nearby NPC and service to match', () => {
+  const phase = createWaveBreak();
+  phase.begin();
+  assert.equal(phase.visit('unknown'), false);
+  assert.equal(phase.canTrade('halvar', 'buyWeapon'), false);
+  assert.equal(phase.visit('halvar'), true);
+  assert.equal(phase.visit('torin'), false);
+  assert.equal(phase.canTrade(undefined, 'buyWeapon'), false);
+  assert.equal(phase.canTrade('torin', 'mergeWeapons'), false);
+  assert.equal(phase.canTrade('halvar', 'mergeWeapons'), false);
+  assert.equal(phase.canTrade('halvar', 'buyArmor'), true);
+  phase.leave();
+  assert.equal(phase.canTrade('halvar', 'sell'), false);
+  phase.visit('vespera');
+  assert.equal(phase.canTrade('vespera', 'infuseRune'), true);
+  phase.reset();
+  assert.equal(phase.canTrade('vespera', 'infuseRune'), false);
+  assert.equal(phase.visit('torin'), false);
+});
+
+test('record the clear before shopping and unlock the next wave only on arrival', () => {
+  const records = createRunRecords({ storage: null });
+  records.startRun({ wave: 1 });
+  records.tickRun(1.5);
+  records.recordWaveCleared({ clearedWave: 1, waveDurationSec: 1.5 });
+  const shopping = records.getSnapshot();
+  assert.equal(shopping.totals.totalWavesCleared, 1);
+  assert.equal(shopping.records.bestWave, 1);
+  assert.equal(shopping.records.fastestWave1Sec, 1.5);
+  assert.deepEqual(records.recordWaveReached(2, 'volcano').map(a => a.id), ['wave_breaker']);
+  assert.deepEqual(records.recordWaveReached(2, 'volcano'), []);
+  assert.equal(records.getSnapshot().activeRun.durationSec, 1.5);
+  assert.equal(records.getSnapshot().totals.totalWavesCleared, 1);
+});
+
+test('catalog, rune, upgrade and merge previews are read-only and match committed items', () => {
+  const armory = createArmorySystem();
+  armory.addSouls(1000);
+  const initial = armory.getStateSnapshot();
+  const template = initial.weaponCatalog[0];
+  const preview = armory.getCatalogItem('weapon', template.id);
+  assert.deepEqual(armory.getStateSnapshot(), initial);
+  const purchased = armory.buyWeapon(template.id).item;
+  assert.deepEqual(purchased, { ...preview, uid: purchased.uid });
+  assert.equal(armory.getStateSnapshot().soulsBalance, initial.soulsBalance - template.cost);
+  const copy = armory.buyWeapon(template.id).item;
+  assert.notEqual(copy.uid, purchased.uid);
+  const upgrade = armory.previewEnhancement(copy.uid);
+  assert.deepEqual(armory.enchantUpgrade(copy.uid).item, upgrade);
+  const rune = initial.runes[0];
+  const infusion = armory.previewEnhancement(purchased.uid, rune.id);
+  assert.deepEqual(armory.infuseRune(purchased.uid, rune.id).item, infusion);
+  const before = armory.getStateSnapshot();
+  assert.equal(armory.getMergePreview(copy.uid, copy.uid).ok, false);
+  const result = armory.getMergePreview(purchased.uid, copy.uid);
+  assert.deepEqual(armory.getStateSnapshot(), before);
+  assert.deepEqual(armory.mergeWeapons(purchased.uid, copy.uid).item, result.preview);
+  const after = armory.getStateSnapshot();
+  assert.equal(after.equippedWeaponUid, purchased.uid);
+  assert.equal(after.soulsBalance, before.soulsBalance - result.cost);
+  assert.equal(after.weapons.some(w => w.uid === copy.uid), false);
+});
