@@ -36,7 +36,7 @@ test('health meters expose equipment maxima and skip unchanged DOM writes', () =
   const attrs = new Map();
   let writes = 0;
   const track = { getAttribute: key => attrs.get(key), setAttribute(key, value) { writes++; attrs.set(key, value); } };
-  const fill = { style: { set width(value) { writes++; } } };
+  const fill = { style: { set transform(value) { writes++; } } };
   const label = {};
   const update = meter(track, fill, null, label, Math.ceil);
   update(103.2, 150);

@@ -4,14 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Husar Souls</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@500,700&amp;display=swap" media="print" onload="this.media='all'" />
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/ui/interface.css" />
+    <link rel="stylesheet" href="/src/ui/FieldLedger.css" />
   </head>
   <body>
     <!-- 3D WebGL Canvas Mount -->
@@ -58,8 +54,8 @@
               <span id="hud-hp-text" class="bar-value hp-value">120 / 120</span>
             </div>
             <div class="souls-bar-track hp-track" role="progressbar" aria-label="Vitality" aria-valuemin="0" aria-valuemax="120" aria-valuenow="120">
-              <div id="hud-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
-              <div id="hud-hp-fill" class="souls-bar-fill hp-fill" style="width: 100%"></div>
+              <div id="hud-hp-trail" class="souls-bar-trail hp-trail" style="transform: scaleX(1.0)"></div>
+              <div id="hud-hp-fill" class="souls-bar-fill hp-fill" style="transform: scaleX(1.0)"></div>
               <div class="bar-segments" aria-hidden="true"></div>
             </div>
           </div>
@@ -79,8 +75,8 @@
               </span>
             </div>
             <div class="souls-bar-track soul-track" role="progressbar" aria-label="Soul Meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
-              <div id="hud-soul-trail" class="souls-bar-trail soul-trail" style="width: 40%"></div>
-              <div id="hud-soul-fill" class="souls-bar-fill soul-fill" style="width: 40%"></div>
+              <div id="hud-soul-trail" class="souls-bar-trail soul-trail" style="transform: scaleX(0.4)"></div>
+              <div id="hud-soul-fill" class="souls-bar-fill soul-fill" style="transform: scaleX(0.4)"></div>
               <div class="bar-segments" aria-hidden="true"></div>
               <!-- Threshold tick dynamically positioned by equipped skill cost (35 / 25 / 30) -->
               <div id="soul-threshold-tick" class="soul-threshold-tick" style="left: 35%" title="Active Skill Soul Cost"></div>
@@ -102,7 +98,7 @@
               </span>
             </div>
             <div class="souls-bar-track stamina-track" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-              <div id="hud-stamina-fill" class="souls-bar-fill stamina-fill" style="width: 100%"></div>
+              <div id="hud-stamina-fill" class="souls-bar-fill stamina-fill" style="transform: scaleX(1.0)"></div>
               <div class="bar-segments" aria-hidden="true"></div>
               <div
                 id="stamina-threshold-tick"
@@ -293,7 +289,7 @@
             <span id="heavy-charge-pct" class="heavy-charge-pct">0%</span>
           </div>
           <div class="heavy-charge-track">
-            <div id="heavy-charge-fill" class="heavy-charge-fill" style="width: 0%"></div>
+            <div id="heavy-charge-fill" class="heavy-charge-fill" style="transform: scaleX(0.0)"></div>
             <div class="heavy-charge-sunder-tick" title="Sunder Slam Threshold (70%)"></div>
           </div>
         </div>
@@ -305,7 +301,7 @@
           <div id="bonfire-rest-progress-wrap" class="bonfire-rest-progress-wrap hidden">
             <div class="bonfire-rest-label">RESTING...</div>
             <div class="souls-bar-track bonfire-rest-track">
-              <div id="bonfire-rest-fill" class="souls-bar-fill bonfire-rest-fill" style="width: 0%"></div>
+              <div id="bonfire-rest-fill" class="souls-bar-fill bonfire-rest-fill" style="transform: scaleX(0.0)"></div>
             </div>
           </div>
         </div>
@@ -435,12 +431,12 @@
               <span id="boss-stun-value" class="boss-stun-value">0%</span>
             </div>
             <div class="souls-bar-track boss-stun-track" role="progressbar" aria-label="Boss Stun Gauge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-              <div id="boss-stun-fill" class="souls-bar-fill boss-stun-fill" style="width: 0%"></div>
+              <div id="boss-stun-fill" class="souls-bar-fill boss-stun-fill" style="transform: scaleX(0.0)"></div>
             </div>
           </div>
           <div class="souls-bar-track boss-track" role="progressbar" aria-label="Boss health" aria-valuemin="0">
-            <div id="boss-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
-            <div id="boss-hp-fill" class="souls-bar-fill boss-fill" style="width: 100%"></div>
+            <div id="boss-hp-trail" class="souls-bar-trail hp-trail" style="transform: scaleX(1.0)"></div>
+            <div id="boss-hp-fill" class="souls-bar-fill boss-fill" style="transform: scaleX(1.0)"></div>
           </div>
         </div>
 
@@ -449,8 +445,15 @@
       <!-- Start / Controls / Pause Overlay -->
       <div id="welcome-dialog-overlay" class="welcome-dialog-overlay">
         <div class="welcome-dialog-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+          <header class="title-heading">
           <div class="welcome-eyebrow">Survival · Third-person action</div>
-          <h1 id="welcome-title" class="welcome-title">HUSAR SOULS</h1>
+          <h1 id="welcome-title" class="welcome-title" aria-label="Husar Souls">HUSAR <span id="helm-seal" aria-hidden="true"></span> SOULS</h1>
+          </header>
+          <figure class="destination">
+            <div id="map-engraving"></div>
+            <figcaption><strong id="map-name"></strong><span id="map-description"></span></figcaption>
+          </figure>
+          <div class="title-actions">
           <p class="welcome-subtitle">Choose your battleground</p>
           <div class="welcome-map-row" role="group" aria-label="Choose World Map">
             <button
@@ -485,7 +488,7 @@
               <span id="preloader-pct" class="preloader-pct">0%</span>
             </div>
             <div class="preloader-bar-track">
-              <div id="preloader-bar-fill" class="preloader-bar-fill" style="width: 0%"></div>
+              <div id="preloader-bar-fill" class="preloader-bar-fill" style="transform: scaleX(0.0)"></div>
             </div>
           </div>
 
@@ -509,6 +512,8 @@
               DEATHS
             </button>
           </div>
+          </div>
+          <div class="title-extras">
           <details class="game-help">
             <summary>Help &amp; controls</summary>
             <div class="welcome-controls-grid">
@@ -588,6 +593,7 @@
               3D EDITOR
             </button>
           </details>
+          </div>
         </div>
       </div>
 
@@ -652,7 +658,7 @@
                 <div class="settings-row-sub">Procedural steel parries, Soul Cleave resonances &amp; NPC whispers</div>
               </div>
               <label class="settings-switch">
-                <input id="setting-audio-enabled" type="checkbox" />
+                <input id="setting-audio-enabled" aria-label="Combat and sanctuary audio" type="checkbox" />
                 <span class="settings-switch-label" id="setting-audio-label">MUTED</span>
               </label>
             </div>
@@ -663,7 +669,7 @@
                 <div class="settings-row-sub">Additive glow on Bonfire flames, parry sparks &amp; Soul arts</div>
               </div>
               <label class="settings-switch">
-                <input id="setting-bloom-enabled" type="checkbox" checked />
+                <input id="setting-bloom-enabled" aria-label="Bloom post-processing" type="checkbox" checked />
                 <span class="settings-switch-label" id="setting-bloom-label">ENABLED</span>
               </label>
             </div>
@@ -672,7 +678,7 @@
                 <div class="settings-row-title">Shadow Quality</div>
                 <div class="settings-row-sub">Toggle crisp dynamic directional shadows across terrain</div>
               </div>
-              <select id="setting-shadow-quality" class="me-select-sm settings-select-sm">
+              <select id="setting-shadow-quality" aria-label="Shadow quality" class="me-select-sm settings-select-sm">
                 <option value="high">High (PCF Soft Shadows)</option>
                 <option value="balanced">Balanced (Fast Performance)</option>
               </select>
@@ -811,6 +817,7 @@
               </div>
             </div>
 
+            <select id="section-picker" aria-label="Player menu section"></select>
             <div class="player-menu-tabs" role="tablist" aria-label="Player Menu Sections">
               <button class="player-menu-tab is-active" type="button" role="tab" aria-selected="true" data-menu-tab="stats" data-ui-icon="stats">
                 <span class="player-menu-tab-icon"></span>
@@ -1554,7 +1561,7 @@
             <span id="loading-screen-pct" class="loading-screen-pct">0%</span>
           </div>
           <div class="loading-bar-track">
-            <div id="loading-screen-bar-fill" class="loading-bar-fill" style="width: 0%"></div>
+            <div id="loading-screen-bar-fill" class="loading-bar-fill" style="transform: scaleX(0)"></div>
           </div>
           <p id="loading-screen-tip" class="loading-screen-tip">
             Raise your shield right before impact for a crisp Parry and massive stagger.

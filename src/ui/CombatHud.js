@@ -1,3 +1,4 @@
+import { battlegroundArt } from './BattlegroundArt.js';
 import { meter, setText, setAttribute, skillView } from './Vitals.js';
 import { characterSheet } from './CharacterSheet.js';
 import { mountGearPanel } from './GearPanel.js';
@@ -5,6 +6,7 @@ import { bosses, bossKeyForWave } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
 import { WORLD_MAPS, worldMapId } from '../scene/WorldMaps.js';
 import {
+  createArmorIcon,
   createSkillIcon,
   createNpcIcon,
   createUiIcon,
@@ -12,6 +14,8 @@ import {
 import { VFX_LIMITS, createVfxEventBudget } from '../systems/VfxBudget.js';
 import { formatRunDuration } from '../systems/RunRecords.js';
 import { PLAYSTATION_PROMPTS } from '../systems/GamepadInput.js';
+
+const plainLabel = value => String(value ?? '').replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').trim();
 
 const BESTIARY_DEFEATS_STORAGE_KEY = 'husar_souls_bestiary_defeats_v1';
 
@@ -296,7 +300,12 @@ export function createCombatHud({
   const playerMenuTabBtns = Array.from(document.querySelectorAll('.player-menu-tab'));
   const playerMenuBodyEl = document.getElementById('player-menu-body');
 
+  const sectionPicker = document.getElementById('section-picker');
+  sectionPicker.addEventListener('change', () => {
+    playerMenuTabBtns.find(tab => tab.dataset.menuTab === sectionPicker.value)?.click();
+  });
   for (const tabBtn of playerMenuTabBtns) {
+    sectionPicker.add(new Option(tabBtn.textContent.trim(), tabBtn.dataset.menuTab));
     const iconWrap = tabBtn.querySelector('.player-menu-tab-icon');
     if (iconWrap && tabBtn.dataset.uiIcon) {
       iconWrap.innerHTML = '';
@@ -309,6 +318,8 @@ export function createCombatHud({
   const preloaderTextEl = document.getElementById('preloader-status-text');
   const preloaderPctEl = document.getElementById('preloader-pct');
   const preloaderBarFillEl = document.getElementById('preloader-bar-fill');
+  document.getElementById('helm-seal').append(createArmorIcon('iron_szyszak', null, 'title-helm', 'head'));
+  const engraving = document.getElementById('map-engraving');
   const welcomeMapCards = Array.from(document.querySelectorAll('.welcome-map-card'));
 
   const settingsModalEl = document.getElementById('settings-modal');
@@ -1024,7 +1035,8 @@ export function createCombatHud({
     playerMenuBodyEl.dataset.section = activePlayerMenuTab;
     playerMenuBodyEl.replaceChildren();
     btnClosePlayerMenuEl.textContent = activePlayerMenuTab === 'records' ? '← Back' : 'Close';
-    playerMenuModalEl.querySelector('.player-menu-tabs').hidden =
+    sectionPicker.value = activePlayerMenuTab === 'records' ? 'menu' : activePlayerMenuTab;
+    sectionPicker.hidden = playerMenuModalEl.querySelector('.player-menu-tabs').hidden =
       activePlayerMenuTab === 'records' && (!gs.started || gs.dead || isOverlayVisible(welcomeOverlayEl));
     btnClosePlayerMenuEl.setAttribute('aria-label', activePlayerMenuTab === 'records' ? 'Back' : 'Close Player Menu');
 
@@ -1526,7 +1538,7 @@ export function createCombatHud({
   function backFromPlayerMenu() {
     if (activePlayerMenuTab === 'records' && recordsParent) {
       setPlayerMenuVisible(true, recordsParent);
-      (playerMenuBodyEl.querySelector('[data-records]') || playerMenuModalEl.querySelector('.is-active')).focus();
+      (playerMenuBodyEl.querySelector('[data-records]') || (sectionPicker.offsetWidth ? sectionPicker : playerMenuModalEl.querySelector('.is-active'))).focus();
       return;
     }
     setPlayerMenuVisible(false);
@@ -1570,6 +1582,12 @@ export function createCombatHud({
   function syncSettingsUi(settings = null) {
     const s = settings || getSettingsState?.() || {};
     const mapId = worldMapId(s.worldMap);
+    if (engraving.dataset.map !== mapId) {
+      engraving.dataset.map = mapId;
+      engraving.innerHTML = battlegroundArt(mapId);
+      setText(document.getElementById('map-name'), WORLD_MAPS[mapId].name);
+      setText(document.getElementById('map-description'), WORLD_MAPS[mapId].subtitle);
+    }
     for (const card of welcomeMapCards) {
       card.classList.toggle('is-active', card.dataset.mapChoice === mapId);
       card.setAttribute('aria-pressed', String(card.dataset.mapChoice === mapId));
@@ -1785,7 +1803,7 @@ export function createCombatHud({
     const pct = Math.max(0, Math.min(100, Math.round(progress)));
     if (preloaderTextEl && label) preloaderTextEl.textContent = label;
     if (preloaderPctEl) preloaderPctEl.textContent = `${pct}%`;
-    if (preloaderBarFillEl) preloaderBarFillEl.style.width = `${pct}%`;
+    if (preloaderBarFillEl) preloaderBarFillEl.style.transform = `scaleX(${pct / 100})`;
     preloaderBoxEl?.classList.toggle('is-ready', Boolean(done));
   }
 
@@ -1826,7 +1844,7 @@ export function createCombatHud({
 
   function showBanner(text, durationMs = 2600) {
     if (!bannerEl) return;
-    bannerEl.textContent = text;
+    bannerEl.textContent = plainLabel(text);
     bannerEl.classList.remove('hidden');
     if (bannerTimeout) clearTimeout(bannerTimeout);
     bannerTimeout = setTimeout(() => {
@@ -1920,14 +1938,14 @@ export function createCombatHud({
     const speedActive = speedBuffTimer > 0;
     speedBuffPillEl?.classList.toggle('hidden', !speedActive);
     if (speedActive) {
-      if (speedBuffLabelEl) setText(speedBuffLabelEl, `⚡ QUICKSILVER RUSH +${speedBuffPct}% SPD`);
+      if (speedBuffLabelEl) setText(speedBuffLabelEl, `QUICKSILVER RUSH +${speedBuffPct}% SPD`);
       if (speedBuffTimerEl) setText(speedBuffTimerEl, `${speedBuffTimer.toFixed(1)}s`);
     }
 
     const defenseActive = defenseBuffTimer > 0;
     defenseBuffPillEl?.classList.toggle('hidden', !defenseActive);
     if (defenseActive) {
-      if (defenseBuffLabelEl) setText(defenseBuffLabelEl, `🛡 AEGIS BASTION -${defenseBuffPct}% DMG`);
+      if (defenseBuffLabelEl) setText(defenseBuffLabelEl, `AEGIS BASTION -${defenseBuffPct}% DMG`);
       if (defenseBuffTimerEl) setText(defenseBuffTimerEl, `${defenseBuffTimer.toFixed(1)}s`);
     }
 
@@ -2033,7 +2051,7 @@ export function createCombatHud({
     if (comboHitCountEl) comboHitCountEl.textContent = `STRIKE ${step}/5`;
     if (comboHitNameEl) comboHitNameEl.textContent = name;
     if (comboWindowFillEl) {
-      comboWindowFillEl.style.width = `${Math.max(0, Math.min(100, windowRatio * 100)).toFixed(1)}%`;
+      comboWindowFillEl.style.transform = `scaleX(${Math.max(0, Math.min(1, windowRatio))})`;
     }
   }
 
@@ -2070,7 +2088,7 @@ export function createCombatHud({
               : 'CHARGING HEAVY';
     }
     if (heavyChargePctEl) heavyChargePctEl.textContent = `${pct}%`;
-    if (heavyChargeFillEl) heavyChargeFillEl.style.width = `${pct}%`;
+    if (heavyChargeFillEl) heavyChargeFillEl.style.transform = `scaleX(${pct / 100})`;
   }
 
   const updateBossHealth = meter(document.querySelector('.boss-track'), bossHpFillEl, bossHpTrailEl, bossHpValueEl, Math.ceil);
@@ -2092,7 +2110,7 @@ export function createCombatHud({
     const stunPct = isRiposteReady
       ? Math.max(0, Math.min(100, (boss.riposteTimer / Math.max(0.01, boss.riposteDuration)) * 100))
       : Math.max(0, Math.min(100, ((boss.stun || 0) / Math.max(1, boss.maxStun || 100)) * 100));
-    if (bossStunFillEl) bossStunFillEl.style.width = `${stunPct.toFixed(1)}%`;
+    if (bossStunFillEl) bossStunFillEl.style.transform = `scaleX(${stunPct / 100})`;
     setAttribute(bossStunTrackEl, 'aria-valuenow', Math.round(stunPct));
     setText(bossStunLabelEl, isRiposteReady ? 'VULNERABLE · CRITICAL RIPOSTE!' : 'STUN GAUGE');
     setText(bossStunValueEl, isRiposteReady
@@ -2166,7 +2184,7 @@ export function createCombatHud({
    * @param {'outgoing'|'finisher'|'special'|'incoming'|'blocked'|'parry'|'critical'|'system'} type
    */
   function logCombatEvent(text, type = 'outgoing') {
-    const textStr = String(text || '');
+    const textStr = plainLabel(text);
     const slainMatch = textStr.match(/Slain\s+(Arch-Hollow Prelate|Cinder Colossus|Hollow Cultist|Hollow Elder)\b/i);
     if (slainMatch) {
       const matchedKey = Object.keys(BESTIARY_ENTRIES).find(
@@ -2434,7 +2452,7 @@ export function createCombatHud({
     btnRestBonfireEl?.classList.toggle('hidden', isResting);
     bonfireRestWrapEl?.classList.toggle('hidden', !isResting);
     if (isResting && bonfireRestFillEl) {
-      bonfireRestFillEl.style.width = `${Math.max(0, Math.min(100, restProgress * 100)).toFixed(1)}%`;
+      bonfireRestFillEl.style.transform = `scaleX(${Math.max(0, Math.min(1, restProgress))})`;
     }
   }
 

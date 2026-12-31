@@ -54,6 +54,9 @@ export function characterSheet(data, inspect) {
       element('td', '', amount(worn - base, unit, true)),
       element('td', '', amount(final - worn, unit, true)), element('td', '', amount(final, unit)));
   }
+  for (const row of body.rows) {
+    for (let i = 1; i < row.cells.length; i++) row.cells[i].dataset.column = header.cells[i].textContent;
+  }
   ledger.append(table, element('p', 'gear-note', 'Gear and effects show changes after caps. Percentage changes are in points.'),
     element('strong', '', 'Slain this run · ' + gameState.kills + '     /     Total deaths · ' + gameState.deaths));
   sheet.append(loadout, ledger);

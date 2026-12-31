@@ -40,7 +40,7 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse, initialIt
   let order = 'Default';
   let keep = '', runeId = '', highStakes = false;
   let confirming = false;
-  let notice = '';
+  let notice = '', failed = false;
   let scroll = 0;
 
   function render(focusKey) {
@@ -91,7 +91,8 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse, initialIt
     const content = element('div', 'gear-content');
     const footer = element('div', 'gear-footer');
     const feedback = element('div', 'gear-notice', notice);
-    feedback.setAttribute('role', 'status');
+    feedback.classList.toggle('is-error', failed);
+    feedback.setAttribute('role', failed ? 'alert' : 'status');
     detail.append(content, footer);
     host.replaceChildren(filters, list, detail);
 
@@ -156,8 +157,8 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse, initialIt
       btn.title = itemTooltip(item);
       const info = element('span', 'gear-row-copy');
       const slotBadge = item.kind === 'armor' ? `${slotLabels[item.slot] || 'Armor'}  ·  ` : '';
-      const tag = equipped(item) ? 'Equipped' : buying && owned.some(o => o.templateId === item.templateId) ? 'Owned' : item.displayRarity;
-      info.append(element('strong', '', item.fullName), element('small', '', slotBadge + tag + '  ·  Tier ' + item.tier));
+      const tag = equipped(item) ? 'Equipped' : buying && owned.some(o => o.templateId === item.templateId) ? 'Owned' : '';
+      info.append(element('strong', '', item.fullName), element('small', '', slotBadge + [tag, item.displayRarity, 'Tier ' + item.tier].filter(Boolean).join(' · ')));
       btn.style.setProperty('--rarity', s.rarityColors[item.displayRarity]);
       btn.append(createItemIcon(item), info);
       if (item.rune) {
@@ -292,6 +293,7 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse, initialIt
         if (!action) { tab = 1; selection = ''; scroll = 0; return; }
         if (warning && !confirmNow) { confirming = true; return; }
         const result = commit(action, payload);
+        failed = !result.ok;
         notice = result.ok ? result.message : result.error;
         if (result.ok && forge) { tab = 0; selection = keep; }
       }, undefined, !!blocked);
@@ -299,7 +301,9 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse, initialIt
       bar.append(submit);
       footer.append(bar);
     } else if (!sorted.length) {
-      content.append(element('p', 'gear-note', 'No items in this category.'));
+      const filter = slotFilter === 'all' ? categories[mode][tab] : slotLabels[slotFilter];
+      content.append(element('p', 'gear-note', 'No items in ' + filter + '. ' +
+        (slotFilter !== 'all' ? 'Choose All to clear the slot filter.' : 'Select another category.')));
     } else {
       content.append(element('h3', 'gear-result', 'Keeping ' + primary.fullName),
         element('p', 'gear-note', 'Choose a different weapon from the list. The sacrifice is permanently consumed.'));
