@@ -157,7 +157,7 @@ export function verifySceneGraphIntegrity(sceneRoot, options = {}) {
         skinnedMeshCount += 1;
         skinnedMeshes.push(node);
       }
-    } else if (node.isGroup || node.type === 'Object3D' || node.type === 'Scene') {
+    } else if (node.isGroup || node.isLOD || node.type === 'Object3D' || node.type === 'Scene') {
       groupCount += 1;
     }
   });

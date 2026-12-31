@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
+import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
 
 function createSwordSoulSpriteTexture() {
   const canvas = document.createElement('canvas');
@@ -655,6 +656,7 @@ varying float vGhostWorldY;`
         }
       }
     });
+    syncVertexBlendShadersOnHierarchy(modelScene);
 
     customModelPivot.add(modelScene);
     customModelPivot.visible = true;
@@ -704,8 +706,10 @@ varying float vGhostWorldY;`
 
   function getEditableModelSnapshot() {
     if (customModelState?.modelScene) {
+      const cloned = SkeletonUtils.clone(customModelState.modelScene);
+      syncVertexBlendShadersOnHierarchy(cloned);
       return {
-        scene: SkeletonUtils.clone(customModelState.modelScene),
+        scene: cloned,
         animations: (customModelState.animations || []).map((c) => c.clone()),
         isCustom: true,
       };

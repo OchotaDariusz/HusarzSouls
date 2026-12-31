@@ -916,6 +916,15 @@
                 INTEGRITY REPORT
                 <span id="me-integrity-badge" class="me-integrity-badge is-ok">OK</span>
               </button>
+              <button
+                id="me-btn-auto-lod"
+                class="me-mini-btn me-lod-top-btn"
+                type="button"
+                title="Auto-LOD: generate medium/low-poly LOD1 & LOD2 meshes and configure in-game distance switching thresholds"
+              >
+                AUTO-LOD
+                <span id="me-lod-badge" class="me-integrity-badge is-warn">NONE</span>
+              </button>
             </div>
           </div>
 
@@ -947,6 +956,7 @@
               <div class="me-tabs" role="tablist">
                 <button class="me-tab-btn is-active" type="button" data-me-tab="transform">TRANSFORM</button>
                 <button class="me-tab-btn" type="button" data-me-tab="material">MATERIAL</button>
+                <button class="me-tab-btn" type="button" data-me-tab="vertex">VERTEX PAINTER</button>
                 <button class="me-tab-btn" type="button" data-me-tab="skeleton">SKELETON &amp; ANIM</button>
               </div>
 
@@ -1009,6 +1019,42 @@
                     </button>
                     <button id="me-btn-match-refit" class="sanctuary-action-btn" type="button" title="Align orientation &amp; scale then refit 17-bone skeleton">
                       MATCH + REFIT BONES
+                    </button>
+                  </div>
+                </div>
+
+                <div id="me-lod-card" class="me-match-box me-lod-card">
+                  <div class="me-val-header">
+                    <span class="me-label me-val-title">AUTO-LOD THRESHOLDS (IN-GAME)</span>
+                    <span id="me-lod-live-pill" class="me-val-badge is-warn">NO LOD</span>
+                  </div>
+                  <div id="me-lod-diag" class="me-val-diag">
+                    Generate lower-poly LOD1 &amp; LOD2 levels with automatic camera distance switching.
+                  </div>
+                  <div class="me-lod-grid">
+                    <label class="me-lod-field">
+                      <span class="me-label">LOD1 DIST (m)</span>
+                      <input id="me-lod1-dist" class="me-num-input" type="number" min="2" max="200" step="1" value="14" />
+                    </label>
+                    <label class="me-lod-field">
+                      <span class="me-label">LOD2 DIST (m)</span>
+                      <input id="me-lod2-dist" class="me-num-input" type="number" min="4" max="350" step="1" value="28" />
+                    </label>
+                    <label class="me-lod-field">
+                      <span class="me-label">LOD1 POLY %</span>
+                      <input id="me-lod1-ratio" class="me-num-input" type="number" min="15" max="85" step="5" value="50" />
+                    </label>
+                    <label class="me-lod-field">
+                      <span class="me-label">LOD2 POLY %</span>
+                      <input id="me-lod2-ratio" class="me-num-input" type="number" min="8" max="65" step="2" value="22" />
+                    </label>
+                  </div>
+                  <div class="me-btn-grid">
+                    <button id="me-btn-auto-lod-panel" class="sanctuary-action-btn is-cyan" type="button">
+                      GENERATE AUTO-LOD
+                    </button>
+                    <button id="me-btn-clear-lod" class="me-mini-btn" type="button">
+                      CLEAR LODs
                     </button>
                   </div>
                 </div>
@@ -1282,6 +1328,103 @@
                     <span id="me-anim-speed-val" class="me-val">1.0×</span>
                   </div>
                   <input id="me-anim-speed" class="me-range" type="range" min="0.2" max="2" step="0.1" value="1" />
+                </div>
+              </div>
+
+              <!-- Vertex Painter & Procedural Blending Panel -->
+              <div class="me-tab-panel hidden" data-me-panel="vertex">
+                <button
+                  id="me-vp-toggle-brush"
+                  class="sanctuary-action-btn is-cyan me-full-btn is-active"
+                  type="button"
+                  title="Toggle 3D brush painting on model surface (drag empty space or right-drag to orbit camera)"
+                >
+                  BRUSH: PAINT ACTIVE (DRAG MESH)
+                </button>
+                <div id="me-vp-diag" class="me-rig-diag">
+                  Paint custom vertex colors or RGB blend masks directly on the 3D mesh. Right-drag or drag background to orbit.
+                </div>
+
+                <label class="me-check-row">
+                  <input id="me-vp-scope-all" type="checkbox" />
+                  <span>Fill / Blend All Meshes Together</span>
+                </label>
+
+                <div class="me-vp-mode-row">
+                  <button class="me-mini-btn is-active" type="button" data-me-vp-mode="paint">PAINT</button>
+                  <button class="me-mini-btn" type="button" data-me-vp-mode="smooth">SMOOTH</button>
+                  <button class="me-mini-btn" type="button" data-me-vp-mode="erase">ERASE (W)</button>
+                </div>
+
+                <div class="me-vp-color-row">
+                  <label class="me-color-field me-vp-picker">
+                    <span class="me-label">BRUSH COLOR</span>
+                    <input id="me-vp-color" type="color" value="#ff1414" />
+                  </label>
+                  <div class="me-vp-swatches" role="group" aria-label="Blend mask presets">
+                    <button class="me-vp-swatch is-r" type="button" data-me-vp-swatch="#ff0000" title="Red Channel Mask 1 (Moss / Blood / Patina)">R</button>
+                    <button class="me-vp-swatch is-g" type="button" data-me-vp-swatch="#00ff00" title="Green Channel Mask 2 (Ash / Scorch / Gold)">G</button>
+                    <button class="me-vp-swatch is-b" type="button" data-me-vp-swatch="#0000ff" title="Blue Channel Mask 3 (Arcane / Frost / Void)">B</button>
+                    <button class="me-vp-swatch is-dark" type="button" data-me-vp-swatch="#16161a" title="Dark Crevice / Soot AO Mask">AO</button>
+                    <button class="me-vp-swatch is-white" type="button" data-me-vp-swatch="#ffffff" title="Neutral Unmasked White">W</button>
+                  </div>
+                </div>
+
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">BRUSH RADIUS (m)</span>
+                    <span id="me-vp-radius-val" class="me-val">0.34m</span>
+                  </div>
+                  <input id="me-vp-radius" class="me-range" type="range" min="0.04" max="1.6" step="0.02" value="0.34" />
+                </div>
+
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">BRUSH STRENGTH</span>
+                    <span id="me-vp-strength-val" class="me-val">0.68</span>
+                  </div>
+                  <input id="me-vp-strength" class="me-range" type="range" min="0.05" max="1" step="0.05" value="0.68" />
+                </div>
+
+                <div class="me-slider-row">
+                  <div class="me-slider-head">
+                    <span class="me-label">SOFT FALLOFF</span>
+                    <span id="me-vp-falloff-val" class="me-val">0.65</span>
+                  </div>
+                  <input id="me-vp-falloff" class="me-range" type="range" min="0" max="1" step="0.05" value="0.65" />
+                </div>
+
+                <div class="me-vp-actions">
+                  <button id="me-vp-undo" class="me-mini-btn" type="button" disabled>UNDO</button>
+                  <button id="me-vp-fill" class="me-mini-btn" type="button">FILL MESH</button>
+                  <button id="me-vp-reset" class="me-mini-btn" type="button">RESET WHITE</button>
+                </div>
+
+                <div class="me-match-box me-vp-shader-box">
+                  <div class="me-label">ENGINE PROCEDURAL MATERIAL BLENDING</div>
+                  <select id="me-vp-blend-mode" class="me-select-sm me-full-btn">
+                    <option value="tint">Standard Vertex Tint (Direct RGB)</option>
+                    <option value="moss_ash_arcane">Procedural Mask: Moss (R) / Ash (G) / Arcane (B)</option>
+                    <option value="blood_scorch_frost">Procedural Mask: Blood (R) / Scorch (G) / Frost (B)</option>
+                    <option value="patina_gold_void">Procedural Mask: Patina (R) / Gold (G) / Void (B)</option>
+                  </select>
+                  <div id="me-vp-blend-hint" class="me-vp-blend-hint">
+                    Multiplies base albedo directly by painted RGB vertex colors.
+                  </div>
+                  <div class="me-slider-row">
+                    <div class="me-slider-head">
+                      <span class="me-label">MASK BLEND INTENSITY</span>
+                      <span id="me-vp-blend-strength-val" class="me-val">0.90</span>
+                    </div>
+                    <input id="me-vp-blend-strength" class="me-range" type="range" min="0" max="1.2" step="0.05" value="0.9" />
+                  </div>
+                  <div class="me-slider-row">
+                    <div class="me-slider-head">
+                      <span class="me-label">EDGE NOISE FREQUENCY</span>
+                      <span id="me-vp-blend-noise-val" class="me-val">5.5</span>
+                    </div>
+                    <input id="me-vp-blend-noise" class="me-range" type="range" min="1" max="18" step="0.5" value="5.5" />
+                  </div>
                 </div>
               </div>
             </div>

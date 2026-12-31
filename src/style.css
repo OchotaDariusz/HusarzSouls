@@ -2800,21 +2800,22 @@ body {
 
 .me-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
 }
 
 .me-tab-btn {
   cursor: pointer;
-  padding: 6px 4px;
+  padding: 6px 3px;
   border-radius: 4px;
   border: 1px solid rgba(214, 166, 92, 0.3);
   background: rgba(16, 14, 22, 0.92);
   color: #b7aa96;
   font-family: 'Cinzel', serif;
-  font-size: 9.5px;
+  font-size: 8.8px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
 }
 
 .me-tab-btn.is-active {
@@ -3172,6 +3173,108 @@ body {
   border-color: rgba(255, 174, 84, 0.86);
   background: rgba(82, 42, 14, 0.92);
   color: #ffe0a8;
+}
+
+.me-lod-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: rgba(114, 232, 255, 0.45);
+}
+
+.me-lod-card {
+  gap: 6px;
+}
+
+.me-lod-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.me-lod-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.me-vp-mode-row,
+.me-vp-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.me-vp-color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.me-vp-picker {
+  flex: 1;
+}
+
+.me-vp-swatches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.me-vp-swatch {
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 1px 2px #000;
+  transition: transform 0.1s ease, border-color 0.12s ease;
+}
+
+.me-vp-swatch:hover {
+  transform: translateY(-1px);
+  border-color: #ffffff;
+}
+
+.me-vp-swatch.is-r {
+  background: #d92626;
+}
+
+.me-vp-swatch.is-g {
+  background: #1ea836;
+}
+
+.me-vp-swatch.is-b {
+  background: #2458e8;
+}
+
+.me-vp-swatch.is-dark {
+  background: #1b1b22;
+}
+
+.me-vp-swatch.is-white {
+  background: #f2f2f2;
+  color: #161616;
+  text-shadow: none;
+}
+
+.me-vp-shader-box {
+  gap: 6px;
+}
+
+.me-vp-blend-hint {
+  font-size: 10px;
+  line-height: 1.35;
+  color: #a9bac4;
+}
+
+.me-viewport-host.is-painting {
+  cursor: crosshair;
+  border-color: #ffd37a;
 }
 
 .me-rig-diag {

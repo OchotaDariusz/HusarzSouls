@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
 
 function createCobblestoneTextures() {
   const size = 1024;
@@ -1971,6 +1972,7 @@ diffuseColor.rgb += rimColor * frontierRim;`
         }
       }
     });
+    syncVertexBlendShadersOnHierarchy(modelGroup);
 
     customWorldShapeGroup = modelGroup;
     worldSurfaceContainer.add(customWorldShapeGroup);

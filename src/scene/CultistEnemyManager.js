@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
+import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
 
 const ASSET_BASE = import.meta.env.BASE_URL || './';
 const SPRITE_PATHS = {
@@ -181,6 +182,7 @@ export function createCultistEnemyManager(scene, arena) {
     if (asset.textures && Object.keys(asset.textures).length > 0) {
       applyTexturesToEnemyModel(cloned, asset.textures);
     }
+    syncVertexBlendShadersOnHierarchy(cloned);
 
     enemy.customModelPivot.add(cloned);
     enemy.customModelPivot.visible = true;

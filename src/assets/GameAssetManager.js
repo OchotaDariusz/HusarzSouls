@@ -13,6 +13,7 @@ import {
 } from './ProceduralTextureGenerator.js';
 import { verifySceneGraphIntegrity } from './ModelIntegrityChecker.js';
 import { createZipBlob } from './ZipArchiveBuilder.js';
+import { syncVertexBlendShadersOnHierarchy } from './VertexPainterEngine.js';
 
 function buildExportFilename(sourceName, target) {
   const fallbackMap = {
@@ -273,6 +274,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
               : resetMat(child.material);
           }
         });
+        syncVertexBlendShadersOnHierarchy(cleanClone);
         return {
           scene: cleanClone,
           animations: [],
@@ -286,6 +288,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
     if (target === 'player') {
       const snap = knight.getEditableModelSnapshot?.();
       if (snap?.scene) {
+        syncVertexBlendShadersOnHierarchy(snap.scene);
         return {
           ...snap,
           sourceName: slots.player.modelSourceName || 'Husar Knight (Default)',
@@ -298,8 +301,10 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       const enemyKey = target === 'enemy:boss' ? 'boss' : 'cultist';
       const payload = enemyManager.getCustomEnemyModel?.(enemyKey);
       if (payload?.scene) {
+        const clonedScene = SkeletonUtils.clone(payload.scene);
+        syncVertexBlendShadersOnHierarchy(clonedScene);
         return {
-          scene: SkeletonUtils.clone(payload.scene),
+          scene: clonedScene,
           animations: (payload.animations || []).map((c) => c.clone()),
           isCustom: true,
           sourceName: slots[target].modelSourceName || target,
@@ -316,6 +321,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
 
     const clonedScene = SkeletonUtils.clone(editedScene);
     const clonedAnims = (animations || []).map((c) => c.clone());
+    syncVertexBlendShadersOnHierarchy(clonedScene);
 
     if (target === 'world:shape') {
       arena.setWorldShapeModel(clonedScene);
@@ -550,24 +556,41 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
 
   async function serializePayloadToGlbBuffer(payload) {
     const exporter = new GLTFExporter();
-    return new Promise((resolve, reject) => {
-      exporter.parse(
-        payload.scene,
-        (result) => {
-          if (result instanceof ArrayBuffer) {
-            resolve(result);
-          } else {
-            const jsonText = JSON.stringify(result);
-            resolve(new TextEncoder().encode(jsonText).buffer);
+    const restoredVis = [];
+    payload.scene?.traverse((node) => {
+      if (node?.isLOD && node.userData?.isAutoLodGroup) {
+        for (const lv of node.levels || []) {
+          if (lv?.object && lv.object.visible === false) {
+            restoredVis.push(lv.object);
+            lv.object.visible = true;
           }
-        },
-        (err) => reject(err || new Error('Failed to serialize GLB model.')),
-        {
-          binary: true,
-          animations: payload.animations || [],
         }
-      );
+      }
     });
+    try {
+      return await new Promise((resolve, reject) => {
+        exporter.parse(
+          payload.scene,
+          (result) => {
+            if (result instanceof ArrayBuffer) {
+              resolve(result);
+            } else {
+              const jsonText = JSON.stringify(result);
+              resolve(new TextEncoder().encode(jsonText).buffer);
+            }
+          },
+          (err) => reject(err || new Error('Failed to serialize GLB model.')),
+          {
+            binary: true,
+            animations: payload.animations || [],
+          }
+        );
+      });
+    } finally {
+      for (const obj of restoredVis) {
+        obj.visible = false;
+      }
+    }
   }
 
   async function textureToPngBuffer(tex) {

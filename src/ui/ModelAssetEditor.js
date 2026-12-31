@@ -18,6 +18,23 @@ import {
   formatIntegrityReportLogLines,
   verifySceneGraphIntegrity,
 } from '../assets/ModelIntegrityChecker.js';
+import {
+  generateAutoLodsForModel,
+  getDefaultLodPreset,
+  inspectModelLods,
+  unwrapAutoLods,
+} from '../assets/AutoLodBuilder.js';
+import {
+  VERTEX_BLEND_MODES,
+  applyVertexBlendModeToModel,
+  captureVertexColorSnapshot,
+  fillModelVertexColors,
+  inspectModelVertexPaintState,
+  paintMeshAtWorldPoint,
+  restoreVertexColorSnapshot,
+  syncVertexBlendShadersOnHierarchy,
+  syncVertexColorsToSiblingLods,
+} from '../assets/VertexPainterEngine.js';
 
 function createEditableWorldTerrainProxy() {
   const group = new THREE.Group();
@@ -72,6 +89,17 @@ function getAllMeshes(root) {
   return meshes;
 }
 
+function getPrimaryMeshes(root) {
+  const meshes = [];
+  if (!root) return meshes;
+  root.traverse((obj) => {
+    if (obj.isMesh && !(obj.userData?.lodLevel > 0)) {
+      meshes.push(obj);
+    }
+  });
+  return meshes;
+}
+
 function getAllMaterials(root, scopeMesh = null) {
   const seen = new Set();
   const list = [];
@@ -107,6 +135,7 @@ function makeUniqueEditorMaterials(root) {
       ? obj.material.map(cloneOne)
       : cloneOne(obj.material);
   });
+  syncVertexBlendShadersOnHierarchy(root);
 }
 
 function formatTargetLabel(target) {
@@ -142,6 +171,8 @@ export function createModelAssetEditor({
   const btnReloadEl = document.getElementById('me-btn-reload');
   const btnIntegrityEl = document.getElementById('me-btn-integrity');
   const integrityBadgeEl = document.getElementById('me-integrity-badge');
+  const btnAutoLodEl = document.getElementById('me-btn-auto-lod');
+  const lodBadgeEl = document.getElementById('me-lod-badge');
   const integrityPanelEl = document.getElementById('me-integrity-panel');
   const integrityStatusEl = document.getElementById('me-integrity-status');
   const integrityMetricsEl = document.getElementById('me-integrity-metrics');
@@ -188,6 +219,16 @@ export function createModelAssetEditor({
   const btnMatchAttachedEl = document.getElementById('me-btn-match-attached');
   const btnMatchRefitEl = document.getElementById('me-btn-match-refit');
   const btnMatchSkeletonEl = document.getElementById('me-btn-match-skeleton');
+
+  // Auto-LOD controls
+  const lodLivePillEl = document.getElementById('me-lod-live-pill');
+  const lodDiagEl = document.getElementById('me-lod-diag');
+  const lod1DistEl = document.getElementById('me-lod1-dist');
+  const lod2DistEl = document.getElementById('me-lod2-dist');
+  const lod1RatioEl = document.getElementById('me-lod1-ratio');
+  const lod2RatioEl = document.getElementById('me-lod2-ratio');
+  const btnAutoLodPanelEl = document.getElementById('me-btn-auto-lod-panel');
+  const btnClearLodEl = document.getElementById('me-btn-clear-lod');
 
   // Material controls
   const matScopeAllEl = document.getElementById('me-mat-scope-all');
@@ -238,6 +279,29 @@ export function createModelAssetEditor({
   const animSpeedEl = document.getElementById('me-anim-speed');
   const animSpeedValEl = document.getElementById('me-anim-speed-val');
 
+  // Vertex Painter controls
+  const vpToggleBrushEl = document.getElementById('me-vp-toggle-brush');
+  const vpDiagEl = document.getElementById('me-vp-diag');
+  const vpScopeAllEl = document.getElementById('me-vp-scope-all');
+  const vpModeBtns = Array.from(document.querySelectorAll('[data-me-vp-mode]'));
+  const vpColorEl = document.getElementById('me-vp-color');
+  const vpSwatchBtns = Array.from(document.querySelectorAll('[data-me-vp-swatch]'));
+  const vpRadiusEl = document.getElementById('me-vp-radius');
+  const vpRadiusValEl = document.getElementById('me-vp-radius-val');
+  const vpStrengthEl = document.getElementById('me-vp-strength');
+  const vpStrengthValEl = document.getElementById('me-vp-strength-val');
+  const vpFalloffEl = document.getElementById('me-vp-falloff');
+  const vpFalloffValEl = document.getElementById('me-vp-falloff-val');
+  const btnVpUndoEl = document.getElementById('me-vp-undo');
+  const btnVpFillEl = document.getElementById('me-vp-fill');
+  const btnVpResetEl = document.getElementById('me-vp-reset');
+  const vpBlendModeEl = document.getElementById('me-vp-blend-mode');
+  const vpBlendHintEl = document.getElementById('me-vp-blend-hint');
+  const vpBlendStrengthEl = document.getElementById('me-vp-blend-strength');
+  const vpBlendStrengthValEl = document.getElementById('me-vp-blend-strength-val');
+  const vpBlendNoiseEl = document.getElementById('me-vp-blend-noise');
+  const vpBlendNoiseValEl = document.getElementById('me-vp-blend-noise-val');
+
   let openState = false;
   let activeTarget = 'player';
   let activeTab = 'transform';
@@ -255,6 +319,23 @@ export function createModelAssetEditor({
   let showBounds = false;
   let turntable = false;
 
+  // Vertex painter state
+  let vpBrushEnabled = true;
+  let vpMode = 'paint';
+  let vpColorHex = '#ff1414';
+  let vpBrushRadius = 0.34;
+  let vpBrushStrength = 0.68;
+  let vpBrushFalloff = 0.65;
+  let vpScopeAll = false;
+  let vpBlendMode = 'tint';
+  let vpBlendStrength = 0.9;
+  let vpBlendNoise = 5.5;
+  const vpUndoStack = [];
+  let isPaintingStroke = false;
+  let wasPaintingStroke = false;
+  let activeStrokeMesh = null;
+  let lodStatusTickCounter = 0;
+
   // Dedicated Three.js Studio Viewport
   let renderer = null;
   let scene = null;
@@ -264,6 +345,7 @@ export function createModelAssetEditor({
   let skeletonHelper = null;
   let boxHelper = null;
   let heightRefRing = null;
+  let vpBrushCursor = null;
   let mixer = null;
   let currentAction = null;
   let animPlaying = false;
@@ -274,6 +356,11 @@ export function createModelAssetEditor({
 
   const raycaster = new THREE.Raycaster();
   const pointerDownPos = new THREE.Vector2();
+  const _brushZAxis = new THREE.Vector3(0, 0, 1);
+  const _brushWorldNormal = new THREE.Vector3();
+  const _brushNormalMat = new THREE.Matrix3();
+  const _lodCamPos = new THREE.Vector3();
+  const _lodObjPos = new THREE.Vector3();
   const texLoader = new THREE.TextureLoader();
 
   function showFeedback(message, tone = 'info') {
@@ -377,22 +464,150 @@ export function createModelAssetEditor({
     modelStage.name = 'EditorModelStage';
     scene.add(modelStage);
 
-    // Pointer click raycasting for mesh selection (ignoring OrbitControls drags)
+    vpBrushCursor = new THREE.Mesh(
+      new THREE.RingGeometry(0.88, 1.0, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0xff4040,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.92,
+        depthTest: false,
+      })
+    );
+    vpBrushCursor.renderOrder = 998;
+    vpBrushCursor.visible = false;
+    scene.add(vpBrushCursor);
+
+    const computeViewportNdc = (clientX, clientY) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      return new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+    };
+
+    const updateBrushCursorFromHit = (hit) => {
+      if (!vpBrushCursor) return;
+      if (!hit) {
+        vpBrushCursor.visible = false;
+        return;
+      }
+      if (hit.face?.normal) {
+        _brushNormalMat.getNormalMatrix(hit.object.matrixWorld);
+        _brushWorldNormal.copy(hit.face.normal).applyMatrix3(_brushNormalMat).normalize();
+      } else {
+        _brushWorldNormal.set(0, 1, 0);
+      }
+      vpBrushCursor.position.copy(hit.point).addScaledVector(_brushWorldNormal, 0.008);
+      vpBrushCursor.quaternion.setFromUnitVectors(_brushZAxis, _brushWorldNormal);
+      vpBrushCursor.scale.setScalar(vpBrushRadius);
+      if (vpMode === 'smooth') vpBrushCursor.material.color.setHex(0x6ce8ff);
+      else if (vpMode === 'erase') vpBrushCursor.material.color.setHex(0xffffff);
+      else vpBrushCursor.material.color.set(vpColorHex);
+      vpBrushCursor.visible = true;
+    };
+
+    const performPaintHit = (hit) => {
+      if (!hit?.object) return;
+      const res = paintMeshAtWorldPoint({
+        mesh: hit.object,
+        worldPoint: hit.point,
+        radius: vpBrushRadius,
+        strength: vpBrushStrength,
+        falloff: vpBrushFalloff,
+        colorHex: vpColorHex,
+        mode: vpMode,
+      });
+      if (res.paintedVertices > 0) {
+        editorDirty = true;
+      }
+    };
+
+    const finishPaintStroke = () => {
+      if (!isPaintingStroke) return;
+      isPaintingStroke = false;
+      if (controls) controls.enabled = true;
+      if (activeStrokeMesh) {
+        syncVertexColorsToSiblingLods(activeStrokeMesh);
+        activeStrokeMesh = null;
+        syncVertexPainterInputs();
+      }
+    };
+
+    // Pointer raycasting for vertex brush painting & mesh selection
     renderer.domElement.addEventListener('pointerdown', (e) => {
       pointerDownPos.set(e.clientX, e.clientY);
+      wasPaintingStroke = false;
+      if (
+        e.button === 0 &&
+        activeTab === 'vertex' &&
+        vpBrushEnabled &&
+        activeModelRoot
+      ) {
+        raycaster.setFromCamera(computeViewportNdc(e.clientX, e.clientY), camera);
+        const hits = raycaster.intersectObjects(getPrimaryMeshes(activeModelRoot), false);
+        if (hits.length > 0) {
+          const hit = hits[0];
+          const targetMesh = hit.object;
+          const snap = captureVertexColorSnapshot(targetMesh);
+          if (snap) {
+            vpUndoStack.push({ mesh: targetMesh, data: snap });
+            if (vpUndoStack.length > 18) vpUndoStack.shift();
+          }
+          if (selectedNode !== targetMesh) {
+            selectedNode = targetMesh;
+            renderOutliner();
+          }
+          if (controls) controls.enabled = false;
+          isPaintingStroke = true;
+          wasPaintingStroke = true;
+          activeStrokeMesh = targetMesh;
+          updateBrushCursorFromHit(hit);
+          performPaintHit(hit);
+          syncVertexPainterInputs();
+        }
+      }
     });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (!openState || !activeModelRoot) return;
+      if (activeTab !== 'vertex' || !vpBrushEnabled) {
+        if (vpBrushCursor) vpBrushCursor.visible = false;
+        return;
+      }
+      raycaster.setFromCamera(computeViewportNdc(e.clientX, e.clientY), camera);
+      const hits = raycaster.intersectObjects(getPrimaryMeshes(activeModelRoot), false);
+      if (hits.length > 0) {
+        const hit = hits[0];
+        updateBrushCursorFromHit(hit);
+        if (isPaintingStroke) {
+          performPaintHit(hit);
+        }
+      } else if (vpBrushCursor) {
+        vpBrushCursor.visible = false;
+      }
+    });
+
+    renderer.domElement.addEventListener('pointerleave', () => {
+      if (vpBrushCursor && !isPaintingStroke) vpBrushCursor.visible = false;
+    });
+
+    window.addEventListener('pointerup', () => {
+      finishPaintStroke();
+    });
+
     renderer.domElement.addEventListener('pointerup', (e) => {
+      if (wasPaintingStroke) {
+        wasPaintingStroke = false;
+        finishPaintStroke();
+        return;
+      }
       if (e.button !== 0 || !activeModelRoot) return;
       const distMoved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       if (distMoved > 5) return;
 
-      const rect = renderer.domElement.getBoundingClientRect();
-      const ndc = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      raycaster.setFromCamera(ndc, camera);
-      const hits = raycaster.intersectObjects(getAllMeshes(activeModelRoot), false);
+      raycaster.setFromCamera(computeViewportNdc(e.clientX, e.clientY), camera);
+      const hits = raycaster.intersectObjects(getPrimaryMeshes(activeModelRoot), false);
       if (hits.length > 0) {
         selectSceneNode(hits[0].object);
       }
@@ -472,6 +687,10 @@ export function createModelAssetEditor({
       }
       controls?.update();
       renderer?.render(scene, camera);
+      lodStatusTickCounter += 1;
+      if (lodStatusTickCounter % 8 === 0) {
+        updateLiveLodPill();
+      }
     };
     rafId = requestAnimationFrame(tick);
   }
@@ -663,6 +882,7 @@ export function createModelAssetEditor({
     renderOutliner();
     syncTransformInputs();
     syncMaterialInputs();
+    syncVertexPainterInputs();
   }
 
   function selectBoneNode(bone) {
@@ -709,11 +929,19 @@ export function createModelAssetEditor({
       () => selectSceneNode(activeModelRoot)
     );
 
-    const meshes = getAllMeshes(activeModelRoot);
+    const meshes = getPrimaryMeshes(activeModelRoot);
     meshes.forEach((mesh, idx) => {
+      const hasLod = Boolean(mesh.parent?.isLOD && mesh.parent.userData?.isAutoLodGroup);
+      const kind = mesh.isSkinnedMesh
+        ? hasLod
+          ? 'SKIN·LOD'
+          : 'SKINNED'
+        : hasLod
+          ? 'MESH·LOD'
+          : 'MESH';
       addEntry(
         mesh.name || `Mesh_${idx + 1}`,
-        mesh.isSkinnedMesh ? 'SKINNED' : 'MESH',
+        kind,
         selectedNode === mesh,
         () => selectSceneNode(mesh)
       );
@@ -736,7 +964,7 @@ export function createModelAssetEditor({
 
   function updateSkeletonStatusAndDiagnostics() {
     const info = inspectModelSkeleton(activeModelRoot);
-    const meshes = getAllMeshes(activeModelRoot);
+    const meshes = getPrimaryMeshes(activeModelRoot);
     let vertCount = 0;
     for (const m of meshes) {
       vertCount += m.geometry?.attributes?.position?.count || 0;
@@ -821,6 +1049,9 @@ export function createModelAssetEditor({
   function getActiveTransformNode() {
     const scope = transformScopeEl?.value || 'root';
     if (scope === 'selected' && selectedNode && selectedNode !== activeModelRoot && !selectedNode.isBone) {
+      if (selectedNode.parent?.isLOD && selectedNode.parent.userData?.isAutoLodGroup) {
+        return selectedNode.parent;
+      }
       return selectedNode;
     }
     return activeModelRoot;
@@ -1187,6 +1418,7 @@ export function createModelAssetEditor({
 
     selectedNode = activeModelRoot;
     selectedBone = null;
+    vpUndoStack.length = 0;
 
     const existingReport = activeModelRoot?.userData?.integrityReport;
     if (existingReport) {
@@ -1209,6 +1441,8 @@ export function createModelAssetEditor({
     renderOutliner();
     syncTransformInputs();
     syncMaterialInputs();
+    syncLodUi(true);
+    syncVertexPainterInputs();
     frameCameraToModel();
   }
 
@@ -1571,6 +1805,7 @@ export function createModelAssetEditor({
       applyWireframeFlag();
     }
     const cleanScene = SkeletonUtils.clone(activeModelRoot);
+    syncVertexBlendShadersOnHierarchy(cleanScene);
     const cleanAnims = (activeAnimations || []).map((c) => c.clone());
     if (prevWire) {
       showWireframe = true;
@@ -1591,8 +1826,19 @@ export function createModelAssetEditor({
     for (const panel of tabPanels) {
       panel.classList.toggle('hidden', panel.dataset.mePanel !== tabId);
     }
+    const isPaintingTab = tabId === 'vertex';
+    viewportHostEl?.classList.toggle('is-painting', isPaintingTab && vpBrushEnabled);
+    if (!isPaintingTab) {
+      if (vpBrushCursor) vpBrushCursor.visible = false;
+      isPaintingStroke = false;
+      if (controls) controls.enabled = true;
+    }
     if (tabId === 'material') {
       renderTextureValidator();
+    } else if (tabId === 'vertex') {
+      syncVertexPainterInputs();
+    } else if (tabId === 'transform') {
+      syncLodUi(false);
     }
   }
 
@@ -2304,6 +2550,336 @@ export function createModelAssetEditor({
   btnDenoiseTexEl?.addEventListener('click', runTextureDenoise);
   btnAutoUvEl?.addEventListener('click', runAutoUvUnwrap);
 
+  // Auto-LOD Helpers & Bindings
+  function updateLiveLodPill() {
+    if (!lodLivePillEl) return;
+    const lodState = inspectModelLods(activeModelRoot);
+    lodLivePillEl.classList.remove('is-ok', 'is-warn');
+    if (!lodState.hasLod) {
+      lodLivePillEl.textContent = 'NO LOD';
+      lodLivePillEl.classList.add('is-warn');
+      return;
+    }
+    let distText = '';
+    if (camera && activeModelRoot) {
+      camera.getWorldPosition(_lodCamPos);
+      activeModelRoot.getWorldPosition(_lodObjPos);
+      distText = ` · ${_lodCamPos.distanceTo(_lodObjPos).toFixed(1)}m`;
+    }
+    lodLivePillEl.textContent = `LOD${lodState.activeLevel}${distText}`;
+    lodLivePillEl.classList.add('is-ok');
+  }
+
+  function syncLodUi(applyPreset = false) {
+    const lodState = inspectModelLods(activeModelRoot);
+    const preset = getDefaultLodPreset(activeTarget);
+    if (applyPreset) {
+      if (lodState.hasLod) {
+        if (lod1DistEl) lod1DistEl.value = String(Math.round(lodState.lod1Distance));
+        if (lod2DistEl) lod2DistEl.value = String(Math.round(lodState.lod2Distance));
+      } else {
+        if (lod1DistEl) lod1DistEl.value = String(preset.lod1Distance);
+        if (lod2DistEl) lod2DistEl.value = String(preset.lod2Distance);
+        if (lod1RatioEl) lod1RatioEl.value = String(Math.round(preset.lod1Ratio * 100));
+        if (lod2RatioEl) lod2RatioEl.value = String(Math.round(preset.lod2Ratio * 100));
+      }
+    }
+
+    if (lodBadgeEl) {
+      lodBadgeEl.classList.remove('is-ok', 'is-warn');
+      if (lodState.hasLod) {
+        lodBadgeEl.textContent = `${lodState.groupCount}×LOD`;
+        lodBadgeEl.classList.add('is-ok');
+      } else {
+        lodBadgeEl.textContent = 'NONE';
+        lodBadgeEl.classList.add('is-warn');
+      }
+    }
+    btnAutoLodEl?.classList.toggle('is-active', lodState.hasLod);
+
+    if (lodDiagEl) {
+      if (!activeModelRoot) {
+        lodDiagEl.textContent = 'Load or import a 3D model to generate Auto-LOD chains.';
+      } else if (lodState.hasLod) {
+        const pct =
+          lodState.lod0Tris > 0
+            ? Math.max(0, Math.round((1 - lodState.lod2Tris / lodState.lod0Tris) * 100))
+            : 0;
+        lodDiagEl.textContent = `${lodState.groupCount} LOD group(s): ${lodState.lod0Tris.toLocaleString()} → ${lodState.lod1Tris.toLocaleString()} (${lodState.lod1Distance}m) → ${lodState.lod2Tris.toLocaleString()} tris (${lodState.lod2Distance}m, -${pct}%).`;
+      } else {
+        lodDiagEl.textContent =
+          'Single detail level active. Click Auto-LOD to generate medium/low-poly LODs with in-game distance switching.';
+      }
+    }
+
+    const hasMeshes = getPrimaryMeshes(activeModelRoot).length > 0;
+    if (btnAutoLodEl) btnAutoLodEl.disabled = !hasMeshes;
+    if (btnAutoLodPanelEl) btnAutoLodPanelEl.disabled = !hasMeshes;
+    if (btnClearLodEl) btnClearLodEl.disabled = !lodState.hasLod;
+    updateLiveLodPill();
+  }
+
+  function runAutoLodGeneration() {
+    if (!activeModelRoot) return;
+    resetAnimationPoseCleanly();
+    const preset = getDefaultLodPreset(activeTarget);
+    const lod1Distance = Math.max(2, Number(lod1DistEl?.value) || preset.lod1Distance);
+    const lod2Distance = Math.max(lod1Distance + 2, Number(lod2DistEl?.value) || preset.lod2Distance);
+    const lod1Ratio = Math.max(0.15, Math.min(0.85, (Number(lod1RatioEl?.value) || 50) / 100));
+    const lod2Ratio = Math.max(0.08, Math.min(lod1Ratio - 0.05, (Number(lod2RatioEl?.value) || 22) / 100));
+
+    if (lod1DistEl) lod1DistEl.value = String(Math.round(lod1Distance));
+    if (lod2DistEl) lod2DistEl.value = String(Math.round(lod2Distance));
+
+    const stats = generateAutoLodsForModel(activeModelRoot, {
+      target: activeTarget,
+      lod1Distance,
+      lod2Distance,
+      lod1Ratio,
+      lod2Ratio,
+      camera,
+    });
+
+    if (stats.lodGroupCount === 0) {
+      showFeedback(
+        'Mesh already ultra-low poly (<16 triangles) — no LOD reduction needed.',
+        'info'
+      );
+      syncLodUi(false);
+      return;
+    }
+
+    if (selectedNode && !selectedNode.parent) {
+      selectedNode = stats.primaryMesh || activeModelRoot;
+    }
+
+    const freshReport = verifySceneGraphIntegrity(activeModelRoot, {
+      fileName: sourceInputEl?.value || activeSourceName || 'Active_Model',
+      target: activeTarget,
+      animations: activeAnimations,
+      phase: 'post-auto-lod',
+    });
+    activeModelRoot.userData.integrityReport = freshReport;
+    setIntegrityReport(freshReport, false);
+    setupAnimationMixer();
+    updateSkeletonStatusAndDiagnostics();
+    rebuildHelpers();
+    renderOutliner();
+    syncLodUi(false);
+    editorDirty = true;
+
+    const msg = `Generated ${stats.lodGroupCount} Auto-LOD group(s): LOD0 ${stats.lod0Tris.toLocaleString()} → LOD1 ${stats.lod1Tris.toLocaleString()} (${stats.lod1Distance}m) → LOD2 ${stats.lod2Tris.toLocaleString()} tris (${stats.lod2Distance}m, -${stats.reductionPct}%).`;
+    showFeedback(msg, 'gold');
+    onLog?.(`⚡ Auto-LOD: ${msg} (${activeSourceName})`, 'special');
+  }
+
+  function runClearAutoLods() {
+    if (!activeModelRoot) return;
+    const count = unwrapAutoLods(activeModelRoot);
+    if (count > 0) {
+      setupAnimationMixer();
+      updateSkeletonStatusAndDiagnostics();
+      rebuildHelpers();
+      renderOutliner();
+      syncLodUi(false);
+      editorDirty = true;
+      showFeedback(`Removed ${count} Auto-LOD container(s), restoring base LOD0 meshes.`, 'info');
+    }
+  }
+
+  btnAutoLodEl?.addEventListener('click', runAutoLodGeneration);
+  btnAutoLodPanelEl?.addEventListener('click', runAutoLodGeneration);
+  btnClearLodEl?.addEventListener('click', runClearAutoLods);
+
+  // Vertex Painter & Procedural Blending Bindings
+  function syncVertexPainterInputs() {
+    const scopeMesh = !vpScopeAll && selectedNode?.isMesh ? selectedNode : null;
+    const state = inspectModelVertexPaintState(activeModelRoot, scopeMesh);
+    vpBlendMode = state.blendMode || 'tint';
+    vpBlendStrength = state.blendStrength ?? 0.9;
+    vpBlendNoise = state.noiseScale ?? 5.5;
+
+    if (vpToggleBrushEl) {
+      vpToggleBrushEl.classList.toggle('is-active', vpBrushEnabled);
+      vpToggleBrushEl.textContent = vpBrushEnabled
+        ? 'BRUSH: PAINT ACTIVE (DRAG MESH)'
+        : 'BRUSH PAUSED (ORBIT ONLY)';
+    }
+    viewportHostEl?.classList.toggle('is-painting', activeTab === 'vertex' && vpBrushEnabled);
+
+    for (const btn of vpModeBtns) {
+      btn.classList.toggle('is-active', btn.dataset.meVpMode === vpMode);
+    }
+    if (vpColorEl) vpColorEl.value = vpColorHex;
+    if (vpRadiusEl) vpRadiusEl.value = vpBrushRadius.toFixed(2);
+    if (vpRadiusValEl) vpRadiusValEl.textContent = `${vpBrushRadius.toFixed(2)}m`;
+    if (vpStrengthEl) vpStrengthEl.value = vpBrushStrength.toFixed(2);
+    if (vpStrengthValEl) vpStrengthValEl.textContent = vpBrushStrength.toFixed(2);
+    if (vpFalloffEl) vpFalloffEl.value = vpBrushFalloff.toFixed(2);
+    if (vpFalloffValEl) vpFalloffValEl.textContent = vpBrushFalloff.toFixed(2);
+
+    if (vpBlendModeEl) vpBlendModeEl.value = vpBlendMode;
+    if (vpBlendHintEl) {
+      vpBlendHintEl.textContent =
+        VERTEX_BLEND_MODES[vpBlendMode]?.hint || VERTEX_BLEND_MODES.tint.hint;
+    }
+    if (vpBlendStrengthEl) vpBlendStrengthEl.value = vpBlendStrength.toFixed(2);
+    if (vpBlendStrengthValEl) vpBlendStrengthValEl.textContent = vpBlendStrength.toFixed(2);
+    if (vpBlendNoiseEl) vpBlendNoiseEl.value = vpBlendNoise.toFixed(1);
+    if (vpBlendNoiseValEl) vpBlendNoiseValEl.textContent = vpBlendNoise.toFixed(1);
+    if (btnVpUndoEl) btnVpUndoEl.disabled = vpUndoStack.length === 0;
+
+    if (vpDiagEl) {
+      if (!activeModelRoot || state.totalVertices === 0) {
+        vpDiagEl.textContent = 'No mesh loaded to paint vertex colors.';
+      } else {
+        const targetText = scopeMesh ? `"${scopeMesh.name || 'Part'}"` : 'All Primary Meshes';
+        vpDiagEl.textContent = `${targetText} · ${state.totalVertices.toLocaleString()} verts · ${
+          state.hasVertexColors ? 'COLOR_0 Active' : 'Ready (Init on Paint)'
+        } · Shader: ${VERTEX_BLEND_MODES[vpBlendMode]?.label || 'Standard Tint'}`;
+      }
+    }
+  }
+
+  function applyCurrentBlendMode() {
+    if (!activeModelRoot) return;
+    const scopeMesh = !vpScopeAll && selectedNode?.isMesh ? selectedNode : null;
+    applyVertexBlendModeToModel(activeModelRoot, {
+      scopeMesh,
+      mode: vpBlendMode,
+      strength: vpBlendStrength,
+      noiseScale: vpBlendNoise,
+    });
+    editorDirty = true;
+    syncVertexPainterInputs();
+  }
+
+  vpToggleBrushEl?.addEventListener('click', () => {
+    vpBrushEnabled = !vpBrushEnabled;
+    if (!vpBrushEnabled && vpBrushCursor) vpBrushCursor.visible = false;
+    syncVertexPainterInputs();
+  });
+
+  vpScopeAllEl?.addEventListener('change', (e) => {
+    vpScopeAll = Boolean(e.target.checked);
+    syncVertexPainterInputs();
+  });
+
+  vpModeBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      vpMode = btn.dataset.meVpMode || 'paint';
+      vpBrushEnabled = true;
+      syncVertexPainterInputs();
+    });
+  });
+
+  vpColorEl?.addEventListener('input', (e) => {
+    vpColorHex = e.target.value || '#ffffff';
+    vpMode = 'paint';
+    vpBrushEnabled = true;
+    syncVertexPainterInputs();
+  });
+
+  vpSwatchBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      vpColorHex = btn.dataset.meVpSwatch || '#ff0000';
+      vpMode = 'paint';
+      vpBrushEnabled = true;
+      syncVertexPainterInputs();
+    });
+  });
+
+  vpRadiusEl?.addEventListener('input', (e) => {
+    vpBrushRadius = Math.max(0.04, Number(e.target.value) || 0.34);
+    if (vpRadiusValEl) vpRadiusValEl.textContent = `${vpBrushRadius.toFixed(2)}m`;
+    if (vpBrushCursor?.visible) vpBrushCursor.scale.setScalar(vpBrushRadius);
+  });
+
+  vpStrengthEl?.addEventListener('input', (e) => {
+    vpBrushStrength = Math.max(0.05, Number(e.target.value) || 0.68);
+    if (vpStrengthValEl) vpStrengthValEl.textContent = vpBrushStrength.toFixed(2);
+  });
+
+  vpFalloffEl?.addEventListener('input', (e) => {
+    vpBrushFalloff = Math.max(0, Number(e.target.value) || 0.65);
+    if (vpFalloffValEl) vpFalloffValEl.textContent = vpBrushFalloff.toFixed(2);
+  });
+
+  btnVpUndoEl?.addEventListener('click', () => {
+    const entry = vpUndoStack.pop();
+    if (!entry) return;
+    if (restoreVertexColorSnapshot(entry.mesh, entry.data)) {
+      editorDirty = true;
+      syncVertexPainterInputs();
+      showFeedback(`Undid vertex paint stroke on "${entry.mesh.name || 'Mesh'}".`, 'info');
+    }
+  });
+
+  btnVpFillEl?.addEventListener('click', () => {
+    if (!activeModelRoot) return;
+    const scopeMesh = !vpScopeAll && selectedNode?.isMesh ? selectedNode : null;
+    const targets = scopeMesh ? [scopeMesh] : getPrimaryMeshes(activeModelRoot);
+    if (targets.length === 1) {
+      const snap = captureVertexColorSnapshot(targets[0]);
+      if (snap) {
+        vpUndoStack.push({ mesh: targets[0], data: snap });
+        if (vpUndoStack.length > 18) vpUndoStack.shift();
+      }
+    }
+    const count = fillModelVertexColors(activeModelRoot, {
+      scopeMesh,
+      colorHex: vpColorHex,
+    });
+    if (count > 0) {
+      editorDirty = true;
+      syncVertexPainterInputs();
+      showFeedback(`Filled ${count} mesh(es) with vertex color ${vpColorHex.toUpperCase()}.`, 'gold');
+    }
+  });
+
+  btnVpResetEl?.addEventListener('click', () => {
+    if (!activeModelRoot) return;
+    const scopeMesh = !vpScopeAll && selectedNode?.isMesh ? selectedNode : null;
+    const targets = scopeMesh ? [scopeMesh] : getPrimaryMeshes(activeModelRoot);
+    if (targets.length === 1) {
+      const snap = captureVertexColorSnapshot(targets[0]);
+      if (snap) {
+        vpUndoStack.push({ mesh: targets[0], data: snap });
+        if (vpUndoStack.length > 18) vpUndoStack.shift();
+      }
+    }
+    const count = fillModelVertexColors(activeModelRoot, {
+      scopeMesh,
+      colorHex: '#ffffff',
+    });
+    if (count > 0) {
+      editorDirty = true;
+      syncVertexPainterInputs();
+      showFeedback(`Cleared vertex colors back to neutral white across ${count} mesh(es).`, 'info');
+    }
+  });
+
+  vpBlendModeEl?.addEventListener('change', (e) => {
+    vpBlendMode = e.target.value || 'tint';
+    applyCurrentBlendMode();
+    showFeedback(
+      `Applied shader mode: ${VERTEX_BLEND_MODES[vpBlendMode]?.label || vpBlendMode}. Paint R/G/B/Dark masks to preview!`,
+      'gold'
+    );
+  });
+
+  vpBlendStrengthEl?.addEventListener('input', (e) => {
+    vpBlendStrength = Math.max(0, Number(e.target.value) || 0.9);
+    if (vpBlendStrengthValEl) vpBlendStrengthValEl.textContent = vpBlendStrength.toFixed(2);
+    applyCurrentBlendMode();
+  });
+
+  vpBlendNoiseEl?.addEventListener('input', (e) => {
+    vpBlendNoise = Math.max(1, Number(e.target.value) || 5.5);
+    if (vpBlendNoiseValEl) vpBlendNoiseValEl.textContent = vpBlendNoise.toFixed(1);
+    applyCurrentBlendMode();
+  });
+
   // Bone & Animation Bindings
   boneSelectEl?.addEventListener('change', (e) => {
     const bones = inspectModelSkeleton(activeModelRoot).bones;
@@ -2415,6 +2991,10 @@ export function createModelAssetEditor({
   function close() {
     if (!modalEl) return;
     openState = false;
+    isPaintingStroke = false;
+    wasPaintingStroke = false;
+    if (vpBrushCursor) vpBrushCursor.visible = false;
+    if (controls) controls.enabled = true;
     resetAnimationPoseCleanly();
     stopRenderLoop();
     modalEl.classList.add('hidden');
