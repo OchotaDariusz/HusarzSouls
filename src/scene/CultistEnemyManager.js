@@ -679,6 +679,8 @@ export function createCultistEnemyManager(scene, arena) {
         enemy.enemySlashMat.opacity = 0;
         enemy.staggerRingMat.opacity = 0;
         enemy.telegraphRing.visible = false;
+        enemy.telegraphRing.scale.setScalar(enemy.scale);
+        enemy.telegraphMat.color.setHex(0xb83828);
         enemy.enemySlashMesh.visible = false;
         enemy.staggerRingMesh.visible = false;
         return dmg;
@@ -1023,7 +1025,17 @@ export function createCultistEnemyManager(scene, arena) {
         const targetYaw = Math.atan2(tmpToPlayer.x, tmpToPlayer.z);
         e.facingYaw = lerpAngle(e.facingYaw, targetYaw, dt * 5.0);
         const p = 1 - Math.max(0, e.stateTimer / e.windupDuration);
-        e.telegraphMat.opacity = 0.25 + p * 0.72;
+        // Subtle realism telegraph: dark ember ring contracts inward, shifting to a crisp amber glint in the final parry window
+        const inParryGlint = p >= 0.66;
+        const ringScale = e.scale * (1.28 - p * 0.42);
+        e.telegraphRing.scale.setScalar(ringScale);
+        if (inParryGlint) {
+          e.telegraphMat.color.setHex(0xffd98a);
+          e.telegraphMat.opacity = 0.58 + (p - 0.66) * 0.95;
+        } else {
+          e.telegraphMat.color.setHex(0xb83828);
+          e.telegraphMat.opacity = 0.18 + p * 0.46;
+        }
         e.billboardMesh.position.y = p * 0.12;
         e.billboardMesh.rotation.z = -0.1 * p;
 
@@ -1031,6 +1043,8 @@ export function createCultistEnemyManager(scene, arena) {
           e.state = 'strike';
           e.stateTimer = e.strikeDuration;
           e.telegraphMat.opacity = 0;
+          e.telegraphRing.scale.setScalar(e.scale);
+          e.telegraphMat.color.setHex(0xb83828);
           // Lunge slightly forward on strike
           e.knockVel.copy(tmpToPlayer).multiplyScalar(e.isBoss ? 5.2 : 3.8);
         }

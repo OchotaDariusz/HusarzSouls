@@ -244,6 +244,9 @@
             >
               <span class="deaths-skull" aria-hidden="true">☠</span> DEATHS <span id="hud-deaths-count">0</span>
             </button>
+            <div id="hud-gamepad-badge" class="hud-gamepad-badge hidden" title="PlayStation Controller Connected">
+              <span class="gamepad-dot" aria-hidden="true"></span> PS PAD
+            </div>
             <div id="hud-lock-hint" class="hud-mini-hint">CLICK ARENA TO LOCK MOUSE · [Q] TARGET</div>
             <button
               id="btn-open-practice"
@@ -494,7 +497,7 @@
           </div>
         </div>
 
-        <div class="hud-controls-strip">
+        <div id="hud-controls-strip" class="hud-controls-strip">
           <span><kbd>WASD</kbd> Move</span>
           <span><kbd>SPACE</kbd> 8-Way Roll</span>
           <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Shield Block</span>

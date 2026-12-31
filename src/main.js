@@ -21,6 +21,7 @@ import { createGameAssetManager } from './assets/GameAssetManager.js';
 import { createVfxPreloader } from './assets/VfxPreloader.js';
 import { createArmorySystem } from './systems/ArmorySystem.js';
 import { createRunRecords } from './systems/RunRecords.js';
+import { createGamepadInput } from './systems/GamepadInput.js';
 import { VFX_LIMITS, createVfxEventBudget } from './systems/VfxBudget.js';
 
 const SOUL_SPECIAL_COST = 35;
@@ -828,6 +829,7 @@ async function initHusarSouls() {
 
   // Third-person camera state
   const startingPitch = () => arena.getWorldMap() === 'volcano' ? 0.16 : 0.34;
+  const BASE_CAMERA_FOV = 56;
   const camState = {
     yaw: Math.PI, // behind player at -Z looking toward +Z
     pitch: startingPitch(),
@@ -835,8 +837,36 @@ async function initHusarSouls() {
     pos: new THREE.Vector3(0, 2.8, -8.5),
     lookAt: new THREE.Vector3(0, 1.3, 0),
     shake: 0,
+    shakePhase: 0,
+    fovPunch: 0,
     lockedEnemy: null,
   };
+
+  const gamepad = createGamepadInput();
+  let gamepadState = gamepad.poll();
+  let hitstopTimer = 0;
+
+  function triggerCombatImpact({
+    hitstop = 0,
+    shake = 0,
+    fov = 0,
+    rumbleStrong = 0,
+    rumbleWeak = 0,
+    rumbleMs = 65,
+  } = {}) {
+    if (hitstop > 0) {
+      hitstopTimer = Math.max(hitstopTimer, Math.min(0.06, hitstop));
+    }
+    if (shake > 0) {
+      camState.shake = Math.max(camState.shake, Math.min(0.26, shake));
+    }
+    if (fov > 0) {
+      camState.fovPunch = Math.max(camState.fovPunch, Math.min(1.6, fov));
+    }
+    if (gamepadState.connected && (rumbleStrong > 0 || rumbleWeak > 0)) {
+      gamepad.rumble({ strong: rumbleStrong, weak: rumbleWeak, durationMs: rumbleMs });
+    }
+  }
 
   // -------------------------------------------------------------------------
   // 4. LOADING OVERLAY & HUD SETUP
@@ -1329,8 +1359,15 @@ async function initHusarSouls() {
     }
 
     audio.playSoulShatter();
-    hud.triggerWhiteFlash(0.24);
-    camState.shake = Math.max(camState.shake, isBoss ? 0.34 : 0.24);
+    hud.triggerWhiteFlash(0.09);
+    triggerCombatImpact({
+      hitstop: isBoss ? 0.052 : 0.034,
+      shake: isBoss ? 0.24 : 0.16,
+      fov: isBoss ? 1.4 : 0.9,
+      rumbleStrong: isBoss ? 0.55 : 0.35,
+      rumbleWeak: 0.28,
+      rumbleMs: 110,
+    });
 
     // 3D Explosion of Particles + Expanding Shatter Shockwave Ring
     spawnSpectralParticles(worldPos, isBoss ? 3.2 : 2.35, isBoss ? 72 : 48, 'soul', { priority: true });
@@ -2308,6 +2345,7 @@ async function initHusarSouls() {
   }
 
   window.addEventListener('keydown', (e) => {
+    gamepad.markKeyboardUsed();
     const tag = e.target?.tagName;
     const isTypingInField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     const welcomeVisible = !document
@@ -2564,17 +2602,21 @@ async function initHusarSouls() {
   const tmpUp = new THREE.Vector3(0, 1, 0);
 
   function computeEightWayMoveVector() {
-    const fwdInput = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-    const rightInput = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+    const kbFwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+    const kbRight = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+    const gpFwd = gamepadState.connected ? gamepadState.moveY : 0;
+    const gpRight = gamepadState.connected ? gamepadState.moveX : 0;
+    const fwdInput = kbFwd !== 0 ? kbFwd : gpFwd;
+    const rightInput = kbRight !== 0 ? kbRight : gpRight;
     tmpDesiredMove.set(0, 0, 0);
-    if (fwdInput === 0 && rightInput === 0) {
+    if (Math.abs(fwdInput) < 0.01 && Math.abs(rightInput) < 0.01) {
       return tmpDesiredMove;
     }
     tmpCamFwd.set(-Math.sin(camState.yaw), 0, -Math.cos(camState.yaw)).normalize();
     tmpCamRight.crossVectors(tmpCamFwd, tmpUp).normalize();
     tmpDesiredMove.addScaledVector(tmpCamFwd, fwdInput);
     tmpDesiredMove.addScaledVector(tmpCamRight, rightInput);
-    if (tmpDesiredMove.lengthSq() > 0.001) {
+    if (tmpDesiredMove.lengthSq() > 1.0) {
       tmpDesiredMove.normalize();
     }
     return tmpDesiredMove;
@@ -2615,7 +2657,14 @@ async function initHusarSouls() {
           notifyAchievements(runRecords.recordParry({ wave: gameState.wave }));
         }
         const parrySoul = grantSoulAndCurrency({ meterBase: 20, purseBonus: 6 });
-        camState.shake = Math.max(camState.shake, 0.28);
+        triggerCombatImpact({
+          hitstop: 0.048,
+          shake: 0.19,
+          fov: 1.2,
+          rumbleStrong: 0.55,
+          rumbleWeak: 0.35,
+          rumbleMs: 115,
+        });
         triggerKnightShockwave(0xffe066, 0.38, false, { priority: true });
 
         // Compute clash point between player guard and enemy strike for radial parry impact
@@ -2672,7 +2721,14 @@ async function initHusarSouls() {
       player.stamina = Math.max(0, player.stamina - blockStamCost);
       player.hp = Math.max(0, player.hp - chipDmg);
       audio.playBlock(false);
-      camState.shake = 0.09;
+      triggerCombatImpact({
+        hitstop: 0.02,
+        shake: 0.075,
+        fov: 0.35,
+        rumbleStrong: 0.18,
+        rumbleWeak: 0.12,
+        rumbleMs: 55,
+      });
       tmpVfxOrigin.set(player.pos.x, 1.1, player.pos.z);
       spawnSparks(tmpVfxOrigin, defenseBuffActive ? 0xffe284 : 0xffd27a, 12);
       hud.logCombatEvent(
@@ -2684,7 +2740,14 @@ async function initHusarSouls() {
       // Unblocked incoming hit
       player.hp = Math.max(0, player.hp - mitigatedIncoming);
       player.hurtTimer = defenseBuffActive ? 0.08 : 0.28;
-      camState.shake = defenseBuffActive ? 0.1 : 0.22;
+      triggerCombatImpact({
+        hitstop: defenseBuffActive ? 0.016 : 0.032,
+        shake: defenseBuffActive ? 0.08 : 0.17,
+        fov: defenseBuffActive ? 0.4 : 0.9,
+        rumbleStrong: defenseBuffActive ? 0.2 : 0.46,
+        rumbleWeak: 0.25,
+        rumbleMs: 95,
+      });
       audio.playPlayerHurt();
       hud.triggerBloodSplatter(Math.min(1.25, 0.75 + mitigatedIncoming / 35));
       tmpVfxOrigin.set(player.pos.x, 1.05, player.pos.z);
@@ -2976,8 +3039,15 @@ async function initHusarSouls() {
 
         if (wasStaggered) {
           audio.playShatter();
-          hud.triggerWhiteFlash(0.28);
-          camState.shake = Math.max(camState.shake, 0.2);
+          hud.triggerWhiteFlash(0.09);
+          triggerCombatImpact({
+            hitstop: 0.052,
+            shake: 0.15,
+            fov: 1.0,
+            rumbleStrong: 0.35,
+            rumbleWeak: 0.25,
+            rumbleMs: 90,
+          });
           tmpVfxOrigin.set(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z);
           spawnSparks(tmpVfxOrigin, 0xf2fbff, 22);
         }
@@ -3056,7 +3126,14 @@ async function initHusarSouls() {
           );
         } else if (isWeaponCrit) {
           audio.playCriticalHit();
-          camState.shake = Math.max(camState.shake, 0.16);
+          triggerCombatImpact({
+            hitstop: 0.042,
+            shake: 0.13,
+            fov: 0.8,
+            rumbleStrong: 0.28,
+            rumbleWeak: 0.2,
+            rumbleMs: 75,
+          });
           tmpVfxOrigin.set(enemy.root.position.x, 1.15 * enemy.scale, enemy.root.position.z);
           spawnSparks(tmpVfxOrigin, 0xffb838, 20);
           hud.logCombatEvent(
@@ -3065,7 +3142,14 @@ async function initHusarSouls() {
           );
         } else {
           audio.playHit(strike.step, strike.step >= 4);
-          camState.shake = Math.max(camState.shake, 0.06 + strike.step * 0.028);
+          triggerCombatImpact({
+            hitstop: strike.step >= 4 ? 0.036 : 0.02,
+            shake: 0.045 + strike.step * 0.02,
+            fov: strike.step === 5 ? 0.75 : 0.22 + strike.step * 0.06,
+            rumbleStrong: 0.1 + strike.step * 0.04,
+            rumbleWeak: 0.08 + strike.step * 0.02,
+            rumbleMs: 45 + strike.step * 8,
+          });
           tmpVfxOrigin.set(enemy.root.position.x, 1.1 * enemy.scale, enemy.root.position.z);
           spawnSparks(tmpVfxOrigin, strike.slashColor, 12 + strike.step * 2);
           const isFinisher = strike.step === 5;
@@ -3079,14 +3163,21 @@ async function initHusarSouls() {
           enemy.justBecameRiposteVulnerable = false;
           enemy.justStaggered = false;
           audio.playRiposteOpen();
-          camState.shake = Math.max(camState.shake, 0.28);
+          triggerCombatImpact({
+            hitstop: 0.056,
+            shake: 0.22,
+            fov: 1.35,
+            rumbleStrong: 0.52,
+            rumbleWeak: 0.35,
+            rumbleMs: 120,
+          });
           tmpVfxOrigin.set(enemy.root.position.x, 1.35 * enemy.scale, enemy.root.position.z);
           spawnSparks(tmpVfxOrigin, 0xffe45e, 28, { priority: true });
           hud.showBanner('STUN BROKEN — CRITICAL RIPOSTE OPEN!', 2200);
           hud.logCombatEvent(`✦ STUN BROKEN! ${enemy.name} vulnerable to Riposte!`, 'critical');
         } else if (enemy.justStaggered) {
           enemy.justStaggered = false;
-          camState.shake = Math.max(camState.shake, 0.14);
+          triggerCombatImpact({ shake: 0.11, fov: 0.45, rumbleWeak: 0.18, rumbleMs: 55 });
           hud.logCombatEvent(`⚡ Staggered ${enemy.name}!`, 'system');
         }
 
@@ -3183,7 +3274,7 @@ async function initHusarSouls() {
         });
         if (wasStaggered) {
           audio.playShatter();
-          hud.triggerWhiteFlash(0.28);
+          hud.triggerWhiteFlash(0.09);
           tmpVfxOrigin.set(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z);
           spawnSparks(tmpVfxOrigin, 0xf2fbff, hitCount <= 2 ? 14 : 6);
         }
@@ -3298,6 +3389,92 @@ async function initHusarSouls() {
     const rawDt = Math.min(0.05, (now - lastTime) * 0.001);
     lastTime = now;
 
+    gamepadState = gamepad.poll();
+    hud.setGamepadState({
+      connected: gamepadState.connected,
+      usePlayStationPrompts: gamepad.shouldShowPlayStationPrompts(),
+    });
+
+    if (gamepadState.connected) {
+      const welcomeVisible = !document
+        .getElementById('welcome-dialog-overlay')
+        ?.classList.contains('hidden');
+      if (welcomeVisible && (gamepadState.confirm || gamepadState.menu)) {
+        audio.unlock();
+        startOrResumeGame();
+      } else if (gameState.dead && gamepadState.confirm) {
+        audio.unlock();
+        respawnAtBonfire();
+      } else if (gamepadState.back && !welcomeVisible && !gameState.dead) {
+        if (hud.isPlayerMenuOpen()) {
+          hud.setPlayerMenuVisible(false);
+          resumeIfNoModalOpen();
+        } else if (hud.isSanctuaryModalOpen()) {
+          hud.setSanctuaryModalVisible(false);
+          resumeIfNoModalOpen();
+        } else if (hud.isSettingsModalOpen()) {
+          hud.setSettingsModalVisible(false);
+          resumeIfNoModalOpen();
+        } else if (hud.isDeathSummaryModalOpen()) {
+          hud.setDeathSummaryModalVisible(false);
+          resumeIfNoModalOpen();
+        }
+      } else if (!welcomeVisible && !gameState.dead) {
+        if (gamepadState.menu) {
+          if (hud.isPlayerMenuOpen() && hud.getActivePlayerMenuTab() === 'stats') {
+            hud.setPlayerMenuVisible(false);
+            resumeIfNoModalOpen();
+          } else {
+            gameState.paused = true;
+            safeExitPointerLock();
+            hud.setPlayerMenuVisible(true, 'stats');
+          }
+        } else if (gamepadState.records) {
+          if (hud.isPlayerMenuOpen() && hud.getActivePlayerMenuTab() === 'records') {
+            hud.setPlayerMenuVisible(false);
+            resumeIfNoModalOpen();
+          } else {
+            gameState.paused = true;
+            safeExitPointerLock();
+            hud.setPlayerMenuVisible(true, 'records');
+          }
+        }
+      }
+
+      if (!gameState.paused && !gameState.dead) {
+        if (gamepadState.attack) triggerMainAttack();
+        if (gamepadState.roll) triggerRoll();
+        if (gamepadState.skill) triggerSoulSpecial();
+        if (gamepadState.estus) triggerEstusFlask();
+        if (gamepadState.cycleSkillLeft || gamepadState.cycleSkillRight) cycleActiveSkill();
+        if (gamepadState.lockOn) toggleLockOn();
+        if (gamepadState.sanctuary) openSanctuaryForNpc(findNearestNpc());
+        if (gamepadState.interact) {
+          const nearNpc = findNearestNpc();
+          if (isPlayerNearSoulEcho()) {
+            triggerRetrieveSoulEcho();
+          } else if (nearNpc) {
+            openSanctuaryForNpc(nearNpc);
+          } else {
+            triggerBonfireRest();
+          }
+        }
+        if (gamepadState.justPressedBlock) {
+          player.blockStartTime = performance.now() * 0.001;
+        }
+        if (Math.abs(gamepadState.lookX) > 0.01) {
+          camState.yaw -= gamepadState.lookX * 2.8 * rawDt;
+        }
+        if (Math.abs(gamepadState.lookY) > 0.01) {
+          camState.pitch = THREE.MathUtils.clamp(
+            camState.pitch + gamepadState.lookY * 1.9 * rawDt,
+            0.08,
+            0.92
+          );
+        }
+      }
+    }
+
     let timeScale = 1.0;
     if (!gameState.paused && !gameState.dead && parrySlowMoTimer > 0) {
       parrySlowMoTimer = Math.max(0, parrySlowMoTimer - rawDt);
@@ -3306,6 +3483,10 @@ async function initHusarSouls() {
         slowP < 0.28
           ? 0.14
           : THREE.MathUtils.lerp(0.14, 1.0, THREE.MathUtils.smoothstep(slowP, 0.28, 1.0));
+    }
+    if (!gameState.paused && !gameState.dead && hitstopTimer > 0) {
+      hitstopTimer = Math.max(0, hitstopTimer - rawDt);
+      timeScale = Math.min(timeScale, 0.08);
     }
     const dt = rawDt * timeScale;
     elapsed += dt;
@@ -3421,8 +3602,8 @@ async function initHusarSouls() {
       if (keys.has('ArrowUp')) camState.pitch = Math.max(0.08, camState.pitch - 1.4 * dt);
       if (keys.has('ArrowDown')) camState.pitch = Math.min(0.92, camState.pitch + 1.4 * dt);
 
-      // Update Shield Block hold state (LeftShift OR Right Mouse Button) & exact Parry initiation time
-      const holdingBlock = keys.has('ShiftLeft') || mouseRightDown;
+      // Update Shield Block hold state (LeftShift OR Right Mouse Button OR PlayStation L1/L2) & exact Parry initiation time
+      const holdingBlock = keys.has('ShiftLeft') || mouseRightDown || gamepadState.holdingBlock;
       player.isBlocking =
         holdingBlock &&
         !player.isRolling &&
@@ -3763,9 +3944,21 @@ async function initHusarSouls() {
 
     camera.position.copy(camState.pos);
     if (camState.shake > 0.002) {
-      camera.position.x += (Math.random() - 0.5) * camState.shake;
-      camera.position.y += (Math.random() - 0.5) * camState.shake;
-      camState.shake *= Math.pow(0.001, dt);
+      camState.shakePhase += rawDt * 42;
+      camera.position.x += Math.sin(camState.shakePhase * 1.13) * camState.shake * 0.72;
+      camera.position.y += Math.cos(camState.shakePhase * 1.67) * camState.shake * 0.58;
+      camState.shake *= Math.pow(0.0008, rawDt);
+      if (camState.shake <= 0.002) camState.shake = 0;
+    }
+    if (camState.fovPunch > 0.01) {
+      camera.fov = BASE_CAMERA_FOV + camState.fovPunch;
+      camera.updateProjectionMatrix();
+      camState.fovPunch *= Math.pow(0.0006, rawDt);
+      if (camState.fovPunch <= 0.01) {
+        camState.fovPunch = 0;
+        camera.fov = BASE_CAMERA_FOV;
+        camera.updateProjectionMatrix();
+      }
     }
     camera.lookAt(camState.lookAt);
 

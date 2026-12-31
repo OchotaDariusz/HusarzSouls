@@ -9,6 +9,7 @@ import {
 } from './RpgIcons.js';
 import { VFX_LIMITS, createVfxEventBudget } from '../systems/VfxBudget.js';
 import { formatRunDuration } from '../systems/RunRecords.js';
+import { PLAYSTATION_PROMPTS } from '../systems/GamepadInput.js';
 
 const BESTIARY_DEFEATS_STORAGE_KEY = 'husar_souls_bestiary_defeats_v1';
 const ONBOARDING_DISMISSED_STORAGE_KEY = 'husar_souls_onboarding_dismissed_v1';
@@ -340,6 +341,8 @@ export function createCombatHud({
   const achievementToastStackEl = document.getElementById('achievement-toast-stack');
   const onboardingTipEl = document.getElementById('hud-onboarding-tip');
   const btnDismissOnboardingEl = document.getElementById('btn-dismiss-onboarding');
+  const gamepadBadgeEl = document.getElementById('hud-gamepad-badge');
+  const controlsStripEl = document.getElementById('hud-controls-strip');
 
   const hudRootEl = document.getElementById('hud-root');
   const modelEditorModalEl = document.getElementById('model-editor-modal');
@@ -2998,6 +3001,45 @@ export function createCombatHud({
     }, 4200);
   }
 
+  function setGamepadState({ connected = false, usePlayStationPrompts = false } = {}) {
+    if (gamepadBadgeEl) {
+      gamepadBadgeEl.classList.toggle('hidden', !connected);
+    }
+    if (!controlsStripEl) return;
+    const mode = usePlayStationPrompts ? 'ps' : 'kb';
+    if (controlsStripEl.dataset.inputMode === mode) return;
+    controlsStripEl.dataset.inputMode = mode;
+    if (mode === 'ps') {
+      controlsStripEl.innerHTML = `
+        <span><kbd>${PLAYSTATION_PROMPTS.move}</kbd> Move</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.camera}</kbd> Camera</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.roll}</kbd> Roll</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.block}</kbd> Block / Parry</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.attack}</kbd> 5-Hit Combo</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.skill}</kbd> Skill</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.estus}</kbd> Estus</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.cycleSkill}</kbd> Swap Skill</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.interact}</kbd> Bonfire / NPC</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.lockOn}</kbd> Lock-On</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.menu}</kbd> Menu</span>
+        <span><kbd>${PLAYSTATION_PROMPTS.records}</kbd> Records</span>
+      `;
+    } else {
+      controlsStripEl.innerHTML = `
+        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>SPACE</kbd> 8-Way Roll</span>
+        <span><kbd>L-SHIFT</kbd> / <kbd>RMB</kbd> Shield Block</span>
+        <span><kbd>R-SHIFT</kbd> / <kbd>LMB</kbd> 5-Hit Combo</span>
+        <span><kbd>E</kbd> Active Skill</span>
+        <span><kbd>H</kbd> Estus Flask</span>
+        <span><kbd>R</kbd> / <kbd>1-3</kbd> Swap Skill</span>
+        <span><kbd>F</kbd> Bonfire / NPC</span>
+        <span><kbd>B</kbd> Sanctuary</span>
+        <span><kbd>Q</kbd> Lock-On</span>
+      `;
+    }
+  }
+
   function updatePreloader({ progress = 0, label = '', done = false } = {}) {
     const pct = Math.max(0, Math.min(100, Math.round(progress)));
     if (preloaderTextEl && label) preloaderTextEl.textContent = label;
@@ -4891,6 +4933,7 @@ export function createCombatHud({
     setSettingsModalVisible,
     isSettingsModalOpen,
     syncSettingsUi,
+    setGamepadState,
     showAchievementToast,
     dismissOnboardingTip,
     syncModalAccessibilityState,
