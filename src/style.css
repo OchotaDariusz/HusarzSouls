@@ -230,7 +230,7 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 22px 26px;
+  padding: 10px 12px;
 }
 
 /* Top Bar */
@@ -238,7 +238,8 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 24px;
+  gap: 12px;
+  width: 100%;
 }
 
 /* TOP-LEFT: Circular Minimap, Vitality, Soul Meter, and Stamina */
@@ -246,30 +247,31 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
-  max-width: 520px;
+  gap: 5px;
+  max-width: min(370px, 44vw);
+  flex-shrink: 1;
 }
 
 .hud-top-left-row {
   display: flex;
   flex-direction: row;
   align-items: flex-start;
-  gap: 14px;
+  gap: 8px;
 }
 
 .hud-bars-column {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
-  width: min(310px, 34vw);
-  min-width: 215px;
+  gap: 5px;
+  width: min(244px, 28vw);
+  min-width: 180px;
 }
 
 .hud-minimap-wrap {
   position: relative;
-  width: 134px;
-  height: 134px;
+  width: 96px;
+  height: 96px;
   flex-shrink: 0;
   border-radius: 50%;
   background: radial-gradient(
@@ -331,16 +333,16 @@ body {
 .minimap-radius-tag {
   position: absolute;
   left: 50%;
-  bottom: -10px;
+  bottom: -8px;
   transform: translateX(-50%);
-  padding: 1px 7px;
+  padding: 0 5px;
   border-radius: 3px;
   background: rgba(10, 9, 14, 0.84);
   border: 1px solid rgba(206, 162, 92, 0.42);
   font-family: 'JetBrains Mono', monospace;
-  font-size: 9px;
+  font-size: 7.5px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: #e9d2a2;
   white-space: nowrap;
 }
@@ -349,27 +351,27 @@ body {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  background: linear-gradient(135deg, rgba(12, 10, 16, 0.72) 0%, rgba(18, 15, 24, 0.45) 100%);
+  gap: 4px;
+  padding: 6px 8px;
+  background: linear-gradient(135deg, rgba(12, 10, 16, 0.68) 0%, rgba(18, 15, 24, 0.42) 100%);
   border: 1px solid rgba(196, 152, 82, 0.28);
-  border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(6px);
+  border-radius: 5px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(5px);
 }
 
 .bar-row {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .bar-label-row {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
+  font-size: 9px;
+  letter-spacing: 0.08em;
 }
 
 .bar-tag {
@@ -414,7 +416,7 @@ body {
 
 .bar-value {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
+  font-size: 9.5px;
   font-weight: 600;
   color: #d6cec0;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
@@ -428,9 +430,9 @@ body {
 .souls-bar-track {
   position: relative;
   width: 100%;
-  height: 13px;
+  height: 9px;
   background: linear-gradient(180deg, rgba(10, 9, 12, 0.95) 0%, rgba(22, 19, 26, 0.92) 100%);
-  border: 1.5px solid rgba(186, 146, 86, 0.55);
+  border: 1px solid rgba(186, 146, 86, 0.55);
   border-radius: 2px;
   overflow: hidden;
   box-shadow:
@@ -439,7 +441,7 @@ body {
 }
 
 .soul-track {
-  height: 13px;
+  height: 9px;
   border-color: rgba(88, 206, 255, 0.55);
   box-shadow:
     inset 0 2px 5px rgba(0, 0, 0, 0.85),
@@ -447,15 +449,15 @@ body {
 }
 
 .stamina-row {
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .stamina-label-row {
-  margin-bottom: 1px;
+  margin-bottom: 0;
 }
 
 .stamina-tag {
-  font-size: 9.5px;
+  font-size: 8.5px;
   color: #a9d9b0;
 }
 
@@ -496,7 +498,7 @@ body {
 }
 
 .stamina-track {
-  height: 9px;
+  height: 6px;
   border-width: 1px;
   border-color: rgba(130, 178, 120, 0.48);
 }
@@ -634,21 +636,21 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .hud-brand-pill {
   pointer-events: auto;
   cursor: pointer;
   font-family: 'Cinzel', serif;
-  font-size: 12px;
+  font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   color: var(--gold-bright);
   background: rgba(14, 12, 18, 0.72);
   border: 1px solid var(--border-bronze);
-  border-radius: 4px;
-  padding: 5px 10px;
+  border-radius: 3px;
+  padding: 2px 6px;
   transition: border-color 0.15s ease, transform 0.15s ease;
 }
 
@@ -659,14 +661,14 @@ body {
 
 .hud-wave-pill {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
+  font-size: 9px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   color: #d6cec0;
   background: rgba(14, 12, 18, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 4px;
-  padding: 5px 10px;
+  border-radius: 3px;
+  padding: 2px 6px;
 }
 
 /* TOP-RIGHT: Utility Row + Transparent Fading Combat Text Overlay */
@@ -674,32 +676,38 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 10px;
-  max-width: 420px;
+  gap: 5px;
+  max-width: min(460px, 50vw);
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .hud-utility-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   pointer-events: auto;
+  max-width: 100%;
 }
 
 .hud-deaths-pill {
   pointer-events: auto;
   cursor: pointer;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   color: #f0b8bd;
   background: rgba(24, 10, 14, 0.72);
   border: 1px solid rgba(208, 66, 78, 0.52);
-  border-radius: 4px;
-  padding: 5px 9px;
+  border-radius: 3px;
+  padding: 3px 6px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
+  white-space: nowrap;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
   transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
@@ -712,7 +720,7 @@ body {
 
 .hud-deaths-pill .deaths-skull {
   color: #ff5c6a;
-  font-size: 12px;
+  font-size: 10px;
 }
 
 .hud-deaths-pill.is-bumped {
@@ -723,33 +731,35 @@ body {
 
 .hud-mini-hint {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  color: rgba(235, 228, 214, 0.76);
-  background: rgba(10, 9, 14, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  padding: 5px 9px;
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  color: rgba(235, 228, 214, 0.72);
+  background: rgba(10, 9, 14, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  padding: 3px 6px;
+  white-space: nowrap;
 }
 
 .hud-icon-btn {
   pointer-events: auto;
   cursor: pointer;
-  width: 34px;
-  height: 30px;
+  width: 24px;
+  height: 22px;
   background: rgba(12, 10, 16, 0.75);
   border: 1px solid rgba(196, 152, 82, 0.42);
-  border-radius: 4px;
+  border-radius: 3px;
   color: var(--text-main);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   transition: all 0.15s ease;
 }
 
 .hud-icon-btn svg {
-  width: 17px;
-  height: 17px;
+  width: 13px;
+  height: 13px;
 }
 
 .hud-icon-btn .hidden {
@@ -771,21 +781,21 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
-  min-width: 280px;
-  max-width: 400px;
+  gap: 2px;
+  min-width: 0;
+  max-width: min(300px, 40vw);
   background: transparent;
-  padding: 4px 0;
+  padding: 2px 0;
 }
 
 .combat-log-entry {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 12.5px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.03em;
-  line-height: 1.35;
+  letter-spacing: 0.02em;
+  line-height: 1.28;
   text-align: right;
-  padding: 2px 8px;
+  padding: 1px 6px;
   background: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(10, 8, 14, 0.34) 100%);
   border-right: 2px solid transparent;
   text-shadow:
@@ -1021,14 +1031,14 @@ body {
 
 .hud-banner-msg {
   font-family: 'Cinzel', serif;
-  font-size: clamp(22px, 3.2vw, 34px);
+  font-size: clamp(16px, 2.4vw, 24px);
   font-weight: 800;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.14em;
   color: var(--gold-bright);
   text-transform: uppercase;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.95), 0 0 28px rgba(255, 166, 62, 0.45);
-  padding: 8px 28px;
-  background: linear-gradient(90deg, transparent, rgba(12, 10, 14, 0.72) 25%, rgba(12, 10, 14, 0.72) 75%, transparent);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.95), 0 0 22px rgba(255, 166, 62, 0.4);
+  padding: 4px 20px;
+  background: linear-gradient(90deg, transparent, rgba(12, 10, 14, 0.68) 25%, rgba(12, 10, 14, 0.68) 75%, transparent);
 }
 
 .hud-banner-msg.hidden {
@@ -1037,16 +1047,16 @@ body {
 
 .combo-chain-widget {
   position: fixed;
-  left: 26px;
-  bottom: 66px;
+  left: 12px;
+  bottom: 38px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 210px;
-  padding: 8px 12px;
-  background: rgba(12, 10, 16, 0.68);
-  border-left: 3px solid var(--gold-accent);
-  border-radius: 4px;
+  gap: 3px;
+  min-width: 168px;
+  padding: 5px 8px;
+  background: rgba(12, 10, 16, 0.66);
+  border-left: 2.5px solid var(--gold-accent);
+  border-radius: 3px;
   backdrop-filter: blur(4px);
 }
 
@@ -1225,14 +1235,14 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 5px;
 }
 
 .boss-hp-container {
-  width: min(640px, 76vw);
+  width: min(500px, 64vw);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 
 .boss-hp-container.hidden {
@@ -1248,22 +1258,22 @@ body {
 
 .boss-name-label {
   font-family: 'Cinzel', serif;
-  font-size: 14px;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   color: #f3e5cd;
   text-shadow: 0 2px 6px #000;
 }
 
 .boss-hp-value {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 12px;
+  font-size: 10px;
   color: #d8c8b0;
   text-shadow: 0 2px 6px #000;
 }
 
 .boss-track {
-  height: 14px;
+  height: 10px;
   border-color: rgba(214, 166, 92, 0.72);
 }
 
@@ -1362,25 +1372,26 @@ body {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 14px;
-  padding: 6px 14px;
-  border-radius: 6px;
-  background: rgba(10, 9, 14, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 11px;
+  gap: 3px 9px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: rgba(10, 9, 14, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 9px;
   color: var(--text-muted);
+  max-width: 96vw;
 }
 
 .hud-controls-strip kbd {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-size: 8.5px;
   font-weight: 700;
   color: var(--gold-bright);
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(224, 180, 104, 0.32);
-  border-radius: 3px;
-  padding: 1px 5px;
-  margin-right: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(224, 180, 104, 0.28);
+  border-radius: 2px;
+  padding: 0 3px;
+  margin-right: 2px;
 }
 
 /* Welcome / Controls Modal */
@@ -1623,15 +1634,16 @@ body {
 .hud-asset-btn {
   pointer-events: auto;
   cursor: pointer;
-  padding: 5px 10px;
-  border-radius: 4px;
+  padding: 3px 6px;
+  border-radius: 3px;
   border: 1px solid rgba(214, 166, 92, 0.45);
-  background: rgba(14, 12, 18, 0.85);
+  background: rgba(14, 12, 18, 0.82);
   color: var(--gold-bright);
   font-family: 'Cinzel', serif;
-  font-size: 10.5px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -2123,19 +2135,19 @@ body {
 }
 
 .soul-absorption-badge {
-  margin-top: 4px;
-  padding: 2px 7px;
+  margin-top: 2px;
+  padding: 1px 5px;
   border-radius: 3px;
-  background: rgba(10, 24, 34, 0.78);
-  border: 1px solid rgba(88, 206, 255, 0.34);
+  background: rgba(10, 24, 34, 0.72);
+  border: 1px solid rgba(88, 206, 255, 0.3);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 9.5px;
+  font-size: 7.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: #84dcf2;
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, transform 0.16s ease;
 }
@@ -2157,21 +2169,21 @@ body {
 }
 
 .soul-shatter-buff {
-  margin-top: 4px;
-  padding: 3px 8px;
+  margin-top: 2px;
+  padding: 2px 6px;
   border-radius: 3px;
   background: linear-gradient(90deg, rgba(16, 48, 66, 0.92) 0%, rgba(56, 36, 18, 0.85) 100%);
   border: 1px solid rgba(114, 240, 255, 0.65);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-size: 8.5px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   color: #a6f6ff;
-  box-shadow: 0 0 14px rgba(82, 224, 255, 0.35);
+  box-shadow: 0 0 12px rgba(82, 224, 255, 0.3);
 }
 
 .soul-shatter-buff.hidden {
@@ -2186,15 +2198,15 @@ body {
 .hud-souls-pill {
   pointer-events: auto;
   cursor: pointer;
-  padding: 4px 9px;
-  border-radius: 4px;
+  padding: 2px 6px;
+  border-radius: 3px;
   border: 1px solid rgba(114, 232, 255, 0.45);
-  background: rgba(12, 24, 34, 0.85);
+  background: rgba(12, 24, 34, 0.82);
   color: #9af0ff;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10.5px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   transition: border-color 0.15s ease, transform 0.14s ease;
 }
 
@@ -2232,17 +2244,17 @@ body {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-radius: 5px;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 4px;
   border: 1.5px solid rgba(244, 189, 92, 0.78);
-  background: rgba(18, 14, 12, 0.92);
+  background: rgba(18, 14, 12, 0.9);
   color: #fff2d6;
   font-family: 'Cinzel', serif;
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.12em;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.72), 0 0 18px rgba(244, 189, 92, 0.25);
+  letter-spacing: 0.09em;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.68), 0 0 14px rgba(244, 189, 92, 0.22);
   transition: transform 0.14s ease, border-color 0.14s ease;
 }
 
@@ -3363,18 +3375,18 @@ body {
 .safe-area-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   align-self: flex-start;
-  padding: 4px 10px;
-  border-radius: 4px;
-  border: 1px solid rgba(98, 242, 180, 0.72);
-  background: linear-gradient(90deg, rgba(12, 46, 36, 0.9) 0%, rgba(16, 32, 30, 0.85) 100%);
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid rgba(98, 242, 180, 0.7);
+  background: linear-gradient(90deg, rgba(12, 46, 36, 0.88) 0%, rgba(16, 32, 30, 0.82) 100%);
   color: #8fffcf;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-size: 8.5px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  box-shadow: 0 0 14px rgba(69, 216, 156, 0.28);
+  letter-spacing: 0.05em;
+  box-shadow: 0 0 10px rgba(69, 216, 156, 0.22);
 }
 
 .safe-area-badge.hidden {
@@ -4198,8 +4210,8 @@ body {
 .active-skill-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 4px;
+  gap: 3px;
+  margin-top: 2px;
   pointer-events: auto;
 }
 
@@ -4210,16 +4222,16 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 3px 5px;
+  gap: 3px;
+  padding: 2px 3px;
   border-radius: 3px;
   border: 1px solid rgba(130, 152, 178, 0.28);
-  background: rgba(12, 14, 22, 0.84);
+  background: rgba(12, 14, 22, 0.82);
   color: #aeb8c8;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
@@ -4382,22 +4394,22 @@ body {
 
 .practice-hud-panel {
   position: fixed;
-  left: 18px;
-  bottom: 52px;
+  left: 12px;
+  bottom: 38px;
   z-index: 16;
-  width: 288px;
-  max-height: calc(100vh - 350px);
+  width: 236px;
+  max-height: calc(100vh - 230px);
   overflow-y: auto;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 11px;
-  border-radius: 6px;
-  background: linear-gradient(145deg, rgba(12, 16, 22, 0.88) 0%, rgba(16, 24, 28, 0.78) 100%);
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 5px;
+  background: linear-gradient(145deg, rgba(12, 16, 22, 0.86) 0%, rgba(16, 24, 28, 0.76) 100%);
   border: 1px solid rgba(94, 247, 184, 0.42);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(7px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(6px);
 }
 
 .practice-hud-panel.hidden {
@@ -4643,17 +4655,17 @@ body {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-radius: 4px;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 3px;
   border: 1px solid rgba(255, 184, 56, 0.72);
   background: linear-gradient(180deg, rgba(64, 38, 12, 0.9) 0%, rgba(32, 18, 8, 0.94) 100%);
   color: #ffe39e;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10.5px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  box-shadow: 0 0 12px rgba(255, 166, 40, 0.28);
+  letter-spacing: 0.04em;
+  box-shadow: 0 0 10px rgba(255, 166, 40, 0.24);
   transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
 }
 
@@ -4720,6 +4732,59 @@ body {
   animation: staminaRedFlash 0.38s ease-out;
 }
 
+@media (max-width: 1080px) {
+  .hud-mini-hint {
+    display: none;
+  }
 
+  .hud-top-right-cluster {
+    max-width: min(400px, 46vw);
+  }
+}
 
+@media (max-width: 820px) {
+  #hud-root {
+    padding: 8px 10px;
+  }
 
+  .hud-top-bar {
+    gap: 8px;
+  }
+
+  .hud-top-left-cluster {
+    max-width: min(290px, 48vw);
+  }
+
+  .hud-minimap-wrap {
+    width: 78px;
+  }
+
+  .hud-bars-column {
+    width: min(200px, 38vw);
+    min-width: 148px;
+    gap: 4px;
+  }
+
+  .hud-top-right-cluster {
+    max-width: 48vw;
+  }
+
+  .hud-utility-row {
+    gap: 3px;
+  }
+
+  .hud-asset-btn {
+    padding: 2px 5px;
+    font-size: 8.5px;
+  }
+
+  .combat-log-overlay {
+    max-width: 44vw;
+  }
+
+  .hud-controls-strip {
+    gap: 6px;
+    padding: 3px 7px;
+    font-size: 8.5px;
+  }
+}
