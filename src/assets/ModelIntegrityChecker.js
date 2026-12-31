@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+// Scene graph integrity checker (PlayCanvas engine compatible)
 
 function makeIssue(severity, code, title, detail, nodeName = null) {
   return {

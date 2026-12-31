@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '../engine/index.js';
 
 const SAFE_NEUTRAL_PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mP8////fwYGBgYABf4C/9y8l/8AAAAASUVORK5CYII=';

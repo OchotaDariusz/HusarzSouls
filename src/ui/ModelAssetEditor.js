@@ -1,6 +1,5 @@
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import * as THREE from '../engine/index.js';
+import { OrbitControls, SkeletonUtils } from '../engine/index.js';
 import {
   createEditableHumanoidProxy,
   ensureSkeletonForModel,

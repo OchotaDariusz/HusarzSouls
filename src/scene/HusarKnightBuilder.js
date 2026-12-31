@@ -1,5 +1,5 @@
-import * as THREE from 'three';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import * as THREE from '../engine/index.js';
+import { SkeletonUtils } from '../engine/index.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
 
@@ -131,46 +131,39 @@ export function buildHusarKnight(scene) {
   };
 
   function applyIFrameGhostShader(mat) {
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uIFrameActive = ghostUniforms.uIFrameActive;
-      shader.uniforms.uTime = ghostUniforms.uTime;
-
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-varying float vGhostWorldY;`
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-vGhostWorldY = (modelMatrix * vec4(transformed, 1.0)).y;`
-        );
-
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
+    mat.pcShaderKey = () => 'pc-husar-iframe-ghost-v1';
+    mat.pcShaderHook = (pcMat, chunks) => {
+      chunks.set(
+        'emissivePS',
+        /* glsl */ `
+#ifndef MESH_COLOR
+  uniform vec3 material_emissive;
+#endif
+uniform float material_emissiveIntensity;
 uniform float uIFrameActive;
 uniform float uTime;
-varying float vGhostWorldY;`
-        )
-        .replace(
-          '#include <dithering_fragment>',
-          `if (uIFrameActive > 0.005) {
-  vec3 viewDirG = normalize(vViewPosition);
-  float ndotv = clamp(abs(dot(normalize(vNormal), viewDirG)), 0.0, 1.0);
-  float fresnelG = pow(1.0 - ndotv, 2.1);
-  float shimmerWave = 0.5 + 0.5 * sin(vGhostWorldY * 20.0 - uTime * 28.0);
-  vec3 spectralCol = mix(vec3(0.32, 0.78, 1.0), vec3(0.86, 0.96, 1.0), fresnelG);
-  float glowWeight = uIFrameActive * (0.22 + 0.72 * fresnelG + 0.16 * shimmerWave);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, spectralCol * 1.25, clamp(glowWeight, 0.0, 0.88));
-  gl_FragColor.a *= mix(1.0, 0.42 + 0.46 * fresnelG + 0.10 * shimmerWave, uIFrameActive);
-}
-#include <dithering_fragment>`
-        );
+void getEmission() {
+  #ifdef MESH_COLOR
+    dEmission = mesh_color.rgb * material_emissiveIntensity;
+  #else
+    dEmission = material_emissive * material_emissiveIntensity;
+  #endif
+  #ifdef STD_EMISSIVE_TEXTURE
+    dEmission *= {STD_EMISSIVE_TEXTURE_DECODE}(texture2DBias({STD_EMISSIVE_TEXTURE_NAME}, {STD_EMISSIVE_TEXTURE_UV}, {STD_TEXTURE_BIAS})).{STD_EMISSIVE_TEXTURE_CHANNEL};
+  #endif
+  if (uIFrameActive > 0.005) {
+    float shimmerWave = 0.5 + 0.5 * sin(vPositionW.y * 20.0 - uTime * 28.0);
+    vec3 spectralCol = mix(vec3(0.32, 0.78, 1.0), vec3(0.86, 0.96, 1.0), shimmerWave);
+    dEmission += spectralCol * (uIFrameActive * (0.45 + 0.55 * shimmerWave));
+  }
+}`
+      );
+      void pcMat;
     };
-    mat.customProgramCacheKey = () => 'husar_iframe_ghost_v1';
+    mat.pcShaderUpdate = (pcMat) => {
+      pcMat.setParameter('uIFrameActive', ghostUniforms.uIFrameActive.value);
+      pcMat.setParameter('uTime', ghostUniforms.uTime.value);
+    };
     return mat;
   }
 

@@ -61,16 +61,15 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.19.3",
+    "playcanvas": "^2.25.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "three": "^0.183.2",
     "vite": "^6.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@types/three": "^0.183.0",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "typescript": "~5.8.2"

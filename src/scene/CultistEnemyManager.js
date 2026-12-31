@@ -1,5 +1,5 @@
-import * as THREE from 'three';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import * as THREE from '../engine/index.js';
+import { SkeletonUtils } from '../engine/index.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
 
@@ -10,9 +10,24 @@ const SPRITE_PATHS = {
   side: `${ASSET_BASE}assets/aistudio/ChatGPT_Image_Sep_26__2026__06_24_33_PM-4_5b30998c.png`,
 };
 
+const MAX_SPRITE_DIM = 768;
+
+function yieldFrame() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => resolve());
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
 function chromaKeyImageToTexture(img) {
-  const w = img.naturalWidth || img.width;
-  const h = img.naturalHeight || img.height;
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  const scale = Math.min(1, MAX_SPRITE_DIM / Math.max(natW, natH, 1));
+  const w = Math.max(1, Math.round(natW * scale));
+  const h = Math.max(1, Math.round(natH * scale));
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -31,10 +46,8 @@ function chromaKeyImageToTexture(img) {
     const excessGreen = g - maxRB;
 
     if (g > 85 && excessGreen > 24) {
-      // Smoothly transition alpha between excessGreen 24..72
       const t = Math.min(1, (excessGreen - 24) / 48);
       data[i + 3] = Math.round(data[i + 3] * (1 - t));
-      // Despill green on semi-transparent fringe
       if (data[i + 3] > 0) {
         data[i + 1] = Math.min(g, maxRB + 6);
       }
@@ -51,35 +64,37 @@ function chromaKeyImageToTexture(img) {
   return tex;
 }
 
-function loadChromaTexture(url) {
+function makeFallbackSpriteTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const cx = c.getContext('2d');
+  cx.fillStyle = '#5a1e24';
+  cx.fillRect(36, 40, 56, 180);
+  cx.fillStyle = '#d4c3b0';
+  cx.beginPath();
+  cx.arc(64, 34, 20, 0, Math.PI * 2);
+  cx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function loadRawImage(url) {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      resolve(chromaKeyImageToTexture(img));
-    };
-    img.onerror = () => {
-      // Fallback procedural silhouette if image fails
-      const c = document.createElement('canvas');
-      c.width = 128;
-      c.height = 256;
-      const cx = c.getContext('2d');
-      cx.fillStyle = '#5a1e24';
-      cx.fillRect(36, 40, 56, 180);
-      cx.fillStyle = '#d4c3b0';
-      cx.beginPath();
-      cx.arc(64, 34, 20, 0, Math.PI * 2);
-      cx.fill();
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      resolve(tex);
-    };
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
     img.src = url;
   });
 }
 
 export function createCultistEnemyManager(scene, arena) {
   const enemies = [];
+  const preloadedWaves = new Map();
+  let preloadGeneration = 0;
+  let warmupProbe = null;
   let nextEnemyId = 1;
   const defaultTextures = { front: null, back: null, side: null };
   let textures = { front: null, back: null, side: null };
@@ -90,11 +105,19 @@ export function createCultistEnemyManager(scene, arena) {
     boss: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
   };
 
-  const texturesPromise = Promise.all([
-    loadChromaTexture(SPRITE_PATHS.front),
-    loadChromaTexture(SPRITE_PATHS.back),
-    loadChromaTexture(SPRITE_PATHS.side),
-  ]).then(([front, back, side]) => {
+  // Download all 3 sprites in parallel, then chroma-key one per frame so startup stays smooth
+  const texturesPromise = (async () => {
+    const [frontImg, backImg, sideImg] = await Promise.all([
+      loadRawImage(SPRITE_PATHS.front),
+      loadRawImage(SPRITE_PATHS.back),
+      loadRawImage(SPRITE_PATHS.side),
+    ]);
+    const front = frontImg ? chromaKeyImageToTexture(frontImg) : makeFallbackSpriteTexture();
+    await yieldFrame();
+    const back = backImg ? chromaKeyImageToTexture(backImg) : makeFallbackSpriteTexture();
+    await yieldFrame();
+    const side = sideImg ? chromaKeyImageToTexture(sideImg) : makeFallbackSpriteTexture();
+
     defaultTextures.front = front;
     defaultTextures.back = back;
     defaultTextures.side = side;
@@ -110,7 +133,15 @@ export function createCultistEnemyManager(scene, arena) {
         enemy.billboardMat.needsUpdate = true;
       }
     }
-  });
+    for (const entry of preloadedWaves.values()) {
+      for (const enemy of entry.enemies) {
+        if (!enemy.customModelState) {
+          enemy.billboardMat.map = textures.front;
+          enemy.billboardMat.needsUpdate = true;
+        }
+      }
+    }
+  })();
 
   // Shared geometries for world-space floating HP bars, telegraph rings & boss auras
   const shadowGeo = new THREE.CircleGeometry(0.56, 18);
@@ -226,6 +257,7 @@ export function createCultistEnemyManager(scene, arena) {
     practicePassive = false,
     customName = null,
     maxHpOverride = null,
+    staged = false,
   }) {
     const scale = isBoss ? 1.42 : 1.0 + Math.random() * 0.08;
     const maxHp =
@@ -442,21 +474,56 @@ export function createCultistEnemyManager(scene, arena) {
       billboardMat.needsUpdate = true;
     }
 
-    enemies.push(enemy);
+    if (!staged) {
+      enemies.push(enemy);
+    }
     return enemy;
+  }
+
+  function disposeEnemyResources(enemy) {
+    if (!enemy) return;
+    scene.remove(enemy.root);
+    enemy.billboardMat?.dispose?.();
+    enemy.telegraphMat?.dispose?.();
+    enemy.enemySlashMat?.dispose?.();
+    enemy.staggerRingMat?.dispose?.();
+    enemy.bossAuraRingMat?.dispose?.();
+    enemy.bossAuraShroudMat?.dispose?.();
+    if (enemy.customModelState?.mixer) {
+      enemy.customModelState.mixer.stopAllAction();
+    }
+    if (enemy.customModelState?.model) {
+      enemy.customModelState.model.traverse((child) => {
+        if (!child.isMesh || !child.material) return;
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const mat of mats) mat?.dispose?.();
+      });
+    }
+    if (enemy.hpGroup) {
+      for (const child of enemy.hpGroup.children) {
+        child.material?.dispose?.();
+      }
+    }
   }
 
   function clearAllEnemies() {
     while (enemies.length > 0) {
-      const e = enemies.pop();
-      scene.remove(e.root);
-      e.billboardMat.dispose();
+      disposeEnemyResources(enemies.pop());
     }
   }
 
-  function spawnWave(waveNum) {
-    clearAllEnemies();
-    waveHasProgress = false;
+  function clearPreloadedWaves(keepWave = null) {
+    preloadGeneration++;
+    for (const [w, entry] of preloadedWaves.entries()) {
+      if (keepWave !== null && w === keepWave) continue;
+      for (const enemy of entry.enemies) {
+        disposeEnemyResources(enemy);
+      }
+      preloadedWaves.delete(w);
+    }
+  }
+
+  function computeWaveSpecs(waveNum) {
     const count = waveNum >= 3 ? 2 + Math.min(3, waveNum - 2) : 2 + waveNum;
     const wavePlayableRadius = arena.getWaveRadius ? arena.getWaveRadius(waveNum) : arena.arenaRadius;
     const minSafeSpawn = (arena.safeAreaRadius || 9.0) + 6.0;
@@ -464,37 +531,108 @@ export function createCultistEnemyManager(scene, arena) {
       minSafeSpawn,
       Math.min(wavePlayableRadius - 4.5, 19.5 + (waveNum - 1) * 7.2)
     );
-
-    // Temporarily align arenaRadius during initial spawn resolution if expansion animation is in progress
-    const prevRadius = arena.arenaRadius;
-    if (wavePlayableRadius > arena.arenaRadius) {
-      arena.arenaRadius = wavePlayableRadius;
-    }
-
+    const specs = [];
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + waveNum * 0.7;
-      const sx = Math.cos(angle) * spawnRadius;
-      const sz = Math.sin(angle) * spawnRadius;
-      const enemy = createEnemy({ x: sx, z: sz, isBoss: false, wave: waveNum });
-      resolveArenaBounds(enemy.root.position, enemy.radius, arena);
-      avoidHazardSpawn(enemy.root.position, enemy.radius, arena);
+      specs.push({
+        x: Math.cos(angle) * spawnRadius,
+        z: Math.sin(angle) * spawnRadius,
+        isBoss: false,
+        wave: waveNum,
+      });
     }
-
-    // Spawn Arch-Hollow Prelate Boss on Wave 2+ along an expanded outer route
     if (waveNum >= 2) {
       const bossAngle = ((waveNum % 8) / 8) * Math.PI * 2 + Math.PI * 0.5;
       const bossR = Math.max(
         minSafeSpawn + 2.0,
         Math.min(wavePlayableRadius - 5.2, 23.0 + (waveNum - 2) * 7.2)
       );
-      const boss = createEnemy({
+      specs.push({
         x: Math.cos(bossAngle) * bossR,
         z: Math.sin(bossAngle) * bossR,
         isBoss: true,
         wave: waveNum,
       });
-      resolveArenaBounds(boss.root.position, boss.radius, arena);
-      avoidHazardSpawn(boss.root.position, boss.radius, arena);
+    }
+    return { specs, wavePlayableRadius };
+  }
+
+  async function preloadWave(waveNum) {
+    const targetWave = Math.max(1, Math.floor(waveNum));
+    if (preloadedWaves.has(targetWave)) {
+      const existing = preloadedWaves.get(targetWave);
+      if (existing.complete || existing.promise) return existing.promise || existing;
+    }
+
+    const myGen = preloadGeneration;
+    const { specs } = computeWaveSpecs(targetWave);
+    const entry = {
+      wave: targetWave,
+      enemies: [],
+      specs,
+      complete: false,
+      promise: null,
+    };
+    preloadedWaves.set(targetWave, entry);
+
+    entry.promise = (async () => {
+      for (let i = 0; i < specs.length; i++) {
+        if (myGen !== preloadGeneration || !preloadedWaves.has(targetWave)) return null;
+        if (entry.enemies.length > i) continue;
+        const spec = specs[i];
+        const enemy = createEnemy({ ...spec, staged: true });
+        enemy.root.visible = false;
+        entry.enemies.push(enemy);
+        // Spread enemy cloning/material setup across frames to avoid combat hitches
+        if (i + 1 < specs.length) {
+          await yieldFrame();
+        }
+      }
+      entry.complete = true;
+      return entry;
+    })();
+
+    return entry.promise;
+  }
+
+  function spawnWave(waveNum) {
+    clearAllEnemies();
+    waveHasProgress = false;
+    const targetWave = Math.max(1, Math.floor(waveNum));
+    const { specs, wavePlayableRadius } = computeWaveSpecs(targetWave);
+
+    // Reuse incrementally preloaded enemies for this wave if available
+    const staged = preloadedWaves.get(targetWave);
+    if (staged) {
+      preloadedWaves.delete(targetWave);
+    }
+
+    const prevRadius = arena.arenaRadius;
+    if (wavePlayableRadius > arena.arenaRadius) {
+      arena.arenaRadius = wavePlayableRadius;
+    }
+
+    const stagedList = staged?.enemies || [];
+    for (let i = 0; i < specs.length; i++) {
+      const spec = specs[i];
+      let enemy = null;
+      const matchIdx = stagedList.findIndex((e) => e.isBoss === spec.isBoss);
+      if (matchIdx !== -1) {
+        enemy = stagedList.splice(matchIdx, 1)[0];
+        enemy.root.position.set(spec.x, 0, spec.z);
+        enemy.root.visible = true;
+        enemy.facingYaw = Math.atan2(-spec.x, -spec.z);
+        enemies.push(enemy);
+      } else {
+        enemy = createEnemy(spec);
+      }
+      resolveArenaBounds(enemy.root.position, enemy.radius, arena);
+      avoidHazardSpawn(enemy.root.position, enemy.radius, arena);
+    }
+
+    // Dispose any unused staged extras if specs changed
+    for (const leftover of stagedList) {
+      disposeEnemyResources(leftover);
     }
 
     arena.arenaRadius = prevRadius;
@@ -647,8 +785,7 @@ export function createCultistEnemyManager(scene, arena) {
         e.root.position.addScaledVector(e.knockVel, dt);
         e.knockVel.multiplyScalar(Math.pow(0.05, dt));
         if (e.deathTimer <= 0) {
-          scene.remove(e.root);
-          e.billboardMat.dispose();
+          disposeEnemyResources(e);
           enemies.splice(i, 1);
         }
         continue;
@@ -993,6 +1130,7 @@ export function createCultistEnemyManager(scene, arena) {
       Object.assign(customEnemyAssets[key].textures, texMap);
     }
 
+    clearPreloadedWaves();
     for (const enemy of enemies) {
       if ((key === 'boss' && enemy.isBoss) || (key === 'cultist' && !enemy.isBoss)) {
         attachCustomModelToEnemy(enemy, customEnemyAssets[key]);
@@ -1015,6 +1153,7 @@ export function createCultistEnemyManager(scene, arena) {
       applyTexturesToEnemyModel(asset.modelTemplate, asset.textures);
     }
 
+    clearPreloadedWaves();
     for (const enemy of enemies) {
       if ((key === 'boss' && enemy.isBoss) || (key === 'cultist' && !enemy.isBoss)) {
         if (enemy.customModelState?.model) {
@@ -1033,6 +1172,7 @@ export function createCultistEnemyManager(scene, arena) {
   function clearCustomEnemyAsset(target = 'cultist') {
     const key = target === 'boss' ? 'boss' : 'cultist';
     customEnemyAssets[key] = { modelTemplate: null, animations: [], textures: {}, customSprites: {} };
+    clearPreloadedWaves();
     for (const enemy of enemies) {
       if ((key === 'boss' && enemy.isBoss) || (key === 'cultist' && !enemy.isBoss)) {
         attachCustomModelToEnemy(enemy, null);
@@ -1052,24 +1192,33 @@ export function createCultistEnemyManager(scene, arena) {
     return enemies.find((e) => e.isBoss && e.state !== 'dead') || null;
   }
 
+  function setWarmupProbeActive(active) {
+    if (active) {
+      if (warmupProbe) return;
+      const probe = createEnemy({ x: 0, z: 8, isBoss: true, wave: 1 });
+      probe.telegraphMat.opacity = 0.05;
+      probe.enemySlashMat.opacity = 0.05;
+      probe.staggerRingMat.opacity = 0.05;
+      if (probe.bossAuraRingMat) probe.bossAuraRingMat.opacity = 0.05;
+      if (probe.bossAuraShroudMat) probe.bossAuraShroudMat.opacity = 0.05;
+      const idx = enemies.indexOf(probe);
+      if (idx !== -1) enemies.splice(idx, 1);
+      warmupProbe = probe;
+    } else if (warmupProbe) {
+      disposeEnemyResources(warmupProbe);
+      warmupProbe = null;
+    }
+  }
+
   function warmupVfx(renderer, camera) {
     if (!renderer || !camera) return;
-    // Temporarily create one hidden boss-type probe with active VFX meshes so WebGL compiles
-    // billboard, telegraph, slash arc, stagger ring, and boss Phase 2 aura shaders upfront.
-    const probe = createEnemy({ x: 0, z: 8, isBoss: true, wave: 1 });
-    probe.telegraphMat.opacity = 0.05;
-    probe.enemySlashMat.opacity = 0.05;
-    probe.staggerRingMat.opacity = 0.05;
-    if (probe.bossAuraRingMat) probe.bossAuraRingMat.opacity = 0.05;
-    if (probe.bossAuraShroudMat) probe.bossAuraShroudMat.opacity = 0.05;
+    setWarmupProbeActive(true);
     renderer.compile(scene, camera);
-    scene.remove(probe.root);
-    probe.billboardMat.dispose();
-    const idx = enemies.indexOf(probe);
-    if (idx !== -1) enemies.splice(idx, 1);
+    setWarmupProbeActive(false);
   }
 
   function spawnPracticeTargets({ preset = 'dummy', aiActive = false } = {}) {
+    clearPreloadedWaves();
     clearAllEnemies();
     waveHasProgress = false;
     const isBossPreset = preset === 'boss';
@@ -1158,10 +1307,13 @@ export function createCultistEnemyManager(scene, arena) {
     enemies,
     texturesPromise,
     spawnWave,
+    preloadWave,
+    clearPreloadedWaves,
     spawnPracticeTargets,
     setPracticeAiActive,
     refillPracticeTargets,
     hasWaveProgressed: () => waveHasProgress,
+    setWarmupProbeActive,
     warmupVfx,
     applyDamage,
     consumeRiposte,

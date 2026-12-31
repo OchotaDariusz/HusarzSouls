@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '../engine/index.js';
 
 const _tmpColor = new THREE.Color();
 const _localHit = new THREE.Vector3();
@@ -330,17 +330,10 @@ function injectBlendShaderIntoMaterial(mat, config) {
 
   if (!config || mode === 'tint' || !BLEND_PALETTES[mode]) {
     delete mat.userData.vertexBlendConfig;
-    if (prevState && mat.onBeforeCompile === prevState.installedHook) {
-      if (prevState.prevHook) {
-        mat.onBeforeCompile = prevState.prevHook;
-      } else {
-        delete mat.onBeforeCompile;
-      }
-      if (prevState.prevCacheKey) {
-        mat.customProgramCacheKey = prevState.prevCacheKey;
-      } else {
-        delete mat.customProgramCacheKey;
-      }
+    if (prevState && mat.pcShaderHook === prevState.installedHook) {
+      mat.pcShaderHook = prevState.prevHook || null;
+      mat.pcShaderKey = prevState.prevCacheKey || null;
+      mat.pcShaderUpdate = prevState.prevUpdate || null;
       vpHookState.delete(mat);
       mat.needsUpdate = true;
     }
@@ -352,40 +345,24 @@ function injectBlendShaderIntoMaterial(mat, config) {
 
   let prevHook = prevState?.prevHook || null;
   let prevKeyFn = prevState?.prevCacheKey || null;
-  if (mat.onBeforeCompile && mat.onBeforeCompile !== prevState?.installedHook) {
-    prevHook = mat.onBeforeCompile;
-    prevKeyFn = mat.customProgramCacheKey || null;
+  let prevUpdate = prevState?.prevUpdate || null;
+  if (mat.pcShaderHook && mat.pcShaderHook !== prevState?.installedHook) {
+    prevHook = mat.pcShaderHook;
+    prevKeyFn = mat.pcShaderKey || null;
+    prevUpdate = mat.pcShaderUpdate || null;
   }
 
   const pal = BLEND_PALETTES[mode];
 
-  const hook = (shader, renderer) => {
-    if (prevHook) {
-      prevHook(shader, renderer);
-    }
+  const hook = (pcMat, chunks, device) => {
+    if (prevHook) prevHook(pcMat, chunks, device);
 
-    shader.uniforms.uVpStrength = { value: strength };
-    shader.uniforms.uVpScale = { value: noiseScale };
-
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-varying vec3 vVpLocalPos;`
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-vVpLocalPos = position;`
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
+    chunks.set(
+      'diffusePS',
+      /* glsl */ `
+uniform vec3 material_diffuse;
 uniform float uVpStrength;
 uniform float uVpScale;
-varying vec3 vVpLocalPos;
 float vpHash(vec3 p) {
   p = fract(p * 0.3183099 + vec3(0.11, 0.17, 0.23));
   p *= 17.0;
@@ -402,63 +379,73 @@ float vpNoise(vec3 p) {
         mix(vpHash(i + vec3(0,1,1)), vpHash(i + vec3(1,1,1)), f.x), f.y),
     f.z
   );
+}
+void getAlbedo() {
+  dAlbedo = material_diffuse.rgb;
+  #ifdef STD_DIFFUSE_TEXTURE
+    vec3 albedoTexture = {STD_DIFFUSE_TEXTURE_DECODE}(texture2DBias({STD_DIFFUSE_TEXTURE_NAME}, {STD_DIFFUSE_TEXTURE_UV}, {STD_TEXTURE_BIAS})).{STD_DIFFUSE_TEXTURE_CHANNEL};
+    dAlbedo *= albedoTexture;
+  #endif
+  #ifdef STD_DIFFUSE_VERTEX
+    vec3 vpC = saturate(vVertexColor.rgb);
+    float vpN = vpNoise(vPositionW * uVpScale) * 0.65 + vpNoise(vPositionW * (uVpScale * 2.7)) * 0.35;
+    float vpR = smoothstep(0.06, 0.62, clamp(vpC.r - max(vpC.g, vpC.b), 0.0, 1.0) + (vpN - 0.5) * 0.26 * step(0.03, clamp(vpC.r - max(vpC.g, vpC.b), 0.0, 1.0)));
+    float vpG = smoothstep(0.06, 0.62, clamp(vpC.g - max(vpC.r, vpC.b), 0.0, 1.0) + (vpN - 0.5) * 0.26 * step(0.03, clamp(vpC.g - max(vpC.r, vpC.b), 0.0, 1.0)));
+    float vpB = smoothstep(0.06, 0.62, clamp(vpC.b - max(vpC.r, vpC.g), 0.0, 1.0) + (vpN - 0.5) * 0.26 * step(0.03, clamp(vpC.b - max(vpC.r, vpC.g), 0.0, 1.0)));
+    float vpDark = clamp(1.0 - max(vpC.r, max(vpC.g, vpC.b)), 0.0, 1.0);
+    float vpMaskStrength = clamp(uVpStrength, 0.0, 1.2);
+    float vpPatina = 0.72 + vpN * 0.56;
+    dAlbedo = mix(dAlbedo, ${pal.rCol} * vpPatina, clamp(vpR * vpMaskStrength, 0.0, 1.0));
+    dAlbedo = mix(dAlbedo, ${pal.gCol} * vpPatina, clamp(vpG * vpMaskStrength, 0.0, 1.0));
+    dAlbedo = mix(dAlbedo, ${pal.bCol} * vpPatina, clamp(vpB * vpMaskStrength, 0.0, 1.0));
+    dAlbedo *= (1.0 - vpDark * 0.78 * clamp(vpMaskStrength, 0.0, 1.0));
+  #endif
 }`
-      )
-      .replace(
-        '#include <color_fragment>',
-        `
-#if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
-  vec3 vpC = vColor.rgb;
-  float vpN = vpNoise(vVpLocalPos * uVpScale) * 0.65 + vpNoise(vVpLocalPos * (uVpScale * 2.7)) * 0.35;
-  float vpR = smoothstep(0.06, 0.62, clamp(vpC.r - max(vpC.g, vpC.b), 0.0, 1.0) + (vpN - 0.5) * 0.26 * step(0.03, clamp(vpC.r - max(vpC.g, vpC.b), 0.0, 1.0)));
-  float vpG = smoothstep(0.06, 0.62, clamp(vpC.g - max(vpC.r, vpC.b), 0.0, 1.0) + (vpN - 0.5) * 0.26 * step(0.03, clamp(vpC.g - max(vpC.r, vpC.b), 0.0, 1.0)));
-  float vpB = smoothstep(0.06, 0.62, clamp(vpC.b - max(vpC.r, vpC.g), 0.0, 1.0) + (vpN - 0.5) * 0.26 * step(0.03, clamp(vpC.b - max(vpC.r, vpC.g), 0.0, 1.0)));
-  float vpDark = clamp(1.0 - max(vpC.r, max(vpC.g, vpC.b)), 0.0, 1.0);
-  float vpMaskStrength = clamp(uVpStrength, 0.0, 1.2);
-  float vpPatina = 0.72 + vpN * 0.56;
-  diffuseColor.rgb = mix(diffuseColor.rgb, ${pal.rCol} * vpPatina, clamp(vpR * vpMaskStrength, 0.0, 1.0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, ${pal.gCol} * vpPatina, clamp(vpG * vpMaskStrength, 0.0, 1.0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, ${pal.bCol} * vpPatina, clamp(vpB * vpMaskStrength, 0.0, 1.0));
-  diffuseColor.rgb *= (1.0 - vpDark * 0.78 * clamp(vpMaskStrength, 0.0, 1.0));
-#endif`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-#if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
-  roughnessFactor = mix(roughnessFactor, ${pal.rRough.toFixed(2)}, clamp(vpR * vpMaskStrength, 0.0, 1.0));
-  roughnessFactor = mix(roughnessFactor, ${pal.gRough.toFixed(2)}, clamp(vpG * vpMaskStrength, 0.0, 1.0));
-  roughnessFactor = mix(roughnessFactor, ${pal.bRough.toFixed(2)}, clamp(vpB * vpMaskStrength, 0.0, 1.0));
-  roughnessFactor = mix(roughnessFactor, 0.96, clamp(vpDark * 0.8, 0.0, 1.0));
-#endif`
-      )
-      .replace(
-        '#include <metalnessmap_fragment>',
-        `#include <metalnessmap_fragment>
-#if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
-  metalnessFactor = mix(metalnessFactor, ${pal.rMetal.toFixed(2)}, clamp(vpR * vpMaskStrength, 0.0, 1.0));
-  metalnessFactor = mix(metalnessFactor, ${pal.gMetal.toFixed(2)}, clamp(vpG * vpMaskStrength, 0.0, 1.0));
-  metalnessFactor = mix(metalnessFactor, ${pal.bMetal.toFixed(2)}, clamp(vpB * vpMaskStrength, 0.0, 1.0));
-#endif`
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-#if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
-  totalEmissiveRadiance += ${pal.bEmissive} * (vpB * (0.45 + 0.55 * vpN) * clamp(vpMaskStrength, 0.0, 1.2));
-#endif`
-      );
+    );
+
+    chunks.set(
+      'emissivePS',
+      /* glsl */ `
+#ifndef MESH_COLOR
+  uniform vec3 material_emissive;
+#endif
+uniform float material_emissiveIntensity;
+uniform float uVpStrength;
+void getEmission() {
+  #ifdef MESH_COLOR
+    dEmission = mesh_color.rgb * material_emissiveIntensity;
+  #else
+    dEmission = material_emissive * material_emissiveIntensity;
+  #endif
+  #ifdef STD_EMISSIVE_TEXTURE
+    dEmission *= {STD_EMISSIVE_TEXTURE_DECODE}(texture2DBias({STD_EMISSIVE_TEXTURE_NAME}, {STD_EMISSIVE_TEXTURE_UV}, {STD_TEXTURE_BIAS})).{STD_EMISSIVE_TEXTURE_CHANNEL};
+  #endif
+  #ifdef STD_DIFFUSE_VERTEX
+    vec3 vpCe = saturate(vVertexColor.rgb);
+    float vpBe = smoothstep(0.08, 0.65, clamp(vpCe.b - max(vpCe.r, vpCe.g), 0.0, 1.0));
+    dEmission += ${pal.bEmissive} * (vpBe * clamp(uVpStrength, 0.0, 1.2));
+  #endif
+}`
+    );
+  };
+
+  const updater = (pcMat, device) => {
+    if (prevUpdate) prevUpdate(pcMat, device);
+    pcMat.setParameter('uVpStrength', strength);
+    pcMat.setParameter('uVpScale', noiseScale);
   };
 
   vpHookState.set(mat, {
     installedHook: hook,
     prevHook,
     prevCacheKey: prevKeyFn,
+    prevUpdate,
   });
-  mat.onBeforeCompile = hook;
-  mat.customProgramCacheKey = () => {
-    const base = prevKeyFn ? prevKeyFn() : '';
-    return `${base}|vp-${mode}-${strength.toFixed(2)}-${noiseScale.toFixed(1)}`;
+  mat.pcShaderHook = hook;
+  mat.pcShaderUpdate = updater;
+  mat.pcShaderKey = () => {
+    const base = typeof prevKeyFn === 'function' ? prevKeyFn() : (prevKeyFn || '');
+    return `${base}|pc-vp-${mode}-${strength.toFixed(2)}-${noiseScale.toFixed(1)}`;
   };
   mat.needsUpdate = true;
 }

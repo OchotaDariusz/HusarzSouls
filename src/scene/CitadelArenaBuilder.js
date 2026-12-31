@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '../engine/index.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
 
 function createCobblestoneTextures() {
@@ -437,65 +437,63 @@ export function buildCitadelArena(scene) {
   };
 
   function injectWorldRevealShader(mat, blendBiomeGrass = false) {
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uRevealRadius = revealUniforms.uRevealRadius;
-      shader.uniforms.uTime = revealUniforms.uTime;
-      shader.uniforms.uGrassMap = revealUniforms.uGrassMap;
-      shader.uniforms.uHighlandMode = revealUniforms.uHighlandMode;
-
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-varying vec3 vArenaWorldPos;`
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-vec4 arenaWp = modelMatrix * vec4(transformed, 1.0);
-vArenaWorldPos = arenaWp.xyz;`
-        );
-
-      const biomeMixSnippet = blendBiomeGrass
+    mat.pcShaderKey = () => (blendBiomeGrass ? 'pc-world-reveal-biome-v1' : 'pc-world-reveal-v1');
+    mat.pcShaderHook = (pcMat, chunks) => {
+      const grassMixBlock = blendBiomeGrass
         ? `
-float rDist = length(vArenaWorldPos.xz);
-float angleRad = atan(vArenaWorldPos.z, vArenaWorldPos.x);
-float routeTrack = pow(abs(cos(angleRad * 4.0)), 8.0);
-float citadelGrass = smoothstep(31.5, 37.5, rDist) * (1.0 - routeTrack * 0.78) * 0.86;
-float highlandClear = smoothstep(7.6, 10.6, rDist);
-float trailBlend = 1.0 - routeTrack * 0.42;
-float highlandGrass = highlandClear * trailBlend * 0.94;
-float grassMix = mix(citadelGrass, highlandGrass, uHighlandMode);
-vec2 grassUv = vArenaWorldPos.xz * 0.16;
-vec4 grassTex = texture2D(uGrassMap, grassUv);
-vec3 meadowBoost = mix(grassTex.rgb, grassTex.rgb * vec3(1.22, 1.48, 1.08) + vec3(0.02, 0.055, 0.015), uHighlandMode);
-diffuseColor.rgb = mix(diffuseColor.rgb, meadowBoost, grassMix);`
+  float rDist = length(vPositionW.xz);
+  float angleRad = atan(vPositionW.z, vPositionW.x);
+  float routeTrack = pow(abs(cos(angleRad * 4.0)), 8.0);
+  float citadelGrass = smoothstep(31.5, 37.5, rDist) * (1.0 - routeTrack * 0.78) * 0.86;
+  float highlandClear = smoothstep(7.6, 10.6, rDist);
+  float trailBlend = 1.0 - routeTrack * 0.42;
+  float highlandGrass = highlandClear * trailBlend * 0.94;
+  float grassMix = mix(citadelGrass, highlandGrass, uHighlandMode);
+  vec2 grassUv = vPositionW.xz * 0.16;
+  vec3 grassTex = texture2D(uGrassMap, grassUv).rgb;
+  vec3 meadowBoost = mix(grassTex, grassTex * vec3(1.22, 1.48, 1.08) + vec3(0.02, 0.055, 0.015), uHighlandMode);
+  dAlbedo = mix(dAlbedo, meadowBoost, grassMix);`
         : `
-float rDist = length(vArenaWorldPos.xz);`;
+  float rDist = length(vPositionW.xz);`;
 
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
+      chunks.set(
+        'diffusePS',
+        /* glsl */ `
+uniform vec3 material_diffuse;
 uniform float uRevealRadius;
 uniform float uTime;
 uniform sampler2D uGrassMap;
 uniform float uHighlandMode;
-varying vec3 vArenaWorldPos;`
-        )
-        .replace(
-          '#include <map_fragment>',
-          `#include <map_fragment>
-${biomeMixSnippet}
-float shroudMask = smoothstep(uRevealRadius - 0.5, uRevealRadius + 2.6, rDist);
-float frontierRim = exp(-pow((rDist - uRevealRadius) * 0.95, 2.0)) * (0.25 + 0.1 * sin(uTime * 3.2));
-vec3 shroudColor = mix(vec3(0.035, 0.038, 0.062), vec3(0.11, 0.16, 0.13), uHighlandMode);
-vec3 rimColor = mix(vec3(0.92, 0.54, 0.22), vec3(0.45, 0.88, 0.58), uHighlandMode);
-diffuseColor.rgb = mix(diffuseColor.rgb, shroudColor, shroudMask * mix(0.93, 0.58, uHighlandMode));
-diffuseColor.rgb += rimColor * frontierRim;`
-        );
+#ifdef STD_DIFFUSEDETAIL_TEXTURE
+  #include "detailModesPS"
+#endif
+void getAlbedo() {
+  dAlbedo = material_diffuse.rgb;
+  #ifdef STD_DIFFUSE_TEXTURE
+    vec3 albedoTexture = {STD_DIFFUSE_TEXTURE_DECODE}(texture2DBias({STD_DIFFUSE_TEXTURE_NAME}, {STD_DIFFUSE_TEXTURE_UV}, {STD_TEXTURE_BIAS})).{STD_DIFFUSE_TEXTURE_CHANNEL};
+    dAlbedo *= albedoTexture;
+  #endif
+  #ifdef STD_DIFFUSE_VERTEX
+    dAlbedo *= saturate(vVertexColor.{STD_DIFFUSE_VERTEX_CHANNEL});
+  #endif
+${grassMixBlock}
+  float shroudMask = smoothstep(uRevealRadius - 0.5, uRevealRadius + 2.6, rDist);
+  float frontierRim = exp(-pow((rDist - uRevealRadius) * 0.95, 2.0)) * (0.25 + 0.1 * sin(uTime * 3.2));
+  vec3 shroudColor = mix(vec3(0.035, 0.038, 0.062), vec3(0.11, 0.16, 0.13), uHighlandMode);
+  vec3 rimColor = mix(vec3(0.92, 0.54, 0.22), vec3(0.45, 0.88, 0.58), uHighlandMode);
+  dAlbedo = mix(dAlbedo, shroudColor, shroudMask * mix(0.93, 0.58, uHighlandMode));
+  dAlbedo += rimColor * frontierRim * 0.45;
+}`
+      );
+      void pcMat;
     };
-    mat.customProgramCacheKey = () => (blendBiomeGrass ? 'world-reveal-biome-v2' : 'world-reveal-v2');
+    mat.pcShaderUpdate = (pcMat, device) => {
+      pcMat.setParameter('uRevealRadius', revealUniforms.uRevealRadius.value);
+      pcMat.setParameter('uTime', revealUniforms.uTime.value);
+      pcMat.setParameter('uHighlandMode', revealUniforms.uHighlandMode.value);
+      const grassTex = revealUniforms.uGrassMap.value?.toPlayCanvasTexture?.(device);
+      if (grassTex) pcMat.setParameter('uGrassMap', grassTex);
+    };
   }
 
   // Full-size World Terrain Surface (built at full radius up front and progressively revealed wave-by-wave)
@@ -1048,6 +1046,10 @@ diffuseColor.rgb += rimColor * frontierRim;`
     roughness: 0.4,
   });
 
+  const boundaryCairnGeo = new THREE.CylinderGeometry(0.28, 0.44, 0.55, 6);
+  const boundaryPostGeo = new THREE.CylinderGeometry(0.09, 0.12, 1.35, 6);
+  const boundaryMarkerGeo = new THREE.OctahedronGeometry(0.11, 0);
+
   function rebuildHighlandBoundaryPosts(forRadius) {
     while (highlandBoundaryGroup.children.length > 0) {
       highlandBoundaryGroup.remove(highlandBoundaryGroup.children[0]);
@@ -1057,16 +1059,16 @@ diffuseColor.rgb += rimColor * frontierRim;`
     for (let i = 0; i < postCount; i++) {
       const a = (i / postCount) * Math.PI * 2;
       const g = new THREE.Group();
-      const cairn = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.44, 0.55, 6), rockMat);
+      const cairn = new THREE.Mesh(boundaryCairnGeo, rockMat);
       cairn.position.y = 0.275;
       cairn.castShadow = true;
       g.add(cairn);
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 1.35, 6), postMat);
+      const post = new THREE.Mesh(boundaryPostGeo, postMat);
       post.position.y = 0.92;
       post.castShadow = true;
       g.add(post);
       if (i % 2 === 0) {
-        const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), postCapMat);
+        const marker = new THREE.Mesh(boundaryMarkerGeo, postCapMat);
         marker.position.y = 1.65;
         g.add(marker);
       }
@@ -1494,12 +1496,47 @@ diffuseColor.rgb += rimColor * frontierRim;`
   const expansionRingsGroup = new THREE.Group();
   root.add(expansionRingsGroup);
   const expansionRings = [];
+  const preloadedExpansionRings = new Map();
 
-  function buildExpansionRing(waveIndex) {
+  // Shared geometries & materials reused across every wave expansion ring
+  const expSlabGeo = new THREE.BoxGeometry(2.55, 0.08, 3.05);
+  const expGatePlinthGeo = new THREE.BoxGeometry(1.25, 0.55, 1.25);
+  const expGateShaftGeo = new THREE.CylinderGeometry(0.42, 0.5, 3.7, 8);
+  const expMonolithPlinthGeo = new THREE.BoxGeometry(1.75, 0.65, 1.75);
+  const expObeliskGeo = new THREE.CylinderGeometry(0.36, 0.72, 4.4, 6);
+  const expRuneBandGeo = new THREE.CylinderGeometry(0.56, 0.6, 0.24, 6);
+  const expSarcBaseGeo = new THREE.BoxGeometry(2.55, 1.15, 1.38);
+  const expSarcLidGeo = new THREE.BoxGeometry(2.25, 0.34, 1.12);
+  const expBrazierPedestalGeo = new THREE.CylinderGeometry(0.56, 0.74, 1.45, 8);
+  const expBrazierBowlGeo = new THREE.CylinderGeometry(0.62, 0.32, 0.45, 10);
+  const expBrazierFlameGeo = new THREE.ConeGeometry(0.28, 0.72, 8);
+  const expRootMoundGeo = new THREE.CylinderGeometry(0.75, 1.15, 0.35, 8);
+  const expTreeTrunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 2.6, 8);
+  const expCanopyGeos = [
+    new THREE.ConeGeometry(1.55, 2.1, 9),
+    new THREE.ConeGeometry(1.22, 1.8, 9),
+    new THREE.ConeGeometry(0.84, 1.45, 9),
+  ];
+  const expMainRockGeo = new THREE.DodecahedronGeometry(1.05, 0);
+  const expSideRockGeo = new THREE.DodecahedronGeometry(0.68, 0);
+  const expMossCapGeo = new THREE.DodecahedronGeometry(0.55, 0);
+  const expCapRingMat = new THREE.MeshBasicMaterial({
+    color: 0x3b3545,
+    transparent: true,
+    opacity: 0.25,
+    side: THREE.DoubleSide,
+  });
+
+  function buildExpansionRing(waveIndex, { staged = false } = {}) {
     const innerEdge = BASE_ARENA_RADIUS + (waveIndex - 2) * RADIUS_STEP_PER_WAVE;
     const outerEdge = BASE_ARENA_RADIUS + (waveIndex - 1) * RADIUS_STEP_PER_WAVE;
     const ringGroup = new THREE.Group();
     ringGroup.position.y = -3.8;
+    if (staged) ringGroup.visible = false;
+
+    const ringObstacles = [];
+    const ringTorchLights = [];
+    const ringHazards = [];
 
     // Carved threshold stone ring marking the newly unlocked frontier
     const thresholdRing = new THREE.Mesh(
@@ -1525,10 +1562,7 @@ diffuseColor.rgb += rimColor * frontierRim;`
       const useWoodBridge = k % 2 === 1;
       for (let s = 0; s < 2; s++) {
         const sr = innerEdge + 1.85 + s * 3.35;
-        const slab = new THREE.Mesh(
-          new THREE.BoxGeometry(2.55, 0.08, 3.05),
-          useWoodBridge ? woodMat : routeSlateMat
-        );
+        const slab = new THREE.Mesh(expSlabGeo, useWoodBridge ? woodMat : routeSlateMat);
         slab.position.set(dirX * sr, 0.04, dirZ * sr);
         slab.rotation.y = -routeAngle + Math.PI / 2;
         slab.receiveShadow = true;
@@ -1549,19 +1583,19 @@ diffuseColor.rgb += rimColor * frontierRim;`
           [lx, lz],
           [rx, rz],
         ]) {
-          const gPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.55, 1.25), stoneMat);
+          const gPlinth = new THREE.Mesh(expGatePlinthGeo, stoneMat);
           gPlinth.position.set(gx, 0.275, gz);
           gPlinth.castShadow = true;
           gPlinth.receiveShadow = true;
           ringGroup.add(gPlinth);
 
-          const gShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 3.7, 8), stoneMat);
+          const gShaft = new THREE.Mesh(expGateShaftGeo, stoneMat);
           gShaft.position.set(gx, 0.55 + 1.85, gz);
           gShaft.castShadow = true;
           gShaft.receiveShadow = true;
           ringGroup.add(gShaft);
 
-          obstacles.push({ x: gx, z: gz, radius: 0.72, kind: 'gate' });
+          ringObstacles.push({ x: gx, z: gz, radius: 0.72, kind: 'gate' });
         }
 
         // Overhead Stone Arch Lintel connecting the paired gate pillars
@@ -1581,95 +1615,86 @@ diffuseColor.rgb += rimColor * frontierRim;`
       const variant = (k + waveIndex) % 5;
 
       if (variant === 0) {
-        // Carved Runic Monolith / Obelisk
-        const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.65, 1.75), stoneMat);
+        const plinth = new THREE.Mesh(expMonolithPlinthGeo, stoneMat);
         plinth.position.set(sx, 0.325, sz);
         plinth.rotation.y = -sectorAngle;
         plinth.castShadow = true;
         plinth.receiveShadow = true;
         ringGroup.add(plinth);
 
-        const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.72, 4.4, 6), stoneMat);
+        const obelisk = new THREE.Mesh(expObeliskGeo, stoneMat);
         obelisk.position.set(sx, 0.65 + 2.2, sz);
         obelisk.rotation.y = -sectorAngle;
         obelisk.castShadow = true;
         obelisk.receiveShadow = true;
         ringGroup.add(obelisk);
 
-        const runeBand = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.6, 0.24, 6), runeGlowMat);
+        const runeBand = new THREE.Mesh(expRuneBandGeo, runeGlowMat);
         runeBand.position.set(sx, 2.35, sz);
         runeBand.rotation.y = -sectorAngle;
         ringGroup.add(runeBand);
 
-        obstacles.push({ x: sx, z: sz, radius: 0.96, kind: 'monolith' });
+        ringObstacles.push({ x: sx, z: sz, radius: 0.96, kind: 'monolith' });
       } else if (variant === 1) {
-        // Fallen Crypt Sarcophagus / Timber-Braced Barricade
         const tangX = -Math.sin(sectorAngle);
         const tangZ = Math.cos(sectorAngle);
 
-        const baseBlock = new THREE.Mesh(new THREE.BoxGeometry(2.55, 1.15, 1.38), rockMat);
+        const baseBlock = new THREE.Mesh(expSarcBaseGeo, rockMat);
         baseBlock.position.set(sx, 0.575, sz);
         baseBlock.rotation.y = -sectorAngle + Math.PI / 2;
         baseBlock.castShadow = true;
         baseBlock.receiveShadow = true;
         ringGroup.add(baseBlock);
 
-        const lid = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.34, 1.12), woodMat);
+        const lid = new THREE.Mesh(expSarcLidGeo, woodMat);
         lid.position.set(sx, 1.32, sz);
         lid.rotation.y = -sectorAngle + Math.PI / 2;
         lid.rotation.z = 0.05;
         lid.castShadow = true;
         ringGroup.add(lid);
 
-        obstacles.push({ x: sx - tangX * 0.58, z: sz - tangZ * 0.58, radius: 0.84, kind: 'barricade' });
-        obstacles.push({ x: sx + tangX * 0.58, z: sz + tangZ * 0.58, radius: 0.84, kind: 'barricade' });
+        ringObstacles.push({ x: sx - tangX * 0.58, z: sz - tangZ * 0.58, radius: 0.84, kind: 'barricade' });
+        ringObstacles.push({ x: sx + tangX * 0.58, z: sz + tangZ * 0.58, radius: 0.84, kind: 'barricade' });
       } else if (variant === 2) {
-        // Blazing Outer Iron Brazier Shrine
-        const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.74, 1.45, 8), stoneMat);
+        const pedestal = new THREE.Mesh(expBrazierPedestalGeo, stoneMat);
         pedestal.position.set(sx, 0.725, sz);
         pedestal.castShadow = true;
         pedestal.receiveShadow = true;
         ringGroup.add(pedestal);
 
-        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.32, 0.45, 10), darkIronMat);
+        const bowl = new THREE.Mesh(expBrazierBowlGeo, darkIronMat);
         bowl.position.set(sx, 1.65, sz);
         bowl.castShadow = true;
         ringGroup.add(bowl);
 
-        const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.72, 8), flameMat);
+        const flame = new THREE.Mesh(expBrazierFlameGeo, flameMat);
         flame.position.set(sx, 2.15, sz);
         ringGroup.add(flame);
 
         const outerLight = new THREE.PointLight(0xff8433, 4.2, 17, 1.5);
         outerLight.position.set(sx, 2.45, sz);
         ringGroup.add(outerLight);
-        torchLights.push({ light: outerLight, baseIntensity: 4.2, phase: waveIndex * 1.9 + k * 0.87 });
+        ringTorchLights.push({ light: outerLight, baseIntensity: 4.2, phase: waveIndex * 1.9 + k * 0.87 });
 
-        obstacles.push({ x: sx, z: sz, radius: 0.84, kind: 'brazier' });
+        ringObstacles.push({ x: sx, z: sz, radius: 0.84, kind: 'brazier' });
       } else if (variant === 3) {
-        // Multi-part Dark-Fantasy Cypress / Pine Tree (wood trunk + roots + 3 foliage crowns)
         const treeGroup = new THREE.Group();
         treeGroup.position.set(sx, 0, sz);
 
-        const rootMound = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.15, 0.35, 8), grassMat);
+        const rootMound = new THREE.Mesh(expRootMoundGeo, grassMat);
         rootMound.position.y = 0.175;
         rootMound.receiveShadow = true;
         treeGroup.add(rootMound);
 
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, 2.6, 8), woodMat);
+        const trunk = new THREE.Mesh(expTreeTrunkGeo, woodMat);
         trunk.position.y = 1.3;
         trunk.castShadow = true;
         trunk.receiveShadow = true;
         treeGroup.add(trunk);
 
-        const canopyRadii = [1.55, 1.22, 0.84];
-        const canopyHeights = [2.1, 1.8, 1.45];
         const canopyY = [2.55, 3.7, 4.7];
         for (let tier = 0; tier < 3; tier++) {
-          const cone = new THREE.Mesh(
-            new THREE.ConeGeometry(canopyRadii[tier], canopyHeights[tier], 9),
-            treeFoliageMat
-          );
+          const cone = new THREE.Mesh(expCanopyGeos[tier], treeFoliageMat);
           cone.position.y = canopyY[tier];
           cone.rotation.y = tier * 0.65 + k;
           cone.castShadow = true;
@@ -1678,13 +1703,12 @@ diffuseColor.rgb += rimColor * frontierRim;`
         }
 
         ringGroup.add(treeGroup);
-        obstacles.push({ x: sx, z: sz, radius: 0.92, kind: 'tree' });
+        ringObstacles.push({ x: sx, z: sz, radius: 0.92, kind: 'tree' });
       } else {
-        // Multi-part Craggy Rock Outcrop Cluster
         const rockGroup = new THREE.Group();
         rockGroup.position.set(sx, 0, sz);
 
-        const mainRock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), rockMat);
+        const mainRock = new THREE.Mesh(expMainRockGeo, rockMat);
         mainRock.position.set(0, 0.72, 0);
         mainRock.scale.set(1.15, 1.35, 0.95);
         mainRock.rotation.set(0.2, sectorAngle, 0.15);
@@ -1692,34 +1716,28 @@ diffuseColor.rgb += rimColor * frontierRim;`
         mainRock.receiveShadow = true;
         rockGroup.add(mainRock);
 
-        const sideRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 0), rockMat);
+        const sideRock = new THREE.Mesh(expSideRockGeo, rockMat);
         sideRock.position.set(0.68, 0.42, 0.38);
         sideRock.rotation.set(-0.3, k * 0.9, 0.2);
         sideRock.castShadow = true;
         sideRock.receiveShadow = true;
         rockGroup.add(sideRock);
 
-        const mossCap = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), grassMat);
+        const mossCap = new THREE.Mesh(expMossCapGeo, grassMat);
         mossCap.position.set(-0.48, 0.3, -0.35);
         mossCap.scale.set(1.2, 0.55, 1.1);
         mossCap.receiveShadow = true;
         rockGroup.add(mossCap);
 
         ringGroup.add(rockGroup);
-        obstacles.push({ x: sx, z: sz, radius: 1.08, kind: 'rock' });
+        ringObstacles.push({ x: sx, z: sz, radius: 1.08, kind: 'rock' });
       }
     }
 
-    // Subtle secondary lantern/cairn marker near outer ring rim on diagonal sectors
     if (outerEdge > BASE_ARENA_RADIUS + 1.0) {
       const capRing = new THREE.Mesh(
         new THREE.RingGeometry(outerEdge - 0.14, outerEdge + 0.14, 64),
-        new THREE.MeshBasicMaterial({
-          color: 0x3b3545,
-          transparent: true,
-          opacity: 0.25,
-          side: THREE.DoubleSide,
-        })
+        expCapRingMat
       );
       capRing.rotation.x = -Math.PI / 2;
       capRing.position.y = 0.015;
@@ -1759,7 +1777,6 @@ diffuseColor.rgb += rimColor * frontierRim;`
           hazardGroup.add(coal);
         }
 
-        // Rising ember sparks inside pit
         const sparkPtsCount = 14;
         const sparkPtsPos = new Float32Array(sparkPtsCount * 3);
         const sparkSeeds = new Float32Array(sparkPtsCount);
@@ -1787,13 +1804,13 @@ diffuseColor.rgb += rimColor * frontierRim;`
         const emberLight = new THREE.PointLight(0xff5a18, 2.3, 9.5, 1.6);
         emberLight.position.set(0, 0.75, 0);
         hazardGroup.add(emberLight);
-        torchLights.push({
+        ringTorchLights.push({
           light: emberLight,
           baseIntensity: 2.3,
           phase: waveIndex * 2.1 + q * 1.45,
         });
 
-        hazards.push({
+        ringHazards.push({
           id: `w${waveIndex}_h${q}`,
           type: 'embers',
           x: hx,
@@ -1807,7 +1824,6 @@ diffuseColor.rgb += rimColor * frontierRim;`
           triggerFlash: 0,
         });
       } else {
-        // Iron Spike Trap Pad
         const pad = new THREE.Mesh(spikeBaseGeo, darkIronMat);
         pad.position.y = 0.045;
         pad.receiveShadow = true;
@@ -1836,7 +1852,7 @@ diffuseColor.rgb += rimColor * frontierRim;`
         }
         hazardGroup.add(spikeRack);
 
-        hazards.push({
+        ringHazards.push({
           id: `w${waveIndex}_h${q}`,
           type: 'spikes',
           x: hx,
@@ -1857,15 +1873,51 @@ diffuseColor.rgb += rimColor * frontierRim;`
       wave: waveIndex,
       group: ringGroup,
       riseProgress: 0,
+      pendingObstacles: ringObstacles,
+      pendingTorchLights: ringTorchLights,
+      pendingHazards: ringHazards,
     };
-    for (const h of hazards) {
-      if (h.wave === waveIndex && !h.ringRef) {
-        h.ringRef = ringRecord;
-      }
+    for (const h of ringHazards) {
+      h.ringRef = ringRecord;
     }
 
     expansionRingsGroup.add(ringGroup);
+    if (staged) {
+      preloadedExpansionRings.set(waveIndex, ringRecord);
+    } else {
+      activateRingRecord(ringRecord);
+    }
+    return ringRecord;
+  }
+
+  function activateRingRecord(ringRecord) {
+    if (!ringRecord) return;
+    ringRecord.group.visible = true;
+    ringRecord.riseProgress = 0;
+    if (ringRecord.pendingObstacles) {
+      for (const o of ringRecord.pendingObstacles) obstacles.push(o);
+      ringRecord.pendingObstacles = null;
+    }
+    if (ringRecord.pendingTorchLights) {
+      for (const tl of ringRecord.pendingTorchLights) torchLights.push(tl);
+      ringRecord.pendingTorchLights = null;
+    }
+    if (ringRecord.pendingHazards) {
+      for (const h of ringRecord.pendingHazards) hazards.push(h);
+      ringRecord.pendingHazards = null;
+    }
     expansionRings.push(ringRecord);
+  }
+
+  function preloadWaveExpansion(waveNum) {
+    const targetWave = Math.max(2, Math.floor(waveNum));
+    if (targetWave <= currentExpandedWave) return false;
+    if (preloadedExpansionRings.has(targetWave)) return true;
+    if (BASE_ARENA_RADIUS + (targetWave - 1) * RADIUS_STEP_PER_WAVE > FULL_MAP_RADIUS) {
+      return false;
+    }
+    buildExpansionRing(targetWave, { staged: true });
+    return true;
   }
 
   function updateAtmosphereForRadius(radius, waveNum) {
@@ -2087,6 +2139,7 @@ diffuseColor.rgb += rimColor * frontierRim;`
         expansionRingsGroup.remove(expansionRingsGroup.children[0]);
       }
       expansionRings.length = 0;
+      preloadedExpansionRings.clear();
       hazards.length = 0;
 
       obstacles.length = 0;
@@ -2113,7 +2166,13 @@ diffuseColor.rgb += rimColor * frontierRim;`
 
     for (let w = currentExpandedWave + 1; w <= clampedWave; w++) {
       if (BASE_ARENA_RADIUS + (w - 1) * RADIUS_STEP_PER_WAVE <= FULL_MAP_RADIUS) {
-        buildExpansionRing(w);
+        const preloaded = preloadedExpansionRings.get(w);
+        if (preloaded) {
+          preloadedExpansionRings.delete(w);
+          activateRingRecord(preloaded);
+        } else {
+          buildExpansionRing(w);
+        }
       }
     }
 
@@ -2315,6 +2374,7 @@ diffuseColor.rgb += rimColor * frontierRim;`
       ) - 0.85,
     getCurrentWaveExpansion: () => currentExpandedWave,
     setWaveExpansion,
+    preloadWaveExpansion,
     setWorldMap,
     getWorldMap,
     setWorldShapeModel,

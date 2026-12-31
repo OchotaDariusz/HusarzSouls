@@ -1,6 +1,5 @@
-import * as THREE from 'three';
-import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
-import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+import * as THREE from '../engine/index.js';
+import { SimplifyModifier, BufferGeometryUtils } from '../engine/index.js';
 
 const simplifyModifier = new SimplifyModifier();
 
@@ -558,7 +557,7 @@ export function generateAutoLodsForModel(root, options = {}) {
       isAutoLodGroup: true,
       lodDistances: [0, lod1Distance, lod2Distance],
       lodRatios: [1, lod1Ratio, lod2Ratio],
-      lodStats: { lod0Tris, lod1Tris, lod2Tris },
+      lodStats: { lod0Tris: origTris, lod1Tris, lod2Tris },
     };
 
     const childIdx = parent.children.indexOf(mesh);

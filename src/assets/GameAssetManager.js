@@ -1,10 +1,12 @@
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import * as THREE from '../engine/index.js';
+import {
+  GLTFLoader,
+  OBJLoader,
+  MTLLoader,
+  FBXLoader,
+  GLTFExporter,
+  SkeletonUtils,
+} from '../engine/index.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from './AutoRigBuilder.js';
 import {
   autoGenerateModelTextures,

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '../engine/index.js';
 
 const BESTIARY_DEFEATS_STORAGE_KEY = 'husar_souls_bestiary_defeats_v1';
 

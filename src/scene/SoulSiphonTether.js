@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '../engine/index.js';
 
 function createSiphonBeadTexture() {
   const c = document.createElement('canvas');

@@ -1,9 +1,11 @@
-import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import * as THREE from './engine/index.js';
+import {
+  EffectComposer,
+  RenderPass,
+  UnrealBloomPass,
+  ShaderPass,
+  OutputPass,
+} from './engine/index.js';
 
 import { buildCitadelArena } from './scene/CitadelArenaBuilder.js';
 import { buildHusarKnight, COMBO_STRIKES } from './scene/HusarKnightBuilder.js';
@@ -249,7 +251,7 @@ function initHusarSouls() {
     powerPreference: 'high-performance',
   });
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -974,10 +976,12 @@ function initHusarSouls() {
           arena.setWorldMap(nextMap);
           update({
             progress: 58,
-            status: 'Compiling realm lighting, fog & foliage shaders...',
+            status: 'Refreshing realm lighting, fog & foliage...',
           });
-          renderer.compile(scene, camera);
           composer.render();
+          if (gameState.started && !gameState.practiceMode) {
+            scheduleNextWavePreload(gameState.wave + 1);
+          }
           update({ progress: 88, status: 'Syncing minimap & arena bounds...' });
           hud.updateMinimap({
             playerPos: player.pos,
@@ -1258,6 +1262,55 @@ function initHusarSouls() {
     hud.updatePreloader(status);
   });
 
+  let nextWavePreloadHandle = null;
+  let nextWavePreloadIsIdle = false;
+  let nextWavePreloadToken = 0;
+
+  function cancelNextWavePreload() {
+    nextWavePreloadToken++;
+    if (nextWavePreloadHandle !== null) {
+      if (nextWavePreloadIsIdle && typeof cancelIdleCallback === 'function') {
+        cancelIdleCallback(nextWavePreloadHandle);
+      } else {
+        clearTimeout(nextWavePreloadHandle);
+      }
+      nextWavePreloadHandle = null;
+    }
+  }
+
+  function scheduleIdleTask(fn, delayMs = 200) {
+    if (typeof requestIdleCallback === 'function') {
+      nextWavePreloadIsIdle = true;
+      nextWavePreloadHandle = requestIdleCallback(() => {
+        nextWavePreloadHandle = null;
+        fn();
+      }, { timeout: delayMs + 450 });
+    } else {
+      nextWavePreloadIsIdle = false;
+      nextWavePreloadHandle = setTimeout(() => {
+        nextWavePreloadHandle = null;
+        fn();
+      }, delayMs);
+    }
+  }
+
+  function scheduleNextWavePreload(targetWave) {
+    if (gameState.practiceMode) return;
+    const waveNum = Math.max(2, Math.floor(targetWave));
+    cancelNextWavePreload();
+    const myToken = nextWavePreloadToken;
+
+    scheduleIdleTask(() => {
+      if (myToken !== nextWavePreloadToken || gameState.practiceMode) return;
+      arena.preloadWaveExpansion?.(waveNum);
+      // Separate enemy rig cloning into its own idle slice after ring staging
+      scheduleIdleTask(() => {
+        if (myToken !== nextWavePreloadToken || gameState.practiceMode) return;
+        enemyManager.preloadWave?.(waveNum);
+      }, 120);
+    }, 280);
+  }
+
   let lastPointerLockExitMs = -Infinity;
   const POINTER_LOCK_COOLDOWN_MS = 1350;
 
@@ -1327,13 +1380,13 @@ function initHusarSouls() {
           gameState.started = true;
           arena.setWaveExpansion(1);
           enemyManager.spawnWave(1);
-          update({ progress: 92, status: 'Compiling world & combat VFX shaders...' });
-          renderer.compile(scene, camera);
+          update({ progress: 92, status: 'Finalizing realm lighting...' });
           composer.render();
           hud.setWelcomeVisible(false);
           gameState.paused = false;
         }
       );
+      scheduleNextWavePreload(gameState.wave + 1);
       hud.showBanner('WAVE 1 — THE HOLLOW CULT');
       hud.logCombatEvent(`Entered ${mapLabel} · Wave 1 Begins`, 'system');
       if (soulEchoState.active) {
@@ -1419,12 +1472,12 @@ function initHusarSouls() {
             soulEchoMesh.showAt(clamped, soulEchoState.yaw);
           }
 
-          update({ progress: 92, status: 'Warming realm lighting & shaders...' });
-          renderer.compile(scene, camera);
+          update({ progress: 92, status: 'Restoring realm lighting...' });
           composer.render();
           gameState.paused = false;
         }
       );
+      scheduleNextWavePreload(gameState.wave + 1);
       if (soulEchoState.active) {
         hud.showBanner('RISEN AT BONFIRE — RETRIEVE YOUR SOUL ECHO');
         hud.logCombatEvent('Risen at Bonfire · Seek your Soul Echo!', 'special');
@@ -1457,6 +1510,7 @@ function initHusarSouls() {
               hud.updatePreloader(status);
             });
           }
+          cancelNextWavePreload();
           gameState.practiceMode = true;
           gameState.started = true;
           gameState.dead = false;
@@ -1897,6 +1951,7 @@ function initHusarSouls() {
         camState.shake = Math.max(camState.shake, 0.24);
       }
       enemyManager.spawnWave(gameState.wave);
+      scheduleNextWavePreload(gameState.wave + 1);
       hud.showBanner(`SOUL ECHO RETRIEVED · WAVE ${gameState.wave} RESTORED`, 2800);
     } else {
       hud.showBanner('SOUL ECHO RETRIEVED', 2400);
@@ -2896,9 +2951,15 @@ function initHusarSouls() {
   const parryImpactWorldPos = new THREE.Vector3();
   const tmpParryEnemyPos = new THREE.Vector3();
   const tmpParryProj = new THREE.Vector3();
+  const tmpDesiredLook = new THREE.Vector3();
+  const tmpLockedLook = new THREE.Vector3();
 
   function animate(now) {
     requestAnimationFrame(animate);
+    if (modelEditor?.isOpen?.()) {
+      lastTime = now;
+      return;
+    }
     frameSparkSpawns = 0;
     frameSpectralSpawns = 0;
     const rawDt = Math.min(0.05, (now - lastTime) * 0.001);
@@ -3296,6 +3357,7 @@ function initHusarSouls() {
             );
           }
           enemyManager.spawnWave(gameState.wave);
+          scheduleNextWavePreload(gameState.wave + 1);
           const realmLabel =
             arena.getWorldMap() === 'highlands' ? 'HIGHLANDS EXPAND' : 'CITADEL EXPANDS';
           const msg =
@@ -3389,18 +3451,16 @@ function initHusarSouls() {
     }
 
     camState.pos.lerp(desiredCamPos, Math.min(1, dt * 14));
-    const desiredLook = new THREE.Vector3(player.pos.x, player.pos.y + 1.32, player.pos.z);
+    tmpDesiredLook.set(player.pos.x, player.pos.y + 1.32, player.pos.z);
     if (camState.lockedEnemy && camState.lockedEnemy.state !== 'dead') {
-      desiredLook.lerp(
-        new THREE.Vector3(
-          camState.lockedEnemy.root.position.x,
-          1.15 * camState.lockedEnemy.scale,
-          camState.lockedEnemy.root.position.z
-        ),
-        0.28
+      tmpLockedLook.set(
+        camState.lockedEnemy.root.position.x,
+        1.15 * camState.lockedEnemy.scale,
+        camState.lockedEnemy.root.position.z
       );
+      tmpDesiredLook.lerp(tmpLockedLook, 0.28);
     }
-    camState.lookAt.lerp(desiredLook, Math.min(1, dt * 16));
+    camState.lookAt.lerp(tmpDesiredLook, Math.min(1, dt * 16));
 
     camera.position.copy(camState.pos);
     if (camState.shake > 0.002) {
