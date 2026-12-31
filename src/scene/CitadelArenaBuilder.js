@@ -1382,6 +1382,7 @@ ${grassMixBlock}
       group: npcGroup,
       body,
       propGroup,
+      idleMixer: null,
       ringMesh,
       ringMat,
       phase: Math.abs(localX) + Math.abs(localZ),
@@ -1438,9 +1439,17 @@ ${grassMixBlock}
     activeNpcId = npcId;
   }
 
-  function setSanctuaryNpcModel(id, model) {
+  function setSanctuaryNpcModel(id, model, animations = []) {
     const npc = npcs.find(candidate => candidate.id === id);
     if (!npc) return;
+    const idle = animations.find(clip => /^idle\b/i.test(clip.name));
+    npc.idleMixer?.stopAllAction();
+    npc.idleMixer = idle ? new THREE.AnimationMixer(model) : null;
+    if (idle) {
+      npc.idleMixer.clipAction(idle).play();
+      // Stagger the first gestures even when all three assets load together.
+      npc.idleMixer.update(idle.duration * npcs.indexOf(npc) / npcs.length);
+    }
     npc.group.remove(npc.body);
     npc.body = model;
     npc.propGroup = null;
@@ -2329,7 +2338,9 @@ ${grassMixBlock}
     sanctuaryWardMat.opacity = 0.22 + Math.sin(elapsed * 2.1) * 0.06;
 
     for (const npc of npcs) {
-      if (npc.propGroup) {
+      if (npc.idleMixer) {
+        npc.idleMixer.update(dt);
+      } else if (npc.propGroup) {
         npc.body.position.y = Math.sin(elapsed * 2.0 + npc.phase) * 0.022;
         npc.propGroup.rotation.x = Math.sin(elapsed * 1.8 + npc.phase) * 0.04;
       } else {
