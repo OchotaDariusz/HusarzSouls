@@ -13,8 +13,8 @@ export function meter(track, fill, trail, label, round = Math.floor) {
     const current = round(Math.min(max, Math.max(0, value)));
     const width = Math.round(Math.min(1, Math.max(0, value / max)) * 1000);
     if (width !== lastWidth) {
-      fill.style.width = width / 10 + '%';
-      if (trail) trail.style.width = fill.style.width;
+      fill.style.transform = `scaleX(${width / 1000})`;
+      if (trail) trail.style.transform = fill.style.transform;
       lastWidth = width;
     }
     if (current !== lastValue || max !== lastMax) {
@@ -43,7 +43,7 @@ export function skillView(chip) {
     chip.classList.toggle('is-affordable', soul >= cost);
     const percent = casting === id ? Math.min(100, Math.round(progress * 100)) : 0;
     if (percent !== previousProgress) {
-      chip.style.setProperty('--cast', percent + '%');
+      chip.style.setProperty('--cast', String(percent / 100));
       previousProgress = percent;
     }
   };

@@ -45,7 +45,7 @@ body {
   height: 100vh;
   overflow: hidden;
   background: var(--bg);
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
@@ -319,7 +319,7 @@ body {
 
 .minimap-cardinal {
   position: absolute;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 8.5px;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -398,7 +398,7 @@ body {
 }
 
 .bar-tag {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-weight: 700;
   color: #e8dcc8;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
@@ -556,7 +556,7 @@ body {
   left: 0;
   top: 0;
   bottom: 0;
-  transition: width 0.45s ease-out;
+  transition: transform 0.45s ease-out;
 }
 
 .hp-trail {
@@ -572,7 +572,7 @@ body {
   left: 0;
   top: 0;
   bottom: 0;
-  transition: width 0.12s ease-out;
+  transition: transform 0.12s ease-out;
 }
 
 .hp-fill {
@@ -665,7 +665,7 @@ body {
 .hud-brand-pill {
   pointer-events: auto;
   cursor: pointer;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -891,7 +891,7 @@ body {
 }
 
 .bestiary-card-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -915,7 +915,7 @@ body {
 }
 
 .bestiary-card-weakness {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--body, sans-serif);
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.38;
@@ -924,7 +924,7 @@ body {
 
 .bestiary-card-lore {
   margin: 0;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--body, sans-serif);
   font-size: 11px;
   line-height: 1.42;
   color: #cec4b6;
@@ -1053,7 +1053,7 @@ body {
 }
 
 .hud-banner-msg {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: clamp(16px, 2.4vw, 24px);
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -1095,7 +1095,7 @@ body {
 }
 
 .combo-hit-count {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 800;
   color: var(--gold-bright);
@@ -1161,7 +1161,7 @@ body {
 }
 
 .heavy-charge-label {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -1256,7 +1256,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 8px 18px;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -1297,7 +1297,7 @@ body {
 }
 
 .bonfire-rest-label {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.18em;
@@ -1335,7 +1335,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 8px 18px;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.13em;
@@ -1389,7 +1389,7 @@ body {
 }
 
 .boss-name-label {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -1443,7 +1443,7 @@ body {
 }
 
 .boss-stun-label {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.16em;
@@ -1567,7 +1567,7 @@ body {
 }
 
 .welcome-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: clamp(32px, 5vw, 48px);
   font-weight: 900;
   letter-spacing: 0.12em;
@@ -1603,7 +1603,7 @@ body {
 }
 
 .welcome-control-label {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -1682,7 +1682,7 @@ body {
 }
 
 .welcome-start-text {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -1726,7 +1726,7 @@ body {
 }
 
 .death-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: clamp(46px, 8vw, 76px);
   font-weight: 900;
   letter-spacing: 0.22em;
@@ -1771,7 +1771,7 @@ body {
   border: 1px solid rgba(214, 166, 92, 0.45);
   background: rgba(14, 12, 18, 0.82);
   color: var(--gold-bright);
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -1798,7 +1798,7 @@ body {
   border: 1px solid rgba(214, 166, 92, 0.45);
   background: rgba(18, 16, 24, 0.9);
   color: #e6d7bd;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -1848,7 +1848,7 @@ body {
 }
 
 .asset-modal-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 20px;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -1880,7 +1880,7 @@ body {
 }
 
 .asset-target-label {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -1895,7 +1895,7 @@ body {
   border: 1px solid rgba(214, 166, 92, 0.4);
   background: #0d0c12;
   color: #f3e5cd;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
 }
 
@@ -1918,7 +1918,7 @@ body {
 }
 
 .asset-dropzone-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -1945,7 +1945,7 @@ body {
   border: 1px solid var(--gold-bright);
   background: linear-gradient(180deg, #4b2025 0%, #2d1115 100%);
   color: #fff5e2;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -1974,7 +1974,7 @@ body {
 }
 
 .asset-panel-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -2112,7 +2112,7 @@ body {
 }
 
 .death-kpi-value {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 20px;
   font-weight: 800;
   color: #ffdfe2;
@@ -2233,7 +2233,7 @@ body {
 }
 
 .summary-bestiary-name {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 12.5px;
   font-weight: 700;
   color: #f3e5cd;
@@ -2382,7 +2382,7 @@ body {
   border: 1.5px solid rgba(244, 189, 92, 0.78);
   background: rgba(18, 14, 12, 0.9);
   color: #fff2d6;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.09em;
@@ -2481,7 +2481,7 @@ body {
   border: 1px solid rgba(214, 166, 92, 0.32);
   background: rgba(18, 16, 22, 0.9);
   color: #bfb29e;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.09em;
@@ -2543,7 +2543,7 @@ body {
 }
 
 .sanctuary-section-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -2590,7 +2590,7 @@ body {
 }
 
 .sanctuary-item-name {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 700;
   color: #f4e7d2;
@@ -2643,7 +2643,7 @@ body {
   border: 1px solid rgba(244, 189, 92, 0.65);
   background: linear-gradient(180deg, #4b241c 0%, #2b1310 100%);
   color: #fff2d6;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -2687,7 +2687,7 @@ body {
   border: 1px solid rgba(214, 166, 92, 0.45);
   background: #0d0c12;
   color: #f4e6cf;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
 }
 
@@ -3003,7 +3003,7 @@ body {
   border: 1px solid rgba(214, 166, 92, 0.3);
   background: rgba(16, 14, 22, 0.92);
   color: #b7aa96;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 8.8px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -3630,7 +3630,7 @@ body {
 }
 
 .welcome-map-name {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -3773,7 +3773,7 @@ body {
 }
 
 .settings-map-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 14px;
   font-weight: 800;
   color: #f6ead4;
@@ -3801,7 +3801,7 @@ body {
 }
 
 .settings-row-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 12px;
   font-weight: 700;
   color: #f2e4ce;
@@ -3990,7 +3990,7 @@ body {
 
 .loading-screen-title {
   margin: 0;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: clamp(20px, 3vw, 26px);
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -4040,7 +4040,8 @@ body {
   border-radius: inherit;
   background: linear-gradient(90deg, var(--loading-accent) 0%, var(--loading-accent-bright) 100%);
   box-shadow: 0 0 12px var(--loading-glow);
-  transition: width 0.16s ease-out;
+  transform-origin: left center;
+  transition: transform 0.16s ease-out;
 }
 
 .loading-bar-track.is-indeterminate .loading-bar-fill {
@@ -4051,10 +4052,10 @@ body {
 
 @keyframes loadingBarSweep {
   0% {
-    left: -42%;
+    transform: translateX(-105%);
   }
   100% {
-    left: 102%;
+    transform: translateX(255%);
   }
 }
 
@@ -4150,7 +4151,7 @@ body {
 }
 
 .me-integrity-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -4584,7 +4585,7 @@ body {
   border: 1.5px solid rgba(94, 247, 184, 0.75);
   background: linear-gradient(180deg, rgba(20, 66, 52, 0.94) 0%, rgba(12, 38, 30, 0.96) 100%);
   color: #d6fff0;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -4645,7 +4646,7 @@ body {
 }
 
 .practice-heading {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -4968,7 +4969,7 @@ body {
 }
 
 .minimap-cardinal {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: var(--body, sans-serif);
   font-size: 10px;
   font-weight: 700;
   color: var(--accent-bright);
@@ -5192,7 +5193,7 @@ body {
 }
 
 .hud-asset-btn {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   letter-spacing: 0.1em;
 }
 
@@ -5236,7 +5237,7 @@ body {
 
 .bestiary-card-lore,
 .bestiary-card-weakness {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
 }
 
@@ -5413,7 +5414,7 @@ body {
 }
 
 .welcome-subtitle {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: var(--body, sans-serif);
   font-size: 18px;
   font-style: italic;
   color: var(--ink-dim);
@@ -5632,7 +5633,7 @@ body {
 }
 
 .settings-map-desc {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13.5px;
   color: var(--ink-dim);
   line-height: 1.4;
@@ -5680,7 +5681,7 @@ body {
 }
 
 .loading-screen-tip {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: var(--body, sans-serif);
   font-style: italic;
   font-size: 15px;
   color: var(--ink-dim);
@@ -6131,7 +6132,7 @@ summary:focus-visible {
 }
 
 .sanctuary-tab-copy strong {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11.5px;
   letter-spacing: 0.1em;
   color: var(--ink);
@@ -6181,7 +6182,7 @@ summary:focus-visible {
   border: 1px solid rgba(214, 166, 92, 0.32);
   background: rgba(18, 16, 22, 0.9);
   color: #cbbba3;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -6279,7 +6280,7 @@ summary:focus-visible {
 }
 
 .npc-role-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -6381,7 +6382,7 @@ summary:focus-visible {
 }
 
 .vespera-picker-name {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11.5px;
   font-weight: 700;
   color: #f4e7d2;
@@ -6408,7 +6409,7 @@ summary:focus-visible {
   border: 1px solid rgba(114, 232, 255, 0.32);
   background: rgba(14, 22, 30, 0.88);
   color: #a9d5e2;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -6539,7 +6540,7 @@ summary:focus-visible {
 }
 
 .rpg-quest-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -6686,7 +6687,7 @@ summary:focus-visible {
   background: rgba(10, 8, 14, 0.96);
   border: 1px solid rgba(201, 147, 62, 0.62);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 9.5px;
   font-weight: 800;
   line-height: 1;
@@ -6820,7 +6821,7 @@ summary:focus-visible {
 }
 
 .hud-status-bars .bar-tag {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.11em;
@@ -7050,7 +7051,7 @@ summary:focus-visible {
   background: rgba(12, 11, 16, 0.9);
   border: 1px solid rgba(255, 255, 255, 0.18);
   color: #d7ccb8;
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 8.5px;
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -7504,7 +7505,7 @@ summary:focus-visible {
   background: rgba(201, 147, 62, 0.22);
   border: 1px solid rgba(252, 225, 150, 0.72);
   color: var(--accent-bright);
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 10px;
   font-weight: 800;
 }
@@ -7691,7 +7692,7 @@ summary:focus-visible {
 }
 
 .records-ach-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 12px;
   font-weight: 800;
   color: #efe5d2;
@@ -7802,7 +7803,7 @@ summary:focus-visible {
 }
 
 .records-run-main strong {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 11.5px;
   color: #f3e8d2;
 }
@@ -7884,7 +7885,7 @@ summary:focus-visible {
 }
 
 .achievement-toast-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--body, sans-serif);
   font-size: 13px;
   font-weight: 800;
   color: #fff6dc;

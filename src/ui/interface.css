@@ -1,17 +1,17 @@
 /* In-game interface. The HUD scales around its anchors, independently of menus. */
 #hud-root {
   --edge: clamp(14px, 1.5vw, 32px);
-  --accent: #f3cf85;
+  --accent: #eac782;
   --line: #caa36254;
   --gear-ink: #100f14;
   --copy: #ebe2d3;
-  --body: 'Segoe UI', sans-serif;
-  --display: Cinzel, Georgia, serif;
+  --body: Satoshi, Manrope, sans-serif;
+  --display: var(--body);
   --inlay: linear-gradient(110deg, #ab874322, #09080e80 75%);
   --mist: #9ee7ef;
   --gutter: clamp(8px, 1.15vw, 18px);
 }
-#hud-root :focus-visible { outline: 2px solid #fff1b7; outline-offset: -3px; }
+#hud-root :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #hud-root [hidden], #hud-root .hidden { display: none !important; }
 .vitals-corner, .objective-corner {
   position: absolute;
@@ -110,7 +110,9 @@
   content: '';
   position: absolute;
   inset: auto 0 0;
-  width: var(--cast, 0%);
+  width: 100%;
+  transform-origin: left;
+  transform: scaleX(var(--cast, 0));
   height: 3px;
   background: var(--mist);
 }
@@ -188,20 +190,7 @@
 #practice-hud-panel .practice-panel-head { position: sticky; top: -8px; background: #0c1217; z-index: 1; }
 
 /* Title and pause navigation */
-#welcome-dialog-overlay .welcome-dialog-card { width: min(835px, 94vw); padding: clamp(18px, 4vh, 42px) 32px 18px; }
-#welcome-title { font-size: clamp(40px, 6vw, 72px); letter-spacing: .1em; margin: 6px 0 16px; }
-.welcome-dialog-card .welcome-subtitle { font: 17px var(--body); margin: 0 auto 13px; color: var(--copy); }
-.welcome-map-card svg { width: 58px; height: 38px; fill: none; stroke: #f3cf85; stroke-width: 1.8; stroke-linejoin: round; margin: 0 0 6px; }
-.welcome-map-card[data-map-choice=highlands] svg { stroke: #93c9af; }
-.welcome-map-card[data-map-choice=volcano] svg { stroke: #ff9167; }
 #preloader-status-box.is-ready { display: none; }
-.welcome-dialog-card .welcome-map-card { padding: 16px 10px; align-items: center; text-align: center; min-height: 90px; border-radius: 3px; }
-.welcome-dialog-card .welcome-map-name { font-size: 16px; }
-.welcome-dialog-card .welcome-map-sub { font: 14px var(--body); color: #dfd6c6; }
-.welcome-dialog-card .welcome-footer-primary { margin: 18px 0 12px; }
-.welcome-dialog-card .welcome-footer-secondary { display: flex; justify-content: center; gap: 12px; margin-bottom: 16px; }
-.welcome-footer-secondary .asset-secondary-btn { font-size: 13px; padding: 9px 18px; }
-.welcome-dialog-card > details { width: 100%; }
 .game-help, .game-tools { text-align: left; border-top: 1px solid var(--line); font: 15px/1.45 var(--body); color: var(--copy); }
 .game-help summary, .game-tools summary { padding: 10px 4px; color: var(--accent); cursor: pointer; font-weight: 600; }
 .game-help p { margin: 8px 0; }
@@ -253,10 +242,6 @@
 }
 
 /* Inventory and the three workshops */
-#sanctuary-modal[data-service=enchant] { --accent: #92ecff; --line: #77bdec66; }
-#sanctuary-modal[data-service=merge] { --accent: #ff9a76; --line: #ec694f6e; }
-#sanctuary-modal[data-service=enchant] .sanctuary-card { background: linear-gradient(140deg, #242043, #0d101c 65%); }
-#sanctuary-modal[data-service=merge] .sanctuary-card { background: linear-gradient(140deg, #3e201b, #110f12 65%); }
 #sanctuary-modal .sanctuary-card { border-color: var(--accent); }
 #sanctuary-modal-title, #sanctuary-npc-eyebrow { color: var(--accent); }
 #sanctuary-modal-title { display: flex; align-items: center; gap: 10px; }
@@ -311,7 +296,7 @@
 }
 .gear-rune svg { width: 26px; height: 26px; padding: 0; border: 0; }
 .gear-heading svg { width: 64px; height: 64px; }
-.gear-heading h3, .gear-result { font: 700 20px/1.3 Cinzel, serif; margin: 3px 0; }
+.gear-heading h3, .gear-result { font: 700 20px/1.3 var(--body); margin: 3px 0; }
 .gear-row-copy small, .gear-heading small { display: block; font-size: 13px; color: var(--rarity); }
 .gear-price { white-space: nowrap; }
 .gear-detail { display: flex; flex-direction: column; min-height: 0; background: #0909108c; border: 1px solid var(--line); }
@@ -408,7 +393,7 @@
   #active-skill-bar .skill-slot-chip { width: 62px; padding: 4px; }
   #active-skill-bar .skill-chip-icon, #active-skill-bar svg { width: 26px; height: 26px; }
 }
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   #player-menu-modal .player-menu-tab-icon, #player-menu-wave-badge, #player-menu-modal .welcome-eyebrow { display: none; }
   #player-menu-modal .player-menu-tab { font: bold 12px var(--body); padding: 4px 1px; min-width: 0; }
   #player-menu-modal .player-menu-tabs { gap: 3px; }

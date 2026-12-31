@@ -49,12 +49,12 @@ export function createLoadingScreen() {
 
     if (progress === null) {
       barTrackEl?.classList.add('is-indeterminate');
-      if (barFillEl) barFillEl.style.width = '42%';
+      if (barFillEl) barFillEl.style.transform = '';
       if (pctEl) pctEl.textContent = '...';
     } else if (typeof progress === 'number' && Number.isFinite(progress)) {
       const clamped = Math.max(0, Math.min(100, Math.round(progress)));
       barTrackEl?.classList.remove('is-indeterminate');
-      if (barFillEl) barFillEl.style.width = `${clamped}%`;
+      if (barFillEl) barFillEl.style.transform = `scaleX(${clamped / 100})`;
       if (pctEl) pctEl.textContent = `${clamped}%`;
     }
   }
