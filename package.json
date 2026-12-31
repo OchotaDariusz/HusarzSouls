@@ -103,6 +103,7 @@
   },
   "allowScripts": {
     "electron-winstaller": true,
-    "esbuild": true
+    "esbuild": true,
+    "workerd@1.20261217.1": true
   }
 }
