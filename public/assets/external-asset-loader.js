@@ -345,24 +345,21 @@
           console.warn(`[ExternalAssetLoader] Failed player.${slot}:`, err);
         }
       }
-      if (manifest.player.modelUrl) {
-        try {
-          const ext = getExt(manifest.player.modelUrl);
-          const loaded = await loadModelFromUrl(manifest.player.modelUrl, ext, null);
-          applyTextureSetToObject(loaded.scene, pTex);
-          const normalized = normalizeModelScaleAndGround(
-            loaded.scene,
-            manifest.player.targetHeight || 1.88,
-            null
-          );
-          state.handlers.onPlayerModelLoaded?.(
-            { scene: normalized, animations: loaded.animations, textures: pTex },
-            manifest.player.modelUrl,
-            true
-          );
-        } catch (err) {
-          console.warn('[ExternalAssetLoader] Failed player model:', err);
-        }
+      const { modelUrl, maleModelUrl } = manifest.player;
+      if (modelUrl || maleModelUrl) {
+        await Promise.all(Object.entries({ female: modelUrl, male: maleModelUrl }).map(async ([variant, url]) => {
+          if (!url) return;
+          try {
+            const loaded = await loadModelFromUrl(url, getExt(url), null);
+            applyTextureSetToObject(loaded.scene, pTex);
+            const scene = normalizeModelScaleAndGround(loaded.scene, manifest.player.targetHeight || 1.88, null);
+            state.handlers.onPlayerModelLoaded?.(
+              { scene, animations: loaded.animations, textures: pTex }, url, true, variant
+            );
+          } catch (err) {
+            console.warn('[ExternalAssetLoader] Failed player model:', url, err);
+          }
+        }));
       } else if (Object.keys(pTex).length > 0) {
         state.handlers.onPlayerTexturesLoaded?.(pTex, 'manifest');
       }

@@ -67,42 +67,44 @@ test('guard, roll, consumables, death and respawn supersede locomotion', () => {
   check('Idle', { moveSpeed: 0 });
 });
 
-test('the shipped knight rig drives the cape, weapons and flask in game', async () => {
-  const assets = new URL('../public/', import.meta.url);
-  const { player } = JSON.parse(await readFile(new URL('assets/asset-manifest.json', assets)));
-  const bytes = await readFile(new URL(player.modelUrl, assets));
-  const { scene, animations } = await new GLTFLoader()._parseBuffer(Uint8Array.from(bytes).buffer);
-  const parent = new Group();
-  const sword = new Group(), shield = new Group(), flask = new Group();
-  scene.scale.setScalar(player.targetHeight);
-  parent.add(scene, sword, shield, flask);
-  const animation = createKnightAnimation(scene, animations, sword, shield, flask);
-  const names = new Set(animations.map(clip => clip.name));
-  for (const name of ['Idle', 'Run', 'GuardWalk', 'Guard', 'Parry', 'SoulCleave', 'Hit', 'Death', 'Roll', 'Rest', 'Drink']) {
-    assert.ok(names.has(name), name);
-  }
-  assert.ok(scene.getObjectByName('Cape').isBone);
-  assert.ok(scene.getObjectByName('Hem').isBone);
-  animation.update(0.15, {});
-  const idleTip = new Vector3(0, 0, 1.28).applyQuaternion(sword.quaternion).add(sword.position);
-  for (const { step, duration, hitStart, hitEnd } of COMBO_STRIKES) {
-    animation.update(0.1, { isAttacking: true, comboStep: step, attackProgress: (hitStart + hitEnd) / 2 });
-    assert.equal(animation.clip.name, 'Attack' + step);
-    assert.ok(Math.abs(animation.clip.duration - duration) < 1e-5);
-    const tip = new Vector3(0, 0, 1.28).applyQuaternion(sword.quaternion).add(sword.position);
-    assert.ok(tip.distanceTo(idleTip) > 0.5, 'blade must swing during strike ' + step);
-  }
-  animation.update(0.1, { isDrinkingEstus: true, drinkProgress: 0.5 });
-  assert.ok(flask.visible && !shield.visible);
-  assert.ok(flask.position.y > 1.4);
-  animation.update(1.2, { isDead: true });
-  assert.ok(!flask.visible && shield.visible);
-  const fallen = sword.position.clone();
-  animation.update(0.5, { isDead: true });
-  assert.ok(sword.position.distanceTo(fallen) < 1e-5);
-  animation.update(0.15, {});
-  assert.ok(sword.position.distanceTo(fallen) > 0.5);
-});
+for (const variant of ['modelUrl', 'maleModelUrl']) {
+  test(`the shipped knight rig (${variant}) drives the cape, weapons and flask in game`, async () => {
+    const assets = new URL('../public/', import.meta.url);
+    const { player } = JSON.parse(await readFile(new URL('assets/asset-manifest.json', assets)));
+    const bytes = await readFile(new URL(player[variant], assets));
+    const { scene, animations } = await new GLTFLoader()._parseBuffer(Uint8Array.from(bytes).buffer);
+    const parent = new Group();
+    const sword = new Group(), shield = new Group(), flask = new Group();
+    scene.scale.setScalar(player.targetHeight);
+    parent.add(scene, sword, shield, flask);
+    const animation = createKnightAnimation(scene, animations, sword, shield, flask);
+    const names = new Set(animations.map(clip => clip.name));
+    for (const name of ['Idle', 'Run', 'GuardWalk', 'Guard', 'Parry', 'SoulCleave', 'Hit', 'Death', 'Roll', 'Rest', 'Drink']) {
+      assert.ok(names.has(name), name);
+    }
+    assert.ok(scene.getObjectByName('Cape').isBone);
+    assert.ok(scene.getObjectByName('Hem').isBone);
+    animation.update(0.15, {});
+    const idleTip = new Vector3(0, 0, 1.28).applyQuaternion(sword.quaternion).add(sword.position);
+    for (const { step, duration, hitStart, hitEnd } of COMBO_STRIKES) {
+      animation.update(0.1, { isAttacking: true, comboStep: step, attackProgress: (hitStart + hitEnd) / 2 });
+      assert.equal(animation.clip.name, 'Attack' + step);
+      assert.ok(Math.abs(animation.clip.duration - duration) < 1e-5);
+      const tip = new Vector3(0, 0, 1.28).applyQuaternion(sword.quaternion).add(sword.position);
+      assert.ok(tip.distanceTo(idleTip) > 0.5, 'blade must swing during strike ' + step);
+    }
+    animation.update(0.1, { isDrinkingEstus: true, drinkProgress: 0.5 });
+    assert.ok(flask.visible && !shield.visible);
+    assert.ok(flask.position.y > 1.4);
+    animation.update(1.2, { isDead: true });
+    assert.ok(!flask.visible && shield.visible);
+    const fallen = sword.position.clone();
+    animation.update(0.5, { isDead: true });
+    assert.ok(sword.position.distanceTo(fallen) < 1e-5);
+    animation.update(0.15, {});
+    assert.ok(sword.position.distanceTo(fallen) > 0.5);
+  });
+}
 
 test('replacing equipment geometry after first render preserves the live PlayCanvas instance', () => {
   const instance = {};

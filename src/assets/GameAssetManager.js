@@ -31,7 +31,7 @@ function buildExportFilename(sourceName, target) {
   return `${base || fallbackMap[target] || 'model'}-attached.glb`;
 }
 
-export function createGameAssetManager({ renderer, arena, knight, enemyManager, onLog }) {
+export function createGameAssetManager({ renderer, arena, knight, enemyManager, onLog, knightVariant = 'female' }) {
   const slots = {
     'world:shape': {
       label: 'World Map Shape / Surface',
@@ -92,6 +92,16 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
   // Tracks standalone modified texture maps (world biomes or texture-only character overrides)
   const modifiedSlotTextures = {};
   const characterDefaults = new Map();
+  const knights = new Map();
+
+  function selectKnight(variant) {
+    const model = knights.get(variant);
+    knightVariant = variant;
+    if (!model) return false;
+    characterDefaults.set('player', model);
+    resetSlot('player');
+    return true;
+  }
 
   function restoreCharacterDefault(target) {
     const { payload, sourceName, summary } = characterDefaults.get(target);
@@ -209,7 +219,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         modifiedSlotTextures[key][slot] = { texture, sourceName };
         onLog?.(`🌿 World ${biome.toUpperCase()} [${slot}] applied: ${sourceName}`, 'system');
       },
-      onPlayerModelLoaded(payload, sourceName, isDefault = false) {
+      onPlayerModelLoaded(payload, sourceName, isDefault = false, variant = 'female') {
         if (payload?.scene) {
           const preAudit = inspectModelTextureMaps(payload.scene);
           payload.scene.userData.glbUploadAudit = {
@@ -227,8 +237,11 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         }
         const { summary } = prepareCharacterSkeleton(payload, 'player', sourceName);
         if (isDefault) {
-          characterDefaults.set('player', { payload, sourceName, summary });
-          restoreCharacterDefault('player');
+          knights.set(variant, { payload, sourceName, summary });
+          if (variant === knightVariant) {
+            characterDefaults.set('player', knights.get(variant));
+            if (!slots.player.isModified) restoreCharacterDefault('player');
+          }
           return;
         }
         knight.setCustomModel(payload);
@@ -830,6 +843,8 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
   }
 
   return {
+    selectKnight,
+    hasKnight: variant => knights.has(variant),
     loadManifest: (url) => extLoader.loadManifest(url),
     attachFiles: (files, target = 'auto') => extLoader.attachFiles(files, target),
     exportModel,

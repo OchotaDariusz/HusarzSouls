@@ -454,6 +454,22 @@
             <figcaption><strong id="map-name"></strong><span id="map-description"></span></figcaption>
           </figure>
           <div class="title-actions">
+          <fieldset id="knight-choice" disabled>
+            <legend class="welcome-subtitle">Choose your knight</legend>
+            <div class="knight-options">
+              <label>
+                <img src="./assets/models/knight.webp" alt="" width="64" height="64" />
+                Female
+                <input type="radio" name="knight" value="female" checked />
+              </label>
+              <label>
+                <img src="./assets/models/knight-male.webp" alt="" width="64" height="64" />
+                Male
+                <input type="radio" name="knight" value="male" />
+              </label>
+            </div>
+            <small role="status"></small>
+          </fieldset>
           <p class="welcome-subtitle">Choose your battleground</p>
           <div class="welcome-map-row" role="group" aria-label="Choose World Map">
             <button
