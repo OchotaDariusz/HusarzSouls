@@ -3983,7 +3983,7 @@ export function createCombatHud({
     const h = minimapCanvas.height;
     const cx = w * 0.5;
     const cy = h * 0.5;
-    const radiusPx = Math.min(cx, cy) - 6;
+    const radiusPx = Math.min(cx, cy) - 8;
 
     // Auto-scale smoothly so both the expanding discovered boundary and outer shrouded frontier remain clear
     const viewRadius = Math.min(fullMapRadius + 6, Math.max(baseRadius * 1.44, visualRadius * 1.2));
@@ -3997,45 +3997,70 @@ export function createCombatHud({
     minimapCtx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
     minimapCtx.clip();
 
-    // 1. Undiscovered shrouded outer territory
-    minimapCtx.fillStyle = mapId === 'highlands' ? 'rgba(14, 24, 20, 0.5)' : 'rgba(6, 7, 12, 0.42)';
+    // 1. Deep obsidian outer shroud (high contrast against bright 3D arenas)
+    minimapCtx.fillStyle =
+      mapId === 'highlands'
+        ? 'rgba(8, 15, 13, 0.90)'
+        : mapId === 'volcano'
+          ? 'rgba(14, 8, 9, 0.92)'
+          : 'rgba(8, 8, 12, 0.91)';
     minimapCtx.fillRect(0, 0, w, h);
 
     // Subtle full-world horizon ring inside the shroud
     const fullHorizonPx = fullMapRadius * scale;
     if (fullHorizonPx <= radiusPx) {
-      minimapCtx.strokeStyle = 'rgba(130, 145, 175, 0.16)';
-      minimapCtx.lineWidth = 1;
-      minimapCtx.setLineDash([4, 6]);
+      minimapCtx.strokeStyle = 'rgba(196, 168, 120, 0.22)';
+      minimapCtx.lineWidth = 1.2;
+      minimapCtx.setLineDash([5, 6]);
       minimapCtx.beginPath();
       minimapCtx.arc(cx, cy, fullHorizonPx, 0, Math.PI * 2);
       minimapCtx.stroke();
       minimapCtx.setLineDash([]);
     }
 
-    // 2. Discovered playable floor disc
-    const floorGrad = minimapCtx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(8, discoveredPx));
+    // 2. Discovered playable floor disc (tinted per map for instant orientation)
+    const floorGrad = minimapCtx.createRadialGradient(cx, cy, 6, cx, cy, Math.max(10, discoveredPx));
     if (mapId === 'volcano') {
-      floorGrad.addColorStop(0, 'rgba(58, 25, 30, 0.64)');
-      floorGrad.addColorStop(0.7, 'rgba(94, 29, 19, 0.55)');
-      floorGrad.addColorStop(1, 'rgba(199, 61, 18, 0.64)');
+      floorGrad.addColorStop(0, 'rgba(66, 28, 32, 0.96)');
+      floorGrad.addColorStop(0.68, 'rgba(92, 30, 22, 0.92)');
+      floorGrad.addColorStop(1, 'rgba(164, 52, 22, 0.88)');
     } else if (mapId === 'highlands') {
-      floorGrad.addColorStop(0, 'rgba(34, 62, 40, 0.62)');
-      floorGrad.addColorStop(0.58, 'rgba(30, 68, 36, 0.54)');
-      floorGrad.addColorStop(1, 'rgba(22, 54, 28, 0.48)');
+      floorGrad.addColorStop(0, 'rgba(30, 56, 40, 0.96)');
+      floorGrad.addColorStop(0.62, 'rgba(26, 52, 34, 0.93)');
+      floorGrad.addColorStop(1, 'rgba(18, 38, 24, 0.90)');
     } else {
-      floorGrad.addColorStop(0, 'rgba(34, 30, 36, 0.52)');
-      floorGrad.addColorStop(0.58, 'rgba(22, 26, 28, 0.46)');
-      floorGrad.addColorStop(1, 'rgba(20, 34, 24, 0.42)');
+      floorGrad.addColorStop(0, 'rgba(36, 32, 42, 0.96)');
+      floorGrad.addColorStop(0.62, 'rgba(24, 23, 30, 0.94)');
+      floorGrad.addColorStop(1, 'rgba(16, 18, 24, 0.92)');
     }
     minimapCtx.fillStyle = floorGrad;
     minimapCtx.beginPath();
     minimapCtx.arc(cx, cy, discoveredPx, 0, Math.PI * 2);
     minimapCtx.fill();
 
-    // 3. Subtle crosshairs & unlocked wave threshold rings
-    minimapCtx.strokeStyle = 'rgba(210, 184, 134, 0.14)';
+    // 3. Astrolabe cardinal crosshairs & concentric range rings
+    minimapCtx.strokeStyle = 'rgba(218, 178, 108, 0.14)';
     minimapCtx.lineWidth = 1;
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(cx - radiusPx, cy);
+    minimapCtx.lineTo(cx + radiusPx, cy);
+    minimapCtx.moveTo(cx, cy - radiusPx);
+    minimapCtx.lineTo(cx, cy + radiusPx);
+    minimapCtx.stroke();
+
+    // Diagonal faint bearing hairlines
+    const diagSpan = radiusPx * Math.SQRT1_2;
+    minimapCtx.strokeStyle = 'rgba(218, 178, 108, 0.07)';
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(cx - diagSpan, cy - diagSpan);
+    minimapCtx.lineTo(cx + diagSpan, cy + diagSpan);
+    minimapCtx.moveTo(cx + diagSpan, cy - diagSpan);
+    minimapCtx.lineTo(cx - diagSpan, cy + diagSpan);
+    minimapCtx.stroke();
+
+    // Inner combat ring reference
+    minimapCtx.strokeStyle = 'rgba(220, 184, 118, 0.18)';
+    minimapCtx.lineWidth = 1.1;
     minimapCtx.beginPath();
     minimapCtx.arc(cx, cy, 15.5 * scale, 0, Math.PI * 2);
     minimapCtx.stroke();
@@ -4044,8 +4069,9 @@ export function createCombatHud({
     for (let rIdx = 1; rIdx < maxRings; rIdx++) {
       const wr = (baseRadius + (rIdx - 1) * radiusStep) * scale;
       if (wr < discoveredPx - 1) {
-        minimapCtx.strokeStyle = 'rgba(196, 152, 82, 0.22)';
-        minimapCtx.setLineDash([3, 4]);
+        minimapCtx.strokeStyle = 'rgba(208, 162, 88, 0.28)';
+        minimapCtx.lineWidth = 1.1;
+        minimapCtx.setLineDash([4, 5]);
         minimapCtx.beginPath();
         minimapCtx.arc(cx, cy, wr, 0, Math.PI * 2);
         minimapCtx.stroke();
@@ -4055,8 +4081,8 @@ export function createCombatHud({
 
     // 8 radial causeway lines in expanded rings
     if (visualRadius > baseRadius + 0.5) {
-      minimapCtx.strokeStyle = 'rgba(205, 190, 165, 0.18)';
-      minimapCtx.lineWidth = 2.2;
+      minimapCtx.strokeStyle = 'rgba(224, 206, 176, 0.18)';
+      minimapCtx.lineWidth = 2.6;
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * Math.PI * 2;
         const dx = -Math.cos(a);
@@ -4068,28 +4094,39 @@ export function createCombatHud({
       }
     }
 
-    // 4. Discovered Arena Obstacles (pillars, trees, rocks, shrines)
+    // 4. Discovered Arena Obstacles (beveled stone pillars, canopy trees, glowing braziers/monoliths)
     for (const obs of obstacles) {
       if (obs.kind === 'bonfire') continue;
       if (Math.hypot(obs.x, obs.z) > visualRadius + 1.0) continue;
       const ox = cx - obs.x * scale;
       const oy = cy - obs.z * scale;
-      const r = Math.max(2.1, Math.min(4.6, obs.radius * scale));
+      const r = Math.max(2.6, Math.min(5.8, obs.radius * scale));
 
       if (obs.kind === 'tree') {
-        minimapCtx.fillStyle = 'rgba(72, 162, 88, 0.78)';
+        minimapCtx.fillStyle = 'rgba(18, 42, 24, 0.85)';
         minimapCtx.beginPath();
-        minimapCtx.arc(ox, oy, r * 1.15, 0, Math.PI * 2);
+        minimapCtx.arc(ox, oy, r * 1.32, 0, Math.PI * 2);
+        minimapCtx.fill();
+        minimapCtx.fillStyle = 'rgba(76, 176, 98, 0.88)';
+        minimapCtx.beginPath();
+        minimapCtx.arc(ox, oy, r * 1.05, 0, Math.PI * 2);
         minimapCtx.fill();
       } else if (obs.kind === 'monolith' || obs.kind === 'brazier') {
-        minimapCtx.fillStyle =
-          obs.kind === 'brazier' ? 'rgba(255, 160, 64, 0.85)' : 'rgba(98, 210, 238, 0.82)';
+        const isBrazier = obs.kind === 'brazier';
+        minimapCtx.fillStyle = isBrazier ? 'rgba(255, 168, 66, 0.94)' : 'rgba(96, 224, 248, 0.92)';
+        minimapCtx.strokeStyle = 'rgba(12, 10, 14, 0.9)';
+        minimapCtx.lineWidth = 1.4;
         minimapCtx.beginPath();
         minimapCtx.arc(ox, oy, r, 0, Math.PI * 2);
         minimapCtx.fill();
+        minimapCtx.stroke();
       } else {
-        minimapCtx.fillStyle = 'rgba(176, 166, 152, 0.65)';
-        minimapCtx.fillRect(ox - r * 0.85, oy - r * 0.85, r * 1.7, r * 1.7);
+        const side = r * 1.85;
+        minimapCtx.fillStyle = 'rgba(196, 184, 164, 0.78)';
+        minimapCtx.strokeStyle = 'rgba(14, 12, 16, 0.92)';
+        minimapCtx.lineWidth = 1.4;
+        minimapCtx.fillRect(ox - side * 0.5, oy - side * 0.5, side, side);
+        minimapCtx.strokeRect(ox - side * 0.5, oy - side * 0.5, side, side);
       }
     }
 
@@ -4098,20 +4135,22 @@ export function createCombatHud({
       if (hz.ringRef && hz.ringRef.riseProgress < 0.45) continue;
       const hx = cx - hz.x * scale;
       const hy = cy - hz.z * scale;
-      const hr = Math.max(3.2, hz.radius * scale);
+      const hr = Math.max(4.0, hz.radius * scale);
 
       if (hz.type === 'embers') {
-        minimapCtx.fillStyle = 'rgba(255, 110, 32, 0.36)';
-        minimapCtx.strokeStyle = 'rgba(255, 156, 68, 0.88)';
-        minimapCtx.lineWidth = 1.4;
+        minimapCtx.fillStyle = 'rgba(255, 112, 32, 0.34)';
+        minimapCtx.strokeStyle = 'rgba(255, 174, 78, 0.94)';
+        minimapCtx.lineWidth = 1.6;
+        minimapCtx.setLineDash([3, 2.5]);
         minimapCtx.beginPath();
         minimapCtx.arc(hx, hy, hr, 0, Math.PI * 2);
         minimapCtx.fill();
         minimapCtx.stroke();
+        minimapCtx.setLineDash([]);
       } else {
-        minimapCtx.fillStyle = 'rgba(220, 48, 60, 0.42)';
-        minimapCtx.strokeStyle = 'rgba(240, 92, 102, 0.88)';
-        minimapCtx.lineWidth = 1.3;
+        minimapCtx.fillStyle = 'rgba(220, 44, 58, 0.48)';
+        minimapCtx.strokeStyle = 'rgba(255, 118, 126, 0.95)';
+        minimapCtx.lineWidth = 1.5;
         minimapCtx.beginPath();
         minimapCtx.moveTo(hx, hy - hr);
         minimapCtx.lineTo(hx + hr, hy);
@@ -4127,21 +4166,21 @@ export function createCombatHud({
     const frontierGlow = minimapCtx.createRadialGradient(
       cx,
       cy,
-      Math.max(2, discoveredPx - 6),
+      Math.max(2, discoveredPx - 7),
       cx,
       cy,
-      discoveredPx + 5
+      discoveredPx + 6
     );
     frontierGlow.addColorStop(0, 'rgba(232, 174, 86, 0)');
-    frontierGlow.addColorStop(0.55, 'rgba(232, 174, 86, 0.35)');
+    frontierGlow.addColorStop(0.55, 'rgba(232, 174, 86, 0.42)');
     frontierGlow.addColorStop(1, 'rgba(232, 174, 86, 0)');
     minimapCtx.fillStyle = frontierGlow;
     minimapCtx.beginPath();
-    minimapCtx.arc(cx, cy, discoveredPx + 5, 0, Math.PI * 2);
+    minimapCtx.arc(cx, cy, discoveredPx + 6, 0, Math.PI * 2);
     minimapCtx.fill();
 
-    minimapCtx.strokeStyle = 'rgba(236, 188, 104, 0.9)';
-    minimapCtx.lineWidth = 2.2;
+    minimapCtx.strokeStyle = 'rgba(240, 194, 108, 0.94)';
+    minimapCtx.lineWidth = 2.4;
     minimapCtx.beginPath();
     minimapCtx.arc(cx, cy, discoveredPx, 0, Math.PI * 2);
     minimapCtx.stroke();
@@ -4150,50 +4189,83 @@ export function createCombatHud({
     if (bonfirePos) {
       const bx = cx - bonfirePos.x * scale;
       const by = cy - bonfirePos.z * scale;
-      const safeR = Math.max(5, safeAreaRadius * scale);
-      minimapCtx.fillStyle = 'rgba(69, 216, 156, 0.14)';
-      minimapCtx.strokeStyle = 'rgba(98, 242, 180, 0.78)';
-      minimapCtx.lineWidth = 1.4;
+      const safeR = Math.max(6, safeAreaRadius * scale);
+      minimapCtx.fillStyle = 'rgba(64, 214, 152, 0.16)';
+      minimapCtx.strokeStyle = 'rgba(104, 245, 186, 0.85)';
+      minimapCtx.lineWidth = 1.6;
       minimapCtx.beginPath();
       minimapCtx.arc(bx, by, safeR, 0, Math.PI * 2);
       minimapCtx.fill();
       minimapCtx.stroke();
 
-      minimapCtx.fillStyle = '#ffb347';
+      // Warm pulsing bonfire flame silhouette
+      const flamePulse = 1 + Math.sin(elapsed * 6.2) * 0.12;
+      minimapCtx.save();
+      minimapCtx.translate(bx, by);
+      minimapCtx.scale(flamePulse, flamePulse);
+      minimapCtx.shadowColor = 'rgba(255, 168, 52, 0.95)';
+      minimapCtx.shadowBlur = 9;
+      minimapCtx.fillStyle = '#ff9c38';
+      minimapCtx.strokeStyle = '#1b0d06';
+      minimapCtx.lineWidth = 1.2;
       minimapCtx.beginPath();
-      minimapCtx.moveTo(bx, by - 5.5);
-      minimapCtx.lineTo(bx + 4.5, by);
-      minimapCtx.lineTo(bx, by + 5.5);
-      minimapCtx.lineTo(bx - 4.5, by);
+      minimapCtx.moveTo(0, -7.2);
+      minimapCtx.quadraticCurveTo(6.0, -1.2, 4.4, 3.8);
+      minimapCtx.quadraticCurveTo(0, 7.0, -4.4, 3.8);
+      minimapCtx.quadraticCurveTo(-6.0, -1.2, 0, -7.2);
       minimapCtx.closePath();
       minimapCtx.fill();
+      minimapCtx.stroke();
+      minimapCtx.shadowBlur = 0;
+      minimapCtx.fillStyle = '#fff0a8';
+      minimapCtx.beginPath();
+      minimapCtx.moveTo(0, -3.2);
+      minimapCtx.quadraticCurveTo(2.4, 0.2, 1.8, 2.8);
+      minimapCtx.quadraticCurveTo(0, 4.1, -1.8, 2.8);
+      minimapCtx.quadraticCurveTo(-2.4, 0.2, 0, -3.2);
+      minimapCtx.closePath();
+      minimapCtx.fill();
+      minimapCtx.restore();
     }
 
     if (sanctuaryPos) {
       const sx = cx - sanctuaryPos.x * scale;
       const sy = cy - sanctuaryPos.z * scale;
-      const sr = Math.max(5, sanctuaryRadius * scale);
+      const sr = Math.max(6, sanctuaryRadius * scale);
       minimapCtx.fillStyle = 'rgba(244, 189, 92, 0.12)';
-      minimapCtx.strokeStyle = 'rgba(244, 189, 92, 0.72)';
-      minimapCtx.lineWidth = 1.25;
+      minimapCtx.strokeStyle = 'rgba(244, 198, 108, 0.80)';
+      minimapCtx.lineWidth = 1.4;
+      minimapCtx.setLineDash([4, 3]);
       minimapCtx.beginPath();
       minimapCtx.arc(sx, sy, sr, 0, Math.PI * 2);
       minimapCtx.fill();
       minimapCtx.stroke();
+      minimapCtx.setLineDash([]);
     }
 
     if (Array.isArray(npcs) && npcs.length > 0) {
       for (const npc of npcs) {
         const nx = cx - npc.x * scale;
         const ny = cy - npc.z * scale;
-        minimapCtx.fillStyle =
-          npc.id === 'vespera' ? '#70eeff' : npc.id === 'torin' ? '#ff9848' : '#ffd876';
+        const npcColor =
+          npc.id === 'vespera' ? '#6ef2ff' : npc.id === 'torin' ? '#ff9d4a' : '#ffdf78';
+        minimapCtx.save();
+        minimapCtx.fillStyle = npcColor;
+        minimapCtx.strokeStyle = 'rgba(10, 8, 12, 0.96)';
+        minimapCtx.lineWidth = 1.8;
         minimapCtx.beginPath();
-        minimapCtx.arc(nx, ny, 2.7, 0, Math.PI * 2);
+        minimapCtx.moveTo(nx, ny - 4.8);
+        minimapCtx.lineTo(nx + 4.4, ny);
+        minimapCtx.lineTo(nx, ny + 4.8);
+        minimapCtx.lineTo(nx - 4.4, ny);
+        minimapCtx.closePath();
         minimapCtx.fill();
-        minimapCtx.strokeStyle = 'rgba(12, 10, 8, 0.85)';
-        minimapCtx.lineWidth = 1;
         minimapCtx.stroke();
+        minimapCtx.fillStyle = '#fffdf5';
+        minimapCtx.beginPath();
+        minimapCtx.arc(nx, ny, 1.3, 0, Math.PI * 2);
+        minimapCtx.fill();
+        minimapCtx.restore();
       }
     }
 
@@ -4232,7 +4304,7 @@ export function createCombatHud({
         minimapCtx.shadowColor = 'rgba(78, 224, 255, 0.55)';
         minimapCtx.shadowBlur = 7;
         minimapCtx.strokeStyle = 'rgba(92, 226, 255, 0.24)';
-        minimapCtx.lineWidth = 2.4;
+        minimapCtx.lineWidth = 2.6;
         minimapCtx.beginPath();
         for (let i = 0; i < soulEchoReturnBreadcrumbs.length; i++) {
           const pt = soulEchoReturnBreadcrumbs[i];
@@ -4261,7 +4333,7 @@ export function createCombatHud({
         minimapCtx.shadowColor = 'rgba(72, 228, 255, 0.9)';
         minimapCtx.shadowBlur = 13;
         minimapCtx.strokeStyle = `rgba(62, 218, 255, ${(0.24 * breath).toFixed(3)})`;
-        minimapCtx.lineWidth = 6.5;
+        minimapCtx.lineWidth = 7;
         minimapCtx.beginPath();
         minimapCtx.moveTo(ex, ey);
         minimapCtx.lineTo(px, py);
@@ -4270,7 +4342,7 @@ export function createCombatHud({
         // Crisp glowing core path
         minimapCtx.shadowBlur = 7;
         minimapCtx.strokeStyle = pathGrad;
-        minimapCtx.lineWidth = 2.4;
+        minimapCtx.lineWidth = 2.6;
         minimapCtx.beginPath();
         minimapCtx.moveTo(ex, ey);
         minimapCtx.lineTo(px, py);
@@ -4278,7 +4350,7 @@ export function createCombatHud({
 
         // Flowing directional energy stream scrolling from player -> death location
         minimapCtx.shadowBlur = 4;
-        minimapCtx.strokeStyle = 'rgba(220, 254, 255, 0.88)';
+        minimapCtx.strokeStyle = 'rgba(220, 254, 255, 0.9)';
         minimapCtx.lineWidth = 1.6;
         minimapCtx.setLineDash([5, 9]);
         minimapCtx.lineDashOffset = elapsed * 24;
@@ -4297,47 +4369,60 @@ export function createCombatHud({
           const moteAlpha = Math.sin(u * Math.PI) * 0.92;
           minimapCtx.fillStyle = `rgba(218, 255, 255, ${moteAlpha.toFixed(3)})`;
           minimapCtx.beginPath();
-          minimapCtx.arc(mx, my, 1.9, 0, Math.PI * 2);
+          minimapCtx.arc(mx, my, 2.1, 0, Math.PI * 2);
           minimapCtx.fill();
         }
         minimapCtx.restore();
       }
 
-      // Glowing Death Beacon & Distance Label (clamped inside rim if outside zoom range)
+      // Glowing Death Beacon & Backed Distance Pill (clamped inside rim if outside zoom range)
       const relEx = ex - cx;
       const relEy = ey - cy;
       const centerDist = Math.hypot(relEx, relEy);
-      const maxBeaconR = radiusPx - 11;
+      const maxBeaconR = radiusPx - 14;
       const isOffRim = centerDist > maxBeaconR;
       const bxDraw = isOffRim ? cx + (relEx / centerDist) * maxBeaconR : ex;
       const byDraw = isOffRim ? cy + (relEy / centerDist) * maxBeaconR : ey;
 
-      const pulse = 5.4 + Math.sin(elapsed * 5) * 1.6;
+      const pulse = 6.2 + Math.sin(elapsed * 5) * 1.8;
       minimapCtx.save();
       minimapCtx.shadowColor = 'rgba(98, 238, 255, 0.95)';
       minimapCtx.shadowBlur = 10;
-      minimapCtx.strokeStyle = 'rgba(116, 240, 255, 0.9)';
-      minimapCtx.lineWidth = 1.7;
+      minimapCtx.strokeStyle = 'rgba(116, 240, 255, 0.92)';
+      minimapCtx.lineWidth = 1.9;
       minimapCtx.beginPath();
       minimapCtx.arc(bxDraw, byDraw, pulse, 0, Math.PI * 2);
       minimapCtx.stroke();
 
-      minimapCtx.fillStyle = '#c4fbff';
+      minimapCtx.fillStyle = '#d4fcff';
+      minimapCtx.strokeStyle = '#07222b';
+      minimapCtx.lineWidth = 1.4;
       minimapCtx.beginPath();
-      minimapCtx.moveTo(bxDraw, byDraw - 4.4);
-      minimapCtx.lineTo(bxDraw + 3.8, byDraw);
-      minimapCtx.lineTo(bxDraw, byDraw + 4.4);
-      minimapCtx.lineTo(bxDraw - 3.8, byDraw);
+      minimapCtx.moveTo(bxDraw, byDraw - 5.2);
+      minimapCtx.lineTo(bxDraw + 4.4, byDraw);
+      minimapCtx.lineTo(bxDraw, byDraw + 5.2);
+      minimapCtx.lineTo(bxDraw - 4.4, byDraw);
       minimapCtx.closePath();
       minimapCtx.fill();
+      minimapCtx.stroke();
+      minimapCtx.shadowBlur = 0;
 
       if (worldDist >= 3.5) {
-        minimapCtx.shadowBlur = 4;
-        minimapCtx.font = 'bold 8.5px "JetBrains Mono", monospace';
+        const distLabel = `${Math.round(worldDist)}m`;
+        minimapCtx.font = 'bold 10.5px "JetBrains Mono", monospace';
         minimapCtx.textAlign = 'center';
-        minimapCtx.fillStyle = '#bff8ff';
-        const labelY = byDraw < cy - radiusPx * 0.65 ? byDraw + pulse + 10 : byDraw - pulse - 3.5;
-        minimapCtx.fillText(`${Math.round(worldDist)}m`, bxDraw, labelY);
+        minimapCtx.textBaseline = 'middle';
+        const pillW = minimapCtx.measureText(distLabel).width + 10;
+        const pillH = 15;
+        const labelY = byDraw < cy - radiusPx * 0.56 ? byDraw + pulse + 12 : byDraw - pulse - 11;
+        const clampedX = Math.max(cx - radiusPx + pillW * 0.65, Math.min(cx + radiusPx - pillW * 0.65, bxDraw));
+        minimapCtx.fillStyle = 'rgba(6, 16, 24, 0.92)';
+        minimapCtx.strokeStyle = 'rgba(110, 232, 255, 0.72)';
+        minimapCtx.lineWidth = 1.2;
+        minimapCtx.fillRect(clampedX - pillW * 0.5, labelY - pillH * 0.5, pillW, pillH);
+        minimapCtx.strokeRect(clampedX - pillW * 0.5, labelY - pillH * 0.5, pillW, pillH);
+        minimapCtx.fillStyle = '#c8faff';
+        minimapCtx.fillText(distLabel, clampedX, labelY + 0.5);
       }
       minimapCtx.restore();
     } else if (activeSoulEchoTrailKey !== null) {
@@ -4345,41 +4430,66 @@ export function createCombatHud({
       soulEchoReturnBreadcrumbs.length = 0;
     }
 
-    // 9. Alive Enemies
+    // 9. Alive Enemies (high-contrast dark-rimmed crimson pips + crowned boss diamond)
     for (const enemy of enemies) {
       if (!enemy || enemy.state === 'dead') continue;
       const ex = cx - enemy.root.position.x * scale;
       const ey = cy - enemy.root.position.z * scale;
       if (enemy.isBoss) {
-        minimapCtx.fillStyle = '#ff384c';
-        minimapCtx.strokeStyle = '#ffe17a';
-        minimapCtx.lineWidth = 1.8;
+        const bossPulse = 7.4 + Math.sin(elapsed * 4.5) * 1.1;
+        minimapCtx.save();
+        minimapCtx.strokeStyle = 'rgba(255, 212, 108, 0.52)';
+        minimapCtx.lineWidth = 1.5;
         minimapCtx.beginPath();
-        minimapCtx.arc(ex, ey, 5.2, 0, Math.PI * 2);
+        minimapCtx.arc(ex, ey, bossPulse, 0, Math.PI * 2);
+        minimapCtx.stroke();
+
+        minimapCtx.fillStyle = '#e82236';
+        minimapCtx.strokeStyle = '#ffe58d';
+        minimapCtx.lineWidth = 2.1;
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(ex, ey - 7.6);
+        minimapCtx.lineTo(ex + 6.8, ey);
+        minimapCtx.lineTo(ex, ey + 7.6);
+        minimapCtx.lineTo(ex - 6.8, ey);
+        minimapCtx.closePath();
         minimapCtx.fill();
         minimapCtx.stroke();
-      } else {
-        minimapCtx.fillStyle = '#e8434e';
+
+        minimapCtx.fillStyle = '#fff1b8';
         minimapCtx.beginPath();
-        minimapCtx.arc(ex, ey, 3.4, 0, Math.PI * 2);
+        minimapCtx.arc(ex, ey, 2.0, 0, Math.PI * 2);
+        minimapCtx.fill();
+        minimapCtx.restore();
+      } else {
+        minimapCtx.fillStyle = '#f23c4c';
+        minimapCtx.strokeStyle = 'rgba(14, 8, 10, 0.96)';
+        minimapCtx.lineWidth = 1.8;
+        minimapCtx.beginPath();
+        minimapCtx.arc(ex, ey, 4.3, 0, Math.PI * 2);
+        minimapCtx.fill();
+        minimapCtx.stroke();
+
+        minimapCtx.fillStyle = '#ff9ea6';
+        minimapCtx.beginPath();
+        minimapCtx.arc(ex - 0.8, ey - 0.8, 1.25, 0, Math.PI * 2);
         minimapCtx.fill();
       }
     }
 
     // 10. Player Position, Camera Look Cone & Facing Chevron
-
-    // Camera view cone
     const camAngle = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));
     minimapCtx.save();
     minimapCtx.translate(px, py);
     minimapCtx.rotate(camAngle);
-    const fovGrad = minimapCtx.createRadialGradient(0, 0, 2, 0, 0, 34);
-    fovGrad.addColorStop(0, 'rgba(255, 234, 178, 0.28)');
-    fovGrad.addColorStop(1, 'rgba(255, 234, 178, 0)');
+    const fovGrad = minimapCtx.createRadialGradient(0, 0, 2, 0, 0, 44);
+    fovGrad.addColorStop(0, 'rgba(255, 232, 168, 0.34)');
+    fovGrad.addColorStop(0.65, 'rgba(255, 214, 132, 0.12)');
+    fovGrad.addColorStop(1, 'rgba(255, 214, 132, 0)');
     minimapCtx.fillStyle = fovGrad;
     minimapCtx.beginPath();
     minimapCtx.moveTo(0, 0);
-    minimapCtx.arc(0, 0, 34, -Math.PI * 0.5 - 0.45, -Math.PI * 0.5 + 0.45);
+    minimapCtx.arc(0, 0, 44, -Math.PI * 0.5 - 0.44, -Math.PI * 0.5 + 0.44);
     minimapCtx.closePath();
     minimapCtx.fill();
     minimapCtx.restore();
@@ -4388,32 +4498,54 @@ export function createCombatHud({
     minimapCtx.save();
     minimapCtx.translate(px, py);
     minimapCtx.rotate(-playerYaw);
-    minimapCtx.fillStyle = '#fff5d6';
-    minimapCtx.strokeStyle = '#18110c';
-    minimapCtx.lineWidth = 1.8;
+    minimapCtx.fillStyle = '#fff6dc';
+    minimapCtx.strokeStyle = '#120c08';
+    minimapCtx.lineWidth = 2.4;
     minimapCtx.beginPath();
-    minimapCtx.moveTo(0, -7.5);
-    minimapCtx.lineTo(5.6, 5.5);
-    minimapCtx.lineTo(0, 2.4);
-    minimapCtx.lineTo(-5.6, 5.5);
+    minimapCtx.moveTo(0, -8.8);
+    minimapCtx.lineTo(6.4, 6.2);
+    minimapCtx.lineTo(0, 2.8);
+    minimapCtx.lineTo(-6.4, 6.2);
     minimapCtx.closePath();
     minimapCtx.fill();
     minimapCtx.stroke();
     minimapCtx.restore();
 
+    // 11. Subtle inner glass vignette so the bezel feels recessed
+    const vignette = minimapCtx.createRadialGradient(cx, cy, radiusPx * 0.62, cx, cy, radiusPx);
+    vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vignette.addColorStop(1, 'rgba(0, 0, 0, 0.46)');
+    minimapCtx.fillStyle = vignette;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+    minimapCtx.fill();
+
     minimapCtx.restore();
 
-    // Crisp inner compass ticks
-    minimapCtx.strokeStyle = 'rgba(206, 162, 92, 0.36)';
-    minimapCtx.lineWidth = 1.2;
-    for (let t = 0; t < 8; t++) {
-      const ta = (t / 8) * Math.PI * 2;
-      const innerT = t % 2 === 0 ? radiusPx - 5 : radiusPx - 3;
+    // 12. 32 Graduated Brass Astrolabe Bezel Ticks (major 90°, medium 45°, minor 11.25°)
+    for (let t = 0; t < 32; t++) {
+      const ta = (t / 32) * Math.PI * 2;
+      const isMajor = t % 8 === 0;
+      const isMed = !isMajor && t % 4 === 0;
+      const len = isMajor ? 8 : isMed ? 5.5 : 3.2;
+      minimapCtx.strokeStyle = isMajor
+        ? 'rgba(252, 224, 150, 0.85)'
+        : isMed
+          ? 'rgba(218, 174, 96, 0.58)'
+          : 'rgba(201, 147, 62, 0.34)';
+      minimapCtx.lineWidth = isMajor ? 2.0 : isMed ? 1.5 : 1.0;
       minimapCtx.beginPath();
-      minimapCtx.moveTo(cx + Math.cos(ta) * innerT, cy + Math.sin(ta) * innerT);
+      minimapCtx.moveTo(cx + Math.cos(ta) * (radiusPx - len), cy + Math.sin(ta) * (radiusPx - len));
       minimapCtx.lineTo(cx + Math.cos(ta) * radiusPx, cy + Math.sin(ta) * radiusPx);
       minimapCtx.stroke();
     }
+
+    // Crisp inner gold bezel ring stroke
+    minimapCtx.strokeStyle = 'rgba(220, 176, 98, 0.65)';
+    minimapCtx.lineWidth = 1.6;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+    minimapCtx.stroke();
 
     if (minimapRadiusEl) {
       const nextText = `R ${Math.round(visualRadius)}M`;

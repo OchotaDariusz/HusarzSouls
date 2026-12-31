@@ -44,11 +44,12 @@
     <div id="hud-root">
       <!-- Top Bar: Top-Left Health & Soul Meter | Top-Right Fading Combat Log + Controls/Mute -->
       <header class="hud-top-bar">
-        <!-- TOP-LEFT: Circular Minimap + Player Vitality, Stamina & Prominent SOUL METER -->
+        <!-- TOP-LEFT: Circular Astrolabe Minimap + Unified Vitals, Skill Dock & Status Strip -->
         <div class="hud-top-left-cluster">
           <div class="hud-top-left-row">
             <div id="hud-minimap-wrap" class="hud-minimap-wrap" aria-label="Arena Minimap">
-              <canvas id="hud-minimap-canvas" class="hud-minimap-canvas" width="264" height="264"></canvas>
+              <div class="minimap-bezel-ring" aria-hidden="true"></div>
+              <canvas id="hud-minimap-canvas" class="hud-minimap-canvas" width="300" height="300"></canvas>
               <span class="minimap-cardinal minimap-n" aria-hidden="true">N</span>
               <span class="minimap-cardinal minimap-e" aria-hidden="true">E</span>
               <span class="minimap-cardinal minimap-s" aria-hidden="true">S</span>
@@ -57,23 +58,35 @@
             </div>
 
             <div class="hud-bars-column">
+              <!-- Unified 3-Bar Vitals Panel (never shifts when buffs or alerts trigger) -->
               <div class="hud-status-bars">
                 <!-- Vitality (HP) Bar -->
-                <div class="bar-row">
+                <div class="bar-row hp-row">
                   <div class="bar-label-row">
-                    <span class="bar-tag">VITALITY</span>
-                    <span id="hud-hp-text" class="bar-value">120 / 120</span>
+                    <span class="bar-tag-group">
+                      <svg class="bar-glyph bar-glyph-hp" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                        <path d="M8 14s-5.5-3.4-5.5-7.4A3.1 3.1 0 0 1 8 4.4a3.1 3.1 0 0 1 5.5 2.2C13.5 10.6 8 14 8 14z"></path>
+                      </svg>
+                      <span class="bar-tag hp-tag">VITALITY</span>
+                    </span>
+                    <span id="hud-hp-text" class="bar-value hp-value">120 / 120</span>
                   </div>
                   <div class="souls-bar-track hp-track">
                     <div id="hud-hp-trail" class="souls-bar-trail hp-trail" style="width: 100%"></div>
                     <div id="hud-hp-fill" class="souls-bar-fill hp-fill" style="width: 100%"></div>
+                    <div class="bar-segments" aria-hidden="true"></div>
                   </div>
                 </div>
 
-                <!-- SOUL METER (Health-bar style component for Special Attack energy) -->
+                <!-- SOUL METER (Special Skill Energy) -->
                 <div class="bar-row soul-meter-row" id="soul-meter-container">
                   <div class="bar-label-row">
-                    <span class="bar-tag soul-tag">SOUL METER</span>
+                    <span class="bar-tag-group">
+                      <svg class="bar-glyph bar-glyph-soul" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                        <path d="M8 1.5l4.2 6.5L8 14.5 3.8 8 8 1.5z"></path>
+                      </svg>
+                      <span class="bar-tag soul-tag">SOUL</span>
+                    </span>
                     <span class="soul-meta-right">
                       <span id="soul-ready-badge" class="soul-ready-badge hidden">SPECIAL [E] READY</span>
                       <span id="hud-soul-text" class="bar-value soul-value">40 / 100</span>
@@ -82,85 +95,29 @@
                   <div class="souls-bar-track soul-track" role="progressbar" aria-label="Soul Meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
                     <div id="hud-soul-trail" class="souls-bar-trail soul-trail" style="width: 40%"></div>
                     <div id="hud-soul-fill" class="souls-bar-fill soul-fill" style="width: 40%"></div>
+                    <div class="bar-segments" aria-hidden="true"></div>
                     <!-- Threshold tick dynamically positioned by equipped skill cost (35 / 25 / 30) -->
                     <div id="soul-threshold-tick" class="soul-threshold-tick" style="left: 35%" title="Active Skill Soul Cost"></div>
-                  </div>
-                  <div id="active-skill-bar" class="active-skill-bar" role="group" aria-label="Active Soul Skill Slot">
-                    <button
-                      type="button"
-                      class="skill-slot-chip is-selected"
-                      data-skill-id="offensive"
-                      title="Offensive Skill [1]: Soul Cleave (35 Soul) — Sweeping AoE blade wave (scales with Magic Power)"
-                    >
-                      <span class="skill-chip-key">1</span>
-                      <span class="skill-chip-icon" data-skill-icon="offensive"></span>
-                      <span class="skill-chip-name">CLEAVE</span>
-                      <span class="skill-chip-cost">35</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="skill-slot-chip"
-                      data-skill-id="speedup"
-                      title="Speedup Skill [2]: Quicksilver Rush (25 Soul) — Move, Attack &amp; Stamina haste (scales with Magic Power)"
-                    >
-                      <span class="skill-chip-key">2</span>
-                      <span class="skill-chip-icon" data-skill-icon="speedup"></span>
-                      <span class="skill-chip-name">SPEED</span>
-                      <span class="skill-chip-cost">25</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="skill-slot-chip"
-                      data-skill-id="defense"
-                      title="Defense Skill [3]: Aegis Bastion (30 Soul) — Ward Mitigation &amp; Poise (scales with Magic Power)"
-                    >
-                      <span class="skill-chip-key">3</span>
-                      <span class="skill-chip-icon" data-skill-icon="defense"></span>
-                      <span class="skill-chip-name">DEFENSE</span>
-                      <span class="skill-chip-cost">30</span>
-                    </button>
-                    <button
-                      id="btn-cycle-skill"
-                      type="button"
-                      class="skill-swap-btn"
-                      title="Swap Active Skill [R]"
-                    >
-                      <kbd>R</kbd>
-                    </button>
-                  </div>
-                  <div
-                    id="soul-absorption-badge"
-                    class="soul-absorption-badge"
-                    title="Passive Trait: Landing light attack combos restores Soul Meter energy (4%–9%)"
-                  >
-                    <span class="soul-absorption-label">✦ SOUL ABSORPTION</span>
-                    <span id="soul-absorption-value" class="soul-absorption-value">LIGHT COMBO +4–9%</span>
-                  </div>
-                  <div id="soul-shatter-buff" class="soul-shatter-buff hidden">
-                    <span class="soul-shatter-label">✦ SOUL SHATTER ×1.65</span>
-                    <span id="soul-shatter-timer" class="soul-shatter-timer">10.0s</span>
-                  </div>
-                  <div id="speed-buff-pill" class="skill-buff-pill is-speed hidden">
-                    <span class="skill-buff-label">⚡ QUICKSILVER RUSH +35% SPD</span>
-                    <span id="speed-buff-timer" class="skill-buff-timer">7.0s</span>
-                  </div>
-                  <div id="defense-buff-pill" class="skill-buff-pill is-defense hidden">
-                    <span class="skill-buff-label">🛡 AEGIS BASTION -42% DMG</span>
-                    <span id="defense-buff-timer" class="skill-buff-timer">7.0s</span>
                   </div>
                 </div>
 
                 <!-- Stamina Bar (for Rolling & Blocking) -->
                 <div class="bar-row stamina-row" id="stamina-meter-container">
                   <div class="bar-label-row stamina-label-row">
-                    <span class="bar-tag stamina-tag">STAMINA</span>
+                    <span class="bar-tag-group">
+                      <svg class="bar-glyph bar-glyph-stamina" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                        <path d="M9.4 1.5L3.6 8.8h4L6.6 14.5l5.8-7.3h-4l1-5.7z"></path>
+                      </svg>
+                      <span class="bar-tag stamina-tag">STAMINA</span>
+                    </span>
                     <span class="stamina-meta-right">
-                      <span id="stamina-roll-alert" class="stamina-roll-alert hidden">! LOW STAMINA · NO ROLL</span>
+                      <span id="stamina-roll-alert" class="stamina-roll-alert hidden">! LOW</span>
                       <span id="hud-stamina-text" class="bar-value stamina-value">100 / 100</span>
                     </span>
                   </div>
                   <div class="souls-bar-track stamina-track" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
                     <div id="hud-stamina-fill" class="souls-bar-fill stamina-fill" style="width: 100%"></div>
+                    <div class="bar-segments" aria-hidden="true"></div>
                     <div
                       id="stamina-threshold-tick"
                       class="stamina-threshold-tick"
@@ -171,8 +128,8 @@
                 </div>
               </div>
 
-              <!-- Estus Flask, Wave / Kills, Souls Currency & Brand Chip -->
-              <div class="hud-sub-pills">
+              <!-- Combat Action Dock: Estus Flask + Active Soul Skill Slots -->
+              <div class="hud-combat-dock">
                 <button
                   id="btn-estus-flask"
                   class="hud-estus-pill"
@@ -184,26 +141,94 @@
                     <path d="M10 3v4.2L5.5 14.4A3.8 3.8 0 0 0 8.7 20h6.6a3.8 3.8 0 0 0 3.2-5.6L14 7.2V3"></path>
                     <path class="estus-liquid" d="M7.3 15.2h9.4l1.1 1.7A2.4 2.4 0 0 1 15.7 19H8.3a2.4 2.4 0 0 1-2.1-2.1l1.1-1.7z"></path>
                   </svg>
-                  <span class="estus-label">ESTUS</span>
                   <span id="hud-estus-charges" class="estus-charges">3/3</span>
                   <kbd>H</kbd>
                 </button>
+                <div id="active-skill-bar" class="active-skill-bar" role="group" aria-label="Active Soul Skill Slot">
+                  <button
+                    type="button"
+                    class="skill-slot-chip is-selected"
+                    data-skill-id="offensive"
+                    title="Offensive Skill [1]: Soul Cleave (35 Soul) — Sweeping AoE blade wave (scales with Magic Power)"
+                  >
+                    <span class="skill-chip-key">1</span>
+                    <span class="skill-chip-icon" data-skill-icon="offensive"></span>
+                    <span class="skill-chip-name">CLEAVE</span>
+                    <span class="skill-chip-cost">35</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="skill-slot-chip"
+                    data-skill-id="speedup"
+                    title="Speedup Skill [2]: Quicksilver Rush (25 Soul) — Move, Attack &amp; Stamina haste (scales with Magic Power)"
+                  >
+                    <span class="skill-chip-key">2</span>
+                    <span class="skill-chip-icon" data-skill-icon="speedup"></span>
+                    <span class="skill-chip-name">SPEED</span>
+                    <span class="skill-chip-cost">25</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="skill-slot-chip"
+                    data-skill-id="defense"
+                    title="Defense Skill [3]: Aegis Bastion (30 Soul) — Ward Mitigation &amp; Poise (scales with Magic Power)"
+                  >
+                    <span class="skill-chip-key">3</span>
+                    <span class="skill-chip-icon" data-skill-icon="defense"></span>
+                    <span class="skill-chip-name">DEFENSE</span>
+                    <span class="skill-chip-cost">30</span>
+                  </button>
+                  <button
+                    id="btn-cycle-skill"
+                    type="button"
+                    class="skill-swap-btn"
+                    title="Swap Active Skill [R]"
+                  >
+                    <kbd>R</kbd>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Compact Run Telemetry Strip -->
+              <div class="hud-sub-pills">
                 <button id="btn-open-menu" class="hud-brand-pill" type="button" title="Open Player Menu — Stats, Items, Skills, Quests &amp; Menu [C / I / K / J / Esc]">
-                  MENU · GEAR <kbd>C</kbd>
+                  GEAR <kbd>C</kbd>
                 </button>
                 <button id="hud-goal-pill" class="hud-goal-pill" type="button" title="View Wave &amp; Run Objectives [J]">
                   WAVE 1 · 3 LEFT
                 </button>
                 <div id="hud-wave-pill" class="hud-wave-pill" title="Total Hollows Slain This Run">SLAIN 0</div>
                 <button id="hud-souls-pill" class="hud-souls-pill" type="button" title="Souls Purse — Visit Sanctuary NPCs [B]">
-                  ◈ <span id="hud-souls-balance">120</span> SOULS
+                  ◈ <span id="hud-souls-balance">120</span>
                 </button>
               </div>
+            </div>
+          </div>
 
-              <!-- Bonfire Respawn Safe Area Ward Indicator -->
-              <div id="safe-area-badge" class="safe-area-badge hidden">
-                ✦ BONFIRE SAFE AREA · WAVE PROTECTED
-              </div>
+          <!-- Dedicated Non-Shifting Status & Buffs Row -->
+          <div class="hud-active-buffs-row">
+            <div
+              id="soul-absorption-badge"
+              class="soul-absorption-badge"
+              title="Passive Trait: Landing light attack combos restores Soul Meter energy (4%–9%)"
+            >
+              <span class="soul-absorption-label">✦ ABSORB</span>
+              <span id="soul-absorption-value" class="soul-absorption-value">LIGHT COMBO +4–9%</span>
+            </div>
+            <div id="soul-shatter-buff" class="soul-shatter-buff hidden">
+              <span class="soul-shatter-label">✦ SOUL SHATTER ×1.65</span>
+              <span id="soul-shatter-timer" class="soul-shatter-timer">10.0s</span>
+            </div>
+            <div id="speed-buff-pill" class="skill-buff-pill is-speed hidden">
+              <span class="skill-buff-label">⚡ QUICKSILVER RUSH +35% SPD</span>
+              <span id="speed-buff-timer" class="skill-buff-timer">7.0s</span>
+            </div>
+            <div id="defense-buff-pill" class="skill-buff-pill is-defense hidden">
+              <span class="skill-buff-label">🛡 AEGIS BASTION -42% DMG</span>
+              <span id="defense-buff-timer" class="skill-buff-timer">7.0s</span>
+            </div>
+            <div id="safe-area-badge" class="safe-area-badge hidden">
+              ✦ BONFIRE SAFE AREA · PROTECTED
             </div>
           </div>
         </div>
