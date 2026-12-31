@@ -1201,6 +1201,29 @@ body {
   background: linear-gradient(90deg, #ff7a29, #ffe28a);
 }
 
+.heavy-charge-widget.is-overcharged {
+  border-color: rgba(255, 224, 130, 0.96);
+  animation: heavyChargePulse 0.18s ease-in-out infinite alternate;
+}
+
+.heavy-charge-widget.is-low-stamina {
+  border-color: rgba(235, 86, 72, 0.92);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.78), 0 0 18px rgba(235, 72, 56, 0.45);
+}
+
+.heavy-charge-widget.is-low-stamina .heavy-charge-label {
+  color: #ff8e80;
+}
+
+@keyframes heavyChargePulse {
+  from {
+    transform: translateX(-50%) translateY(0px);
+  }
+  to {
+    transform: translateX(-50%) translateY(-1.5px);
+  }
+}
+
 .heavy-charge-sunder-tick {
   position: absolute;
   left: 70%;

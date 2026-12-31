@@ -3324,22 +3324,37 @@ export function createCombatHud({
     }
   }
 
-  function updateHeavyCharge({ active = false, progress = 0, sunderReady = false, comboBoost = false } = {}) {
+  function updateHeavyCharge({
+    active = false,
+    progress = 0,
+    sunderReady = false,
+    comboBoost = false,
+    lowStamina = false,
+    overcharged = false,
+  } = {}) {
     if (!heavyChargeWidgetEl) return;
     if (!active) {
       heavyChargeWidgetEl.classList.add('hidden');
-      heavyChargeWidgetEl.classList.remove('is-sunder-ready');
+      heavyChargeWidgetEl.classList.remove('is-sunder-ready', 'is-low-stamina', 'is-overcharged');
       return;
     }
     heavyChargeWidgetEl.classList.remove('hidden');
     heavyChargeWidgetEl.classList.toggle('is-sunder-ready', Boolean(sunderReady));
+    heavyChargeWidgetEl.classList.toggle('is-low-stamina', Boolean(lowStamina));
+    heavyChargeWidgetEl.classList.toggle('is-overcharged', Boolean(overcharged));
     const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
     if (heavyChargeLabelEl) {
-      heavyChargeLabelEl.textContent = sunderReady
-        ? 'SUNDER SLAM READY'
-        : comboBoost
-          ? 'COMBO HEAVY CHARGE'
-          : 'CHARGING HEAVY';
+      heavyChargeLabelEl.textContent = lowStamina
+        ? sunderReady
+          ? 'LAST BREATH SUNDER'
+          : 'STAMINA LOW'
+        : overcharged
+          ? 'OVERCHARGED SUNDER'
+          : sunderReady
+            ? 'SUNDER SLAM READY'
+            : comboBoost
+              ? 'COMBO HEAVY CHARGE'
+              : 'CHARGING HEAVY';
     }
     if (heavyChargePctEl) heavyChargePctEl.textContent = `${pct}%`;
     if (heavyChargeFillEl) heavyChargeFillEl.style.width = `${pct}%`;

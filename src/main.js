@@ -23,6 +23,13 @@ import { createArmorySystem } from './systems/ArmorySystem.js';
 import { createRunRecords } from './systems/RunRecords.js';
 import { createGamepadInput } from './systems/GamepadInput.js';
 import { VFX_LIMITS, createVfxEventBudget } from './systems/VfxBudget.js';
+import {
+  HEAVY_SUNDER_THRESHOLD,
+  HEAVY_OVERCHARGE_LIMIT,
+  getHeavyChargeDrainRate,
+  computeHeavyReleaseStats,
+  computeHeavyImpactShake,
+} from './systems/HeavyCombatCurve.js';
 
 const SOUL_SPECIAL_COST = 35;
 const ACTIVE_SKILLS = {
@@ -767,6 +774,9 @@ async function initHusarSouls() {
     heavyChargeComboBoost: false,
     heavyPulseStage: 0,
     activeSpecialStrike: null,
+    staminaRegenDelay: 0,
+    didHeavySlamVfx: false,
+    heavyHitCountThisSwing: 0,
 
     // Special Soul Arts (Cleave & Lance)
     isSpecial: false,
@@ -864,6 +874,9 @@ async function initHusarSouls() {
     pos: new THREE.Vector3(0, 2.8, -8.5),
     lookAt: new THREE.Vector3(0, 1.3, 0),
     shake: 0,
+    shakeVertical: 0,
+    shakeRoll: 0,
+    shakeRollSign: 1,
     shakePhase: 0,
     fovPunch: 0,
     lockedEnemy: null,
@@ -876,6 +889,8 @@ async function initHusarSouls() {
   function triggerCombatImpact({
     hitstop = 0,
     shake = 0,
+    shakeVertical = 0,
+    shakeRoll = 0,
     fov = 0,
     rumbleStrong = 0,
     rumbleWeak = 0,
@@ -885,7 +900,14 @@ async function initHusarSouls() {
       hitstopTimer = Math.max(hitstopTimer, Math.min(0.06, hitstop));
     }
     if (shake > 0) {
-      camState.shake = Math.max(camState.shake, Math.min(0.26, shake));
+      camState.shake = Math.max(camState.shake, Math.min(0.36, shake));
+    }
+    if (shakeVertical > 0) {
+      camState.shakeVertical = Math.max(camState.shakeVertical, Math.min(0.42, shakeVertical));
+    }
+    if (shakeRoll > 0) {
+      camState.shakeRollSign = camState.shakeRollSign >= 0 ? -1 : 1;
+      camState.shakeRoll = Math.max(camState.shakeRoll, Math.min(0.032, shakeRoll));
     }
     if (fov > 0) {
       camState.fovPunch = Math.max(camState.fovPunch, Math.min(1.6, fov));
@@ -1826,6 +1848,9 @@ async function initHusarSouls() {
           player.heavyChargeComboBoost = false;
           player.heavyPulseStage = 0;
           player.activeSpecialStrike = null;
+          player.staminaRegenDelay = 0;
+          player.didHeavySlamVfx = false;
+          player.heavyHitCountThisSwing = 0;
           player.isSpecial = false;
           player.isBlocking = false;
           player.wasBlocking = false;
@@ -1919,6 +1944,9 @@ async function initHusarSouls() {
           player.heavyChargeComboBoost = false;
           player.heavyPulseStage = 0;
           player.activeSpecialStrike = null;
+          player.staminaRegenDelay = 0;
+          player.didHeavySlamVfx = false;
+          player.heavyHitCountThisSwing = 0;
           player.isSpecial = false;
           player.isBlocking = false;
           player.wasBlocking = false;
@@ -2098,6 +2126,8 @@ async function initHusarSouls() {
         : 1.0;
     player.attackDuration = strike.duration / speedAtkMult;
     player.hitEnemiesThisSwing.clear();
+    player.didHeavySlamVfx = false;
+    player.heavyHitCountThisSwing = 0;
     player.comboWindowTimer = 0;
     player.bufferedAttack = false;
 
@@ -2207,7 +2237,7 @@ async function initHusarSouls() {
     audio.playHeavyChargePulse(false);
   }
 
-  function releaseHeavyCharge() {
+  function releaseHeavyCharge({ exhausted = false } = {}) {
     if (!player.isChargingHeavy) return;
     if (gameState.paused || gameState.dead) {
       player.isChargingHeavy = false;
@@ -2218,15 +2248,14 @@ async function initHusarSouls() {
     }
 
     const chargeRatio = Math.max(0, Math.min(1, player.heavyChargeTimer / player.heavyChargeDuration));
-    const isSunder = chargeRatio >= 0.7;
+    const comboBoost = player.heavyChargeComboBoost;
+    const isSunder = chargeRatio >= HEAVY_SUNDER_THRESHOLD;
     const baseStrike = isSunder ? SPECIAL_STRIKES.heavySunder : SPECIAL_STRIKES.heavyCleave;
-    const scaleDmg = 0.85 + chargeRatio * 0.45;
-    const scaledStrike = {
-      ...baseStrike,
-      damage: Math.round(baseStrike.damage * scaleDmg),
-      stunGain: Math.round((baseStrike.stunGain || 28) * (0.85 + chargeRatio * 0.35)),
-      stagger: Number((baseStrike.stagger * (0.9 + chargeRatio * 0.25)).toFixed(2)),
-    };
+    const releaseStats = computeHeavyReleaseStats(chargeRatio, baseStrike, {
+      exhausted,
+      comboBoost,
+    });
+    const scaledStrike = releaseStats.strike;
 
     player.isChargingHeavy = false;
     player.heavyChargeTimer = 0;
@@ -2234,7 +2263,17 @@ async function initHusarSouls() {
     player.heavyPulseStage = 0;
 
     if (!(gameState.practiceMode && practiceState.infResources)) {
-      player.stamina = Math.max(0, player.stamina - baseStrike.staminaCost);
+      player.stamina = Math.max(0, player.stamina - releaseStats.releaseStaminaCost);
+      player.staminaRegenDelay = Math.max(player.staminaRegenDelay, releaseStats.regenDelay);
+      if (exhausted) {
+        hud.triggerStaminaDepletedFlash();
+        hud.logCombatEvent(
+          isSunder
+            ? '⚠ Exhausted Sunder Slam — stamina recovery delayed!'
+            : '⚠ Stamina depleted — fatigued heavy cleave!',
+          'system'
+        );
+      }
     }
 
     player.isAttacking = true;
@@ -2247,8 +2286,10 @@ async function initHusarSouls() {
       player.speedBuffTimer > 0
         ? getScaledSpeedStats(derivedStats.magicPowerMult).atkMult
         : 1.0;
-    player.attackDuration = baseStrike.duration / speedAtkMult;
+    player.attackDuration = (baseStrike.duration * (exhausted ? 1.08 : 1.0)) / speedAtkMult;
     player.hitEnemiesThisSwing.clear();
+    player.didHeavySlamVfx = false;
+    player.heavyHitCountThisSwing = 0;
     player.comboWindowTimer = 0;
     player.bufferedAttack = false;
 
@@ -2266,13 +2307,22 @@ async function initHusarSouls() {
     audio.playHeavyRelease(isSunder);
     if (isSunder) {
       triggerCombatImpact({
-        shake: 0.14,
-        fov: 0.85,
-        rumbleStrong: 0.28,
-        rumbleWeak: 0.16,
-        rumbleMs: 75,
+        shake: exhausted ? 0.16 : 0.12,
+        shakeVertical: 0.14,
+        shakeRoll: exhausted ? 0.018 : 0.01,
+        fov: 0.9,
+        rumbleStrong: 0.3,
+        rumbleWeak: 0.18,
+        rumbleMs: 80,
       });
       spawnSparks(new THREE.Vector3(player.pos.x, 1.05, player.pos.z), 0xff7a2e, 14);
+    } else if (exhausted) {
+      triggerCombatImpact({
+        shake: 0.11,
+        shakeRoll: 0.014,
+        rumbleWeak: 0.16,
+        rumbleMs: 65,
+      });
     }
   }
 
@@ -3280,17 +3330,21 @@ async function initHusarSouls() {
           (derivedStats.weaponDamageMult || 1.0) *
           (isHeavyAttack ? derivedStats.heavyDamageMult || 1.0 : 1.0);
 
+        const isSunderStrike = Boolean(strike.isSunder);
+        const staggerShatterMult = isHeavyAttack && wasStaggered && !isRiposte ? 1.25 : 1.0;
+
         const hitDamage = isRiposte
           ? Math.round(baseScaledDmg * 2.05)
           : isBackstab
-            ? Math.round(baseScaledDmg * 1.65)
+            ? Math.round(baseScaledDmg * 1.65 * staggerShatterMult)
             : isWeaponCrit
-              ? Math.round(baseScaledDmg * 1.45)
-              : Math.round(baseScaledDmg);
+              ? Math.round(baseScaledDmg * 1.45 * staggerShatterMult)
+              : Math.round(baseScaledDmg * staggerShatterMult);
 
         const hitStagger =
           (isBackstab ? Math.max(strike.stagger, 0.7) : strike.stagger) *
           (derivedStats.staggerMult || 1.0);
+        const hitStaggerTier = strike.staggerTier || (isSunderStrike ? 'sunder' : isHeavyAttack ? 'heavy' : '');
 
         const knockDir = new THREE.Vector3(nx, 0, nz);
         const dmgDealt = enemyManager.applyDamage(
@@ -3298,8 +3352,12 @@ async function initHusarSouls() {
           hitDamage,
           knockDir,
           hitStagger,
-          strike.stunGain || 0
+          strike.stunGain || 0,
+          hitStaggerTier
         );
+        if (isHeavyAttack) {
+          player.heavyHitCountThisSwing += 1;
+        }
 
         recordPracticeHit({
           dmg: dmgDealt,
@@ -3322,17 +3380,24 @@ async function initHusarSouls() {
 
         if (wasStaggered) {
           audio.playShatter();
-          hud.triggerWhiteFlash(0.09);
-          triggerCombatImpact({
-            hitstop: 0.052,
-            shake: 0.15,
-            fov: 1.0,
-            rumbleStrong: 0.35,
-            rumbleWeak: 0.25,
-            rumbleMs: 90,
+          hud.triggerWhiteFlash(isSunderStrike ? 0.11 : 0.09);
+          const shatterImpact = computeHeavyImpactShake({
+            isSunder: isSunderStrike,
+            chargeRatio: strike.chargeRatio ?? (isSunderStrike ? 1 : 0.5),
+            hitCount: Math.max(1, player.heavyHitCountThisSwing),
+            isExhausted: Boolean(strike.isExhaustedHeavy),
+            isStaggerBreak: true,
+            isRiposte,
           });
+          triggerCombatImpact(shatterImpact);
           tmpVfxOrigin.set(enemy.root.position.x, 1.2 * enemy.scale, enemy.root.position.z);
-          spawnSparks(tmpVfxOrigin, 0xf2fbff, 22);
+          spawnSparks(tmpVfxOrigin, isSunderStrike ? 0xffaa62 : 0xf2fbff, isSunderStrike ? 26 : 22);
+          if (isHeavyAttack && !isRiposte) {
+            hud.logCombatEvent(
+              `✦ STAGGER SHATTER! ${strike.name} → ${enemy.name} -${dmgDealt} HP`,
+              'critical'
+            );
+          }
         }
 
         const soulBase =
@@ -3426,18 +3491,30 @@ async function initHusarSouls() {
             'critical'
           );
         } else {
-          audio.playHit(strike.step, strike.step >= 4);
-          triggerCombatImpact({
-            hitstop: strike.step >= 4 ? 0.036 : 0.02,
-            shake: 0.045 + strike.step * 0.02,
-            fov: strike.step === 5 ? 0.75 : 0.22 + strike.step * 0.06,
-            rumbleStrong: 0.1 + strike.step * 0.04,
-            rumbleWeak: 0.08 + strike.step * 0.02,
-            rumbleMs: 45 + strike.step * 8,
-          });
+          audio.playHit(strike.step, strike.step >= 4 || isHeavyAttack);
+          if (isHeavyAttack) {
+            triggerCombatImpact(
+              computeHeavyImpactShake({
+                isSunder: isSunderStrike,
+                chargeRatio: strike.chargeRatio ?? (strike.step === 5 ? 1 : 0.5),
+                hitCount: Math.max(1, player.heavyHitCountThisSwing),
+                isExhausted: Boolean(strike.isExhaustedHeavy),
+                isStaggerBreak: Boolean(enemy.justBecameRiposteVulnerable),
+              })
+            );
+          } else {
+            triggerCombatImpact({
+              hitstop: strike.step >= 4 ? 0.036 : 0.02,
+              shake: 0.045 + strike.step * 0.02,
+              fov: strike.step === 5 ? 0.75 : 0.22 + strike.step * 0.06,
+              rumbleStrong: 0.1 + strike.step * 0.04,
+              rumbleWeak: 0.08 + strike.step * 0.02,
+              rumbleMs: 45 + strike.step * 8,
+            });
+          }
           tmpVfxOrigin.set(enemy.root.position.x, 1.1 * enemy.scale, enemy.root.position.z);
-          spawnSparks(tmpVfxOrigin, strike.slashColor, 12 + strike.step * 2);
-          const isFinisher = strike.step === 5;
+          spawnSparks(tmpVfxOrigin, strike.slashColor, isSunderStrike ? 20 : 12 + strike.step * 2);
+          const isFinisher = strike.step === 5 || isSunderStrike;
           hud.logCombatEvent(
             `⚔ Strike ${strike.step}/5 (${strike.name}) → ${enemy.name} -${dmgDealt} HP`,
             isFinisher ? 'finisher' : 'outgoing'
@@ -3450,7 +3527,9 @@ async function initHusarSouls() {
           audio.playRiposteOpen();
           triggerCombatImpact({
             hitstop: 0.056,
-            shake: 0.22,
+            shake: 0.24,
+            shakeVertical: 0.22,
+            shakeRoll: 0.022,
             fov: 1.35,
             rumbleStrong: 0.52,
             rumbleWeak: 0.35,
@@ -3462,8 +3541,22 @@ async function initHusarSouls() {
           hud.logCombatEvent(`✦ STUN BROKEN! ${enemy.name} vulnerable to Riposte!`, 'critical');
         } else if (enemy.justStaggered) {
           enemy.justStaggered = false;
-          triggerCombatImpact({ shake: 0.11, fov: 0.45, rumbleWeak: 0.18, rumbleMs: 55 });
-          hud.logCombatEvent(`⚡ Staggered ${enemy.name}!`, 'system');
+          const isSunderTier = enemy.staggerTier === 'sunder';
+          triggerCombatImpact({
+            shake: isSunderTier ? 0.16 : 0.11,
+            shakeVertical: isSunderTier ? 0.18 : 0.07,
+            shakeRoll: isSunderTier ? 0.015 : 0.006,
+            fov: isSunderTier ? 0.72 : 0.45,
+            rumbleStrong: isSunderTier ? 0.3 : 0.14,
+            rumbleWeak: isSunderTier ? 0.22 : 0.18,
+            rumbleMs: isSunderTier ? 85 : 55,
+          });
+          hud.logCombatEvent(
+            isSunderTier
+              ? `⚡ Sunder-staggered ${enemy.name}!`
+              : `⚡ Staggered ${enemy.name}!`,
+            'system'
+          );
         }
 
         if (enemy.justEnteredPhase2) {
@@ -4034,9 +4127,12 @@ async function initHusarSouls() {
       }
       player.wasBlocking = player.isBlocking;
 
-      // Regenerate Stamina when not rolling or charging heavy
+      // Regenerate Stamina when not rolling, charging heavy, or in heavy-exhaustion recovery delay
+      if (player.staminaRegenDelay > 0) {
+        player.staminaRegenDelay = Math.max(0, player.staminaRegenDelay - dt);
+      }
       const activeSpeedStats = getScaledSpeedStats(derivedStats.magicPowerMult);
-      if (!player.isRolling && !player.isChargingHeavy) {
+      if (!player.isRolling && !player.isChargingHeavy && player.staminaRegenDelay <= 0) {
         const speedStamMult = player.speedBuffTimer > 0 ? activeSpeedStats.staminaMult : 1.0;
         const practiceStamMult =
           gameState.practiceMode && practiceState.infResources ? 2.4 : 1.0;
@@ -4142,13 +4238,37 @@ async function initHusarSouls() {
         const chargeRate = player.heavyChargeComboBoost ? 1.35 : 1.0;
         player.heavyChargeTimer += dt * chargeRate;
         const cp = Math.min(1, player.heavyChargeTimer / player.heavyChargeDuration);
+
+        // Non-linear continuous stamina consumption curve during charge hold
+        let staminaExhausted = false;
+        if (!(gameState.practiceMode && practiceState.infResources)) {
+          const drainRate = getHeavyChargeDrainRate(cp, {
+            comboBoost: player.heavyChargeComboBoost,
+          });
+          player.stamina = Math.max(0, player.stamina - drainRate * dt);
+          if (player.stamina <= 0.05) {
+            staminaExhausted = true;
+          }
+        }
+
+        // Subtle escalating blade coil tremor past the Sunder threshold
+        if (cp >= HEAVY_SUNDER_THRESHOLD) {
+          camState.shake = Math.max(camState.shake, 0.018 + (cp - HEAVY_SUNDER_THRESHOLD) * 0.09);
+        }
+
         if (cp >= 0.45 && player.heavyPulseStage < 1) {
           player.heavyPulseStage = 1;
           audio.playHeavyChargePulse(false);
-        } else if (cp >= 0.7 && player.heavyPulseStage < 2) {
+        } else if (cp >= HEAVY_SUNDER_THRESHOLD && player.heavyPulseStage < 2) {
           player.heavyPulseStage = 2;
           audio.playHeavyChargePulse(true);
           spawnSparks(new THREE.Vector3(player.pos.x, 1.15, player.pos.z), 0xff9f38, 10);
+          triggerCombatImpact({
+            shake: 0.08,
+            shakeVertical: 0.06,
+            rumbleWeak: 0.16,
+            rumbleMs: 55,
+          });
         }
         const moveVec = computeDesiredMoveVector();
         if (moveVec.lengthSq() > 0.001) {
@@ -4167,7 +4287,10 @@ async function initHusarSouls() {
           );
           player.facingYaw = lerpAngle(player.facingYaw, targetYaw, dt * 10);
         }
-        if (player.heavyChargeTimer >= player.heavyChargeDuration * 1.24) {
+        if (staminaExhausted) {
+          heavyMouseDown = false;
+          releaseHeavyCharge({ exhausted: true });
+        } else if (player.heavyChargeTimer >= player.heavyChargeDuration * HEAVY_OVERCHARGE_LIMIT) {
           heavyMouseDown = false;
           releaseHeavyCharge();
         }
@@ -4199,14 +4322,37 @@ async function initHusarSouls() {
           resolvePlayerStrikeHits(strike);
         }
 
-        // Strike 5 / Charged Sunder shockwave on slam impact
-        if ((strike.step === 5 || strike.isHeavy) && p >= 0.54 && p <= 0.62) {
-          knight.triggerShockwave(strike.isHeavy ? 0xff7028 : 0xff6b2b, strike.isHeavy ? 0.42 : 0.36);
+        // Strike 5 / Heavy / Charged Sunder shockwave & ground-slam shake (fires once per swing)
+        if ((strike.step === 5 || strike.isHeavy) && !player.didHeavySlamVfx && p >= 0.54) {
+          player.didHeavySlamVfx = true;
+          const isSunderSlam = Boolean(strike.isSunder);
+          knight.triggerShockwave(
+            isSunderSlam ? 0xff5a22 : strike.isHeavy ? 0xff7a2e : 0xff6b2b,
+            isSunderSlam ? 0.52 : strike.isHeavy ? 0.42 : 0.36
+          );
+          const slamImpact = computeHeavyImpactShake({
+            isSunder: isSunderSlam,
+            isSlamImpact: true,
+            chargeRatio: strike.chargeRatio ?? (strike.step === 5 ? 0.85 : 0.45),
+            isExhausted: Boolean(strike.isExhaustedHeavy),
+          });
+          triggerCombatImpact(slamImpact);
+          const fx = Math.sin(player.facingYaw);
+          const fz = Math.cos(player.facingYaw);
+          tmpVfxOrigin.set(player.pos.x + fx * 1.75, 0.22, player.pos.z + fz * 1.75);
+          spawnSparks(
+            tmpVfxOrigin,
+            isSunderSlam ? 0xff7a2e : 0xffbe5c,
+            isSunderSlam ? 20 : 10,
+            { priority: isSunderSlam }
+          );
         }
 
         if (player.attackTimer >= player.attackDuration) {
           player.isAttacking = false;
           player.activeSpecialStrike = null;
+          player.didHeavySlamVfx = false;
+          player.heavyHitCountThisSwing = 0;
           player.comboWindowTimer = COMBO_WINDOW_SEC;
           if (player.bufferedAttack) {
             startNextComboStrike();
@@ -4416,12 +4562,19 @@ async function initHusarSouls() {
     camState.lookAt.lerp(tmpDesiredLook, Math.min(1, dt * 16));
 
     camera.position.copy(camState.pos);
-    if (camState.shake > 0.002) {
-      camState.shakePhase += rawDt * 42;
-      camera.position.x += Math.sin(camState.shakePhase * 1.13) * camState.shake * 0.72;
-      camera.position.y += Math.cos(camState.shakePhase * 1.67) * camState.shake * 0.58;
-      camState.shake *= Math.pow(0.0008, rawDt);
-      if (camState.shake <= 0.002) camState.shake = 0;
+    if (camState.shake > 0.002 || camState.shakeVertical > 0.002) {
+      camState.shakePhase += rawDt * 44;
+      if (camState.shake > 0.002) {
+        camera.position.x += Math.sin(camState.shakePhase * 1.13) * camState.shake * 0.72;
+        camera.position.y += Math.cos(camState.shakePhase * 1.67) * camState.shake * 0.52;
+        camState.shake *= Math.pow(0.0008, rawDt);
+        if (camState.shake <= 0.002) camState.shake = 0;
+      }
+      if (camState.shakeVertical > 0.002) {
+        camera.position.y -= Math.cos(camState.shakePhase * 0.92) * camState.shakeVertical * 0.85;
+        camState.shakeVertical *= Math.pow(0.00045, rawDt);
+        if (camState.shakeVertical <= 0.002) camState.shakeVertical = 0;
+      }
     }
     if (camState.fovPunch > 0.01) {
       camera.fov = BASE_CAMERA_FOV + camState.fovPunch;
@@ -4434,6 +4587,12 @@ async function initHusarSouls() {
       }
     }
     camera.lookAt(camState.lookAt);
+    if (camState.shakeRoll > 0.0004) {
+      camera.rotation.z +=
+        Math.sin(camState.shakePhase * 0.78) * camState.shakeRoll * camState.shakeRollSign;
+      camState.shakeRoll *= Math.pow(0.0004, rawDt);
+      if (camState.shakeRoll <= 0.0004) camState.shakeRoll = 0;
+    }
 
     // Update Radial Parry Impact screen-space shockwave shader anchored at impact point
     if (parryImpactTimer > 0 && !gameState.paused && !gameState.dead) {
@@ -4512,8 +4671,13 @@ async function initHusarSouls() {
     hud.updateHeavyCharge({
       active: player.isChargingHeavy && !gameState.paused && !gameState.dead,
       progress: heavyChargeProgress,
-      sunderReady: heavyChargeProgress >= 0.7,
+      sunderReady: heavyChargeProgress >= HEAVY_SUNDER_THRESHOLD,
       comboBoost: player.heavyChargeComboBoost,
+      lowStamina:
+        player.isChargingHeavy &&
+        !(gameState.practiceMode && practiceState.infResources) &&
+        player.stamina <= player.maxStamina * 0.25,
+      overcharged: heavyChargeProgress >= 0.98,
     });
 
     hud.updateBossBar(enemyManager.getActiveBoss());

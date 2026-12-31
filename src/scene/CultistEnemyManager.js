@@ -523,6 +523,7 @@ export function createCultistEnemyManager(scene, arena) {
       state: 'chase', // 'chase' | 'windup' | 'strike' | 'recover' | 'staggered' | 'dead'
       stateTimer: 0,
       staggerDuration: 0.9,
+      staggerTier: '',
       justStaggered: false,
       maxStun: isBoss ? 100 + Math.max(0, wave - 2) * 15 : eliteSpec ? 115 : 100,
       stun: 0,
@@ -747,7 +748,7 @@ export function createCultistEnemyManager(scene, arena) {
     arena.arenaRadius = prevRadius;
   }
 
-  function applyDamage(enemy, amount, knockDir, staggerTime = 0.25, stunAmount = 0) {
+  function applyDamage(enemy, amount, knockDir, staggerTime = 0.25, stunAmount = 0, staggerTier = '') {
     if (enemy.state === 'dead') return 0;
     waveHasProgress = true;
     const dmg = amount <= 0 ? 0 : Math.max(1, Math.round(amount));
@@ -757,8 +758,13 @@ export function createCultistEnemyManager(scene, arena) {
       enemy.practiceAutoHealTimer = 3.2;
     }
 
+    const resolvedTier =
+      staggerTier ||
+      (staggerTime >= 0.95 ? 'sunder' : staggerTime >= 0.45 ? 'heavy' : 'light');
+
     if (knockDir) {
-      const knockScale = enemy.isBoss ? 3.2 : 5.6;
+      const tierKnockMult = resolvedTier === 'sunder' ? 1.48 : resolvedTier === 'heavy' ? 1.18 : 1.0;
+      const knockScale = (enemy.isBoss ? 3.2 : enemy.isElite ? 4.3 : 5.6) * tierKnockMult;
       enemy.knockVel.copy(knockDir).multiplyScalar(knockScale);
     }
 
@@ -770,6 +776,7 @@ export function createCultistEnemyManager(scene, arena) {
         enemy.riposteVulnerable = false;
         enemy.riposteTimer = 0;
         enemy.stun = 0;
+        enemy.staggerTier = '';
         enemy.telegraphMat.opacity = 0;
         enemy.enemySlashMat.opacity = 0;
         enemy.staggerRingMat.opacity = 0;
@@ -785,6 +792,7 @@ export function createCultistEnemyManager(scene, arena) {
       enemy.riposteVulnerable = false;
       enemy.riposteTimer = 0;
       enemy.stun = 0;
+      enemy.staggerTier = '';
       enemy.telegraphMat.opacity = 0;
       enemy.enemySlashMat.opacity = 0;
       enemy.staggerRingMat.opacity = 0;
@@ -816,8 +824,8 @@ export function createCultistEnemyManager(scene, arena) {
       enemy.enemySlashMesh.scale.setScalar(enemy.scale * 1.18);
     }
 
-    // Boss Stun Gauge buildup from heavy attacks (staggerTime >= 0.45)
-    if (enemy.isBoss && !enemy.riposteVulnerable) {
+    // Boss & Elite Stun Gauge buildup from heavy/sunder attacks
+    if ((enemy.isBoss || enemy.isElite) && !enemy.riposteVulnerable) {
       const stunGain =
         stunAmount > 0
           ? stunAmount
@@ -829,10 +837,11 @@ export function createCultistEnemyManager(scene, arena) {
         enemy.stunDecayDelay = 4.5;
         if (enemy.stun >= enemy.maxStun) {
           enemy.riposteVulnerable = true;
-          enemy.riposteDuration = 3.2;
-          enemy.riposteTimer = 3.2;
+          enemy.riposteDuration = enemy.isBoss ? 3.2 : 2.9;
+          enemy.riposteTimer = enemy.riposteDuration;
           enemy.justBecameRiposteVulnerable = true;
           enemy.state = 'staggered';
+          enemy.staggerTier = 'guard_break';
           enemy.stateTimer = enemy.riposteDuration;
           enemy.staggerDuration = enemy.riposteDuration;
           enemy.justStaggered = true;
@@ -844,11 +853,29 @@ export function createCultistEnemyManager(scene, arena) {
       }
     }
 
-    // Heavy attacks (staggerTime >= 0.45) briefly interrupt enemies into the 'staggered' animation state
+    // Heavy and Sunder attacks interrupt enemies into tiered 'staggered' animation states
     if (staggerTime >= 0.45 && !enemy.riposteVulnerable) {
-      const dur = enemy.isBoss ? Math.max(0.55, staggerTime * 0.72) : Math.max(0.75, staggerTime * 1.15);
-      if (enemy.state !== 'staggered' || dur > enemy.stateTimer) {
+      const isSunder = resolvedTier === 'sunder';
+      const durMult = isSunder
+        ? enemy.isBoss
+          ? 0.9
+          : enemy.isElite
+            ? 1.12
+            : 1.38
+        : enemy.isBoss
+          ? 0.72
+          : enemy.isElite
+            ? 0.94
+            : 1.15;
+      const minDur = isSunder ? (enemy.isBoss ? 0.85 : 1.35) : enemy.isBoss ? 0.55 : 0.75;
+      const dur = Math.max(minDur, staggerTime * durMult);
+      if (
+        enemy.state !== 'staggered' ||
+        dur > enemy.stateTimer ||
+        (isSunder && enemy.staggerTier !== 'sunder')
+      ) {
         enemy.state = 'staggered';
+        enemy.staggerTier = isSunder ? 'sunder' : 'heavy';
         enemy.stateTimer = dur;
         enemy.staggerDuration = dur;
         enemy.justStaggered = true;
@@ -869,6 +896,7 @@ export function createCultistEnemyManager(scene, arena) {
     enemy.stunDecayDelay = 0;
     if (enemy.state !== 'dead') {
       enemy.state = 'staggered';
+      enemy.staggerTier = 'heavy';
       enemy.stateTimer = 0.55;
       enemy.staggerDuration = 0.55;
     }
@@ -947,14 +975,15 @@ export function createCultistEnemyManager(scene, arena) {
         continue;
       }
 
-      // Boss Stun Gauge decay / Riposte Vulnerable timer
-      if (e.isBoss) {
+      // Boss & Elite Stun Gauge decay / Riposte Vulnerable timer
+      if (e.isBoss || e.isElite) {
         if (e.riposteVulnerable) {
           e.riposteTimer -= dt;
           if (e.riposteTimer <= 0) {
             e.riposteVulnerable = false;
             e.riposteTimer = 0;
             e.stun = 0;
+            e.staggerTier = '';
           }
         } else if (e.stun > 0) {
           if (e.stunDecayDelay > 0) {
@@ -1056,22 +1085,36 @@ export function createCultistEnemyManager(scene, arena) {
         e.stateTimer -= dt;
         const p = 1 - Math.max(0, e.stateTimer / Math.max(0.01, e.staggerDuration));
         const stunDecay = 1 - p * 0.45;
+        const isSunderStagger = e.staggerTier === 'sunder' && !e.riposteVulnerable;
         e.telegraphMat.opacity = 0;
-        // 'staggered' animation state: hunched crouch, wobble, and stunned halo ring
-        e.billboardMesh.rotation.z = Math.sin(elapsed * 24 + e.id) * 0.16 * stunDecay;
-        e.billboardMesh.rotation.x = -0.18 * Math.sin(Math.min(1, p * 2.2) * Math.PI);
-        e.billboardMesh.position.y = -0.12 * Math.sin(Math.min(1, p * 1.4) * Math.PI);
-        e.staggerRingMat.color.setHex(e.riposteVulnerable ? 0xffe45e : 0xffcc4d);
-        e.staggerRingMat.opacity = e.riposteVulnerable ? 0.96 : 0.85 * (1 - p * 0.5);
-        e.staggerRingMesh.rotation.z += dt * (e.riposteVulnerable ? 7.2 : 4.5);
+        // 'staggered' animation state: deeper crouch & flare on Sunder Slam, golden pulse on guard break
+        e.billboardMesh.rotation.z =
+          Math.sin(elapsed * (isSunderStagger ? 28 : 24) + e.id) *
+          (isSunderStagger ? 0.22 : 0.16) *
+          stunDecay;
+        e.billboardMesh.rotation.x =
+          (isSunderStagger ? -0.26 : -0.18) * Math.sin(Math.min(1, p * 2.2) * Math.PI);
+        e.billboardMesh.position.y =
+          (isSunderStagger ? -0.18 : -0.12) * Math.sin(Math.min(1, p * 1.4) * Math.PI);
+        e.staggerRingMat.color.setHex(
+          e.riposteVulnerable ? 0xffe45e : isSunderStagger ? 0xff6a2a : 0xffcc4d
+        );
+        e.staggerRingMat.opacity = e.riposteVulnerable
+          ? 0.96
+          : (isSunderStagger ? 0.94 : 0.85) * (1 - p * 0.48);
+        e.staggerRingMesh.rotation.z +=
+          dt * (e.riposteVulnerable ? 7.2 : isSunderStagger ? 6.4 : 4.5);
         e.staggerRingMesh.scale.setScalar(
-          ((e.riposteVulnerable ? 1.24 : 1.0) + 0.14 * Math.sin(elapsed * 14)) * e.scale
+          ((e.riposteVulnerable ? 1.24 : isSunderStagger ? 1.18 : 1.0) +
+            (isSunderStagger ? 0.18 : 0.14) * Math.sin(elapsed * (isSunderStagger ? 18 : 14))) *
+            e.scale
         );
         if (e.stateTimer <= 0) {
           e.billboardMesh.rotation.z = 0;
           e.billboardMesh.rotation.x = 0;
           e.billboardMesh.position.y = 0;
           e.staggerRingMat.opacity = 0;
+          e.staggerTier = '';
           e.state = 'chase';
         }
       } else if (playerInSafeArea) {
@@ -1521,6 +1564,7 @@ export function createCultistEnemyManager(scene, arena) {
       enemy.stun = 0;
       enemy.riposteVulnerable = false;
       enemy.riposteTimer = 0;
+      enemy.staggerTier = '';
       enemy.state = 'chase';
       enemy.telegraphMat.opacity = 0;
       enemy.enemySlashMat.opacity = 0;
