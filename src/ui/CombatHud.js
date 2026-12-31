@@ -320,6 +320,7 @@ export function createCombatHud({
   const preloaderBarFillEl = document.getElementById('preloader-bar-fill');
   document.getElementById('helm-seal').append(createArmorIcon('iron_szyszak', null, 'title-helm', 'head'));
   const engraving = document.getElementById('map-engraving');
+  const modeButtons = document.querySelectorAll('.mode-choice [data-mode]');
   const welcomeMapCards = Array.from(document.querySelectorAll('.welcome-map-card'));
 
   const settingsModalEl = document.getElementById('settings-modal');
@@ -754,6 +755,7 @@ export function createCombatHud({
     if (recent.length > 0) {
       let maxWave = 0;
       let sumWave = 0;
+      let waveRuns = 0;
       let maxKills = 0;
       const causeMap = new Map();
 
@@ -761,9 +763,12 @@ export function createCombatHud({
         const w = Math.max(1, Number(d.wave) || 1);
         const k = Math.max(0, Number(d.kills) || 0);
         const cause = String(d.cause || 'Hollow Cultist');
-        if (w > maxWave) maxWave = w;
+        if (d.mode !== 'open') {
+          waveRuns++;
+          maxWave = Math.max(maxWave, w);
+          sumWave += w;
+        }
         if (k > maxKills) maxKills = k;
-        sumWave += w;
 
         const existing = causeMap.get(cause) || { cause, count: 0, latestIdx: idx };
         existing.count += 1;
@@ -771,8 +776,8 @@ export function createCombatHud({
         causeMap.set(cause, existing);
       });
 
-      if (summaryHighestWaveEl) summaryHighestWaveEl.textContent = `WAVE ${maxWave}`;
-      if (summaryAvgWaveEl) summaryAvgWaveEl.textContent = (sumWave / recent.length).toFixed(1);
+      if (summaryHighestWaveEl) summaryHighestWaveEl.textContent = waveRuns ? `WAVE ${maxWave}` : '—';
+      if (summaryAvgWaveEl) summaryAvgWaveEl.textContent = waveRuns ? (sumWave / waveRuns).toFixed(1) : '—';
       if (summaryBestKillsEl) summaryBestKillsEl.textContent = String(maxKills);
 
       if (summaryTopCausesEl) {
@@ -827,7 +832,7 @@ export function createCombatHud({
 
           const left = document.createElement('span');
           left.className = 'recent-death-wave';
-          left.textContent = `WAVE ${Math.max(1, Number(entry.wave) || 1)} · ${Math.max(0, Number(entry.kills) || 0)} SLAIN`;
+          left.textContent = `${entry.mode === 'open' ? 'OPEN WORLD' : 'WAVE ' + Math.max(1, Number(entry.wave) || 1)} · ${Math.max(0, Number(entry.kills) || 0)} SLAIN`;
 
           const right = document.createElement('span');
           right.className = 'recent-death-cause';
@@ -1023,6 +1028,7 @@ export function createCombatHud({
     if (playerMenuWaveBadgeEl) {
       playerMenuWaveBadgeEl.textContent = gs.practiceMode
         ? 'PRACTICE ARENA'
+        : gs.mode === 'open' ? `OPEN WORLD · ${gs.kills} SLAIN`
         : gs.preparing ? `WAVE ${gs.wave} CLEARED` : `WAVE ${gs.wave} · ${aliveEnemies.length} LEFT`;
     }
     for (const tabBtn of playerMenuTabBtns) {
@@ -1226,7 +1232,7 @@ export function createCombatHud({
         playerMenuBodyEl.appendChild(
           makeSectionHeader(
             'CURRENT OBJECTIVE · PRACTICE ARENA',
-            `Leaving Practice restarts at Wave 1 · ${doneCount} / ${drillDefs.length} drills complete`
+            `Leaving Practice starts a new run · ${doneCount} / ${drillDefs.length} drills complete`
           )
         );
         const qCard = document.createElement('div');
@@ -1243,6 +1249,21 @@ export function createCombatHud({
         }
         qCard.appendChild(dList);
         playerMenuBodyEl.appendChild(qCard);
+      } else if (gs.mode === 'open') {
+        playerMenuBodyEl.appendChild(makeSectionHeader('OPEN WORLD', 'Explore beyond the bonfire ward'));
+        const objectives = [
+          ['Hunt the Hollows', 'Enemies appear as you explore. More dangerous foes and wandering bosses await near the outer reaches.'],
+          ['Rest and trade', 'Return to the ward to halt new arrivals. Press [F] by the fire to rest or beside a merchant to trade.'],
+        ];
+        if (soulEchoState?.active) objectives.unshift(['Recover Soul Echo', `Follow the trail and press [F] to reclaim ${soulEchoState.soul} Soul and ${soulEchoState.kills} slain.`]);
+        for (const [title, detail] of objectives) {
+          const card = document.createElement('div');
+          card.className = 'rpg-quest-card';
+          card.innerHTML = '<div class="rpg-quest-title"></div><div class="rpg-quest-sub"></div>';
+          card.firstChild.textContent = title;
+          card.lastChild.textContent = detail;
+          playerMenuBodyEl.appendChild(card);
+        }
       } else {
         const leftCount = aliveEnemies.length;
         const leftLabel = leftCount === 1 ? '1 enemy left' : `${leftCount} enemies left`;
@@ -1332,7 +1353,7 @@ export function createCombatHud({
       const ledgerGrid = document.createElement('div');
       ledgerGrid.className = 'rpg-stats-grid';
       ledgerGrid.appendChild(makeMenuKpi('SLAIN THIS RUN', gs.kills, 'is-gold'));
-      ledgerGrid.appendChild(makeMenuKpi('CURRENT WAVE', gs.practiceMode ? 'PRACTICE' : `WAVE ${gs.wave}`));
+      ledgerGrid.appendChild(makeMenuKpi('MODE', gs.practiceMode ? 'PRACTICE' : gs.mode === 'open' ? 'OPEN WORLD' : `WAVE ${gs.wave}`));
       ledgerGrid.appendChild(makeMenuKpi('SOULS PURSE', `${snapshot.soulsBalance} ◈`, 'is-soul'));
       ledgerGrid.appendChild(makeMenuKpi('TOTAL DEATHS', gs.deaths));
       playerMenuBodyEl.appendChild(ledgerGrid);
@@ -1436,7 +1457,7 @@ export function createCombatHud({
         const activeMapName = WORLD_MAPS[worldMapId(rec.activeRun.mapId)]?.name || 'Ash Citadel';
         activeBanner.innerHTML = `
           <span class="records-live-dot"></span>
-          <span><strong>CURRENT RUN</strong> · ${activeMapName} · Wave ${gs.wave} · ${gs.kills} Slain · ${rec.activeRun.parries || 0} Parries · ${formatRunDuration(rec.activeRun.durationSec || 0)}</span>
+          <span><strong>CURRENT RUN</strong> · ${activeMapName} · ${gs.mode === 'open' ? 'Open World' : 'Wave ' + gs.wave} · ${gs.kills} Slain · ${rec.activeRun.parries || 0} Parries · ${formatRunDuration(rec.activeRun.durationSec || 0)}</span>
         `;
         playerMenuBodyEl.appendChild(activeBanner);
       }
@@ -1458,7 +1479,7 @@ export function createCombatHud({
             day: 'numeric',
           });
           row.innerHTML = `
-            <span class="records-run-wave">W${run.wave}</span>
+            <span class="records-run-wave">${run.mode === 'open' ? 'OPEN' : 'W' + run.wave}</span>
             <span class="records-run-main">
               <strong>${mapName}</strong>
               <span class="records-run-meta">Fell to ${run.cause} · ${dateStr}</span>
@@ -1485,7 +1506,7 @@ export function createCombatHud({
         makeSanctuaryBtn('Settings', '', openSettingsFromUi),
         records,
         makeSanctuaryBtn('Death Summary & Bestiary', '', openDeathSummary),
-        makeSanctuaryBtn(gs.practiceMode ? 'Exit Practice · Restart at Wave 1' : 'Enter Practice', '', () => {
+        makeSanctuaryBtn(gs.practiceMode ? 'Exit Practice · New run' : 'Enter Practice', '', () => {
           if (gs.practiceMode) {
             resume();
             onExitPractice?.();
@@ -1582,6 +1603,12 @@ export function createCombatHud({
   function syncSettingsUi(settings = null) {
     const s = settings || getSettingsState?.() || {};
     const mapId = worldMapId(s.worldMap);
+    for (const button of modeButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.mode === s.mode));
+    }
+    setText(document.getElementById('mode-hint'), s.mode === 'open'
+      ? 'Roam the full map, meet random foes and trade freely.'
+      : 'Clear waves, face bosses and trade between battles.');
     if (engraving.dataset.map !== mapId) {
       engraving.dataset.map = mapId;
       engraving.innerHTML = battlegroundArt(mapId);
@@ -1611,8 +1638,9 @@ export function createCombatHud({
     applyHudDisplaySettings(s.hudScale ?? 1, s.hudOpacity ?? 1);
 
     const startText = document.getElementById('welcome-start-text');
-    if (startText && startText.textContent.startsWith('ENTER')) {
-      startText.textContent = WORLD_MAPS[mapId].enter;
+    if (startText) {
+      startText.textContent = !s.started ? WORLD_MAPS[mapId].enter
+        : s.currentMode === s.mode ? 'RESUME BATTLE' : 'START NEW RUN';
     }
   }
 
@@ -1639,6 +1667,9 @@ export function createCombatHud({
     onCloseSettings?.();
   });
 
+  for (const button of modeButtons) {
+    button.addEventListener('click', () => syncSettingsUi(onChangeSettings?.({ mode: button.dataset.mode })));
+  }
   for (const card of welcomeMapCards) {
     card.addEventListener('click', () => {
       const next = onChangeSettings?.({ worldMap: card.dataset.mapChoice || 'citadel' });
@@ -1829,11 +1860,11 @@ export function createCombatHud({
     syncModalAccessibilityState({ restoreFocus: !visible });
   }
 
-  function setDeathVisible(visible, wave = 1, kills = 0) {
+  function setDeathVisible(visible, wave = 1, kills = 0, mode = 'waves') {
     if (!deathOverlayEl) return;
     deathOverlayEl.classList.toggle('hidden', !visible);
     if (deathStatsEl) {
-      deathStatsEl.textContent = `WAVE ${wave} · ${kills} HOLLOW${kills === 1 ? '' : 'S'} SLAIN`;
+      deathStatsEl.textContent = `${mode === 'open' ? 'OPEN WORLD' : 'WAVE ' + wave} · ${kills} HOLLOW${kills === 1 ? '' : 'S'} SLAIN`;
     }
     syncModalAccessibilityState({ restoreFocus: !visible });
   }
@@ -1895,6 +1926,7 @@ export function createCombatHud({
     maxStamina,
     rollMinStamina = 14,
     wave,
+    mode = 'waves',
     aliveEnemiesCount = 0,
     practiceDrillsDone = 0,
     practiceDrillsTotal = 9,
@@ -1969,6 +2001,7 @@ export function createCombatHud({
     if (goalPillEl) {
       setText(goalPillEl, practiceMode
         ? `PRACTICE · ${practiceDrillsDone}/${practiceDrillsTotal} DRILLS`
+        : mode === 'open' ? `OPEN WORLD · ${aliveEnemiesCount} FOE${aliveEnemiesCount === 1 ? '' : 'S'}`
         : aliveEnemiesCount > 0
           ? `WAVE ${wave} · ${aliveEnemiesCount} LEFT`
           : `WAVE ${wave} · CLEARED`);

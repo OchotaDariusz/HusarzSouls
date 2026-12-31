@@ -109,6 +109,8 @@
 .destination figcaption { display: grid; padding: 20px var(--inset); gap: 5px; border-top: 1px solid var(--line); font: 500 14px/1.5 var(--body); color: var(--silver); }
 .destination strong { color: var(--copy); font: 700 24px/1.2 var(--body); }
 .title-actions { padding: 0 var(--inset); }
+.mode-choice { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-top: 12px; }
+#mode-hint { font: 500 14px/1.35 var(--body); color: var(--silver); margin: 6px 0 0; }
 .title-extras { padding: 0 var(--inset) 10px; }
 .title-extras .welcome-controls-grid { grid-template-columns: 1fr; }
 .title-extras p { max-width: 65ch; }
@@ -364,4 +366,53 @@
   #hud-root .gear-content { overflow: visible; }
   #hud-root .title-heading .welcome-eyebrow { font-size: 11px; }
   #hud-root .gear-filters .gear-sort { margin-left: 0; }
+}
+
+/* The studio lives outside the in-game HUD and has its own scrolling inspector. */
+#model-editor-modal {
+  --studio-gold: #eac782;
+  --studio-line: #caa36254;
+  color: #ebe2d3;
+  font: 500 14px/1.35 Manrope, sans-serif;
+}
+#model-editor-modal .me-modal-card {
+  background: #100f14;
+  border: 1px solid var(--studio-line);
+  border-radius: 2px;
+  max-height: 94dvh;
+  overflow: auto;
+  scrollbar-color: #b8b2a6 #0d0c11;
+}
+#model-editor-title { font: 700 22px/1.2 Manrope, sans-serif; color: inherit; letter-spacing: 0; }
+#me-draft { color: var(--studio-gold); font: 500 12px 'JetBrains Mono', monospace; }
+#model-editor-modal :is(.me-mini-btn,.me-tab-btn,.me-label,.me-select-sm,.me-num-input,.me-viewport-hint,.me-outliner-item,.me-val) {
+  font-size: 12px;
+  letter-spacing: 0;
+}
+#model-editor-modal :is(.me-mini-btn,.me-tab-btn,.me-num-input,.me-select-sm) { min-height: 32px; }
+#model-editor-modal :is(.me-viewport-hint,.me-label,.me-footer-note) { color: #b8b2a6; }
+#model-editor-modal :is(.me-tab-btn.is-active,.me-mini-btn.is-active,.me-outliner-item.is-selected) {
+  background: #201f25;
+  border-color: var(--studio-gold);
+  color: var(--studio-gold);
+}
+#model-editor-modal :is(button,input,select):focus-visible { outline: 2px solid var(--studio-gold); outline-offset: -2px; }
+#model-editor-modal .me-range { accent-color: var(--studio-gold); }
+#model-editor-modal .me-viewport-host { border-color: var(--studio-line); }
+#model-editor-modal .me-canvas { touch-action: none; }
+#model-editor-modal .me-field-inline { flex: 1 1 300px; min-width: 0; }
+#model-editor-modal .me-field-inline :is(select,input) { flex: 1; min-width: 0; }
+#model-editor-modal .me-tab-panel > * { flex-shrink: 0; }
+#model-editor-modal .me-tabs { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#model-editor-modal .me-tab-btn { overflow-wrap: anywhere; font: 700 11px/1.25 Manrope, sans-serif; }
+#model-editor-modal #me-btn-apply { background: var(--studio-gold); color: #100f14; }
+@media (max-width: 900px) {
+  #model-editor-modal .me-modal-card { padding-inline: 10px; }
+  #model-editor-modal .me-workspace { grid-template-columns: minmax(0,1fr); }
+  #model-editor-modal .me-viewport-col { grid-row: 1; }
+  #model-editor-modal .me-viewport-host { min-height: clamp(210px,35dvh,360px); }
+  #model-editor-modal .me-modal-card > .asset-modal-header { flex-wrap: wrap; padding-right: 40px; }
+  #model-editor-modal .me-header-actions { padding-right: 0; }
+  #model-editor-modal :is(.me-footer-actions,.me-control-row) { flex-wrap: wrap; }
+  #model-editor-modal .me-viewport-hint { display: none; }
 }

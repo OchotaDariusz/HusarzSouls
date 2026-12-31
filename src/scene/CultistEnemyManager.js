@@ -311,7 +311,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     isElite = false,
     eliteAffix = null,
     assetKey = isBoss ? 'boss' : 'cultist',
-    wave = 1,
+    level = 1,
     isPracticeDummy = false,
     practicePassive = false,
     customName = null,
@@ -321,18 +321,18 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     const eliteSpec = isElite && !isBoss
       ? (typeof eliteAffix === 'string'
           ? ELITE_AFFIX_LIST.find((a) => a.id === eliteAffix)
-          : eliteAffix) || ELITE_AFFIX_LIST[(Math.max(1, wave) + nextEnemyId) % ELITE_AFFIX_LIST.length]
+          : eliteAffix) || ELITE_AFFIX_LIST[(Math.max(1, level) + nextEnemyId) % ELITE_AFFIX_LIST.length]
       : null;
     const boss = isBoss ? bosses[assetKey] : null;
     const scale = boss ? boss.height / 1.98 : eliteSpec ? 1.18 : 1.0 + Math.random() * 0.08;
     const baseMaxHp = isBoss
-      ? Math.round(310 * Math.pow(1.25, Math.max(0, wave - 2)))
-      : Math.round(85 * Math.pow(1.22, Math.max(0, wave - 1)) * (eliteSpec ? eliteSpec.hpMult : 1.0));
+      ? Math.round(310 * Math.pow(1.25, Math.max(0, level - 2)))
+      : Math.round(85 * Math.pow(1.22, Math.max(0, level - 1)) * (eliteSpec ? eliteSpec.hpMult : 1.0));
     const maxHp = maxHpOverride != null ? maxHpOverride : baseMaxHp;
     const attackDamage = Math.round(
       (isBoss
-        ? 28 + Math.max(0, wave - 2) * 5.5
-        : 16 + Math.max(0, wave - 1) * 4.2) * (eliteSpec ? eliteSpec.dmgMult : 1.0)
+        ? 28 + Math.max(0, level - 2) * 5.5
+        : 16 + Math.max(0, level - 1) * 4.2) * (eliteSpec ? eliteSpec.dmgMult : 1.0)
     );
     const isElder = assetKey === 'elder';
     const baseName = boss ? boss.name : isElder ? 'Hollow Elder' : 'Hollow Cultist';
@@ -508,6 +508,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
 
     const enemy = {
       id: nextEnemyId++,
+      level,
       name,
       assetKey,
       isBoss,
@@ -528,7 +529,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
       staggerDuration: 0.9,
       staggerTier: '',
       justStaggered: false,
-      maxStun: isBoss ? 100 + Math.max(0, wave - 2) * 15 : eliteSpec ? 115 : 100,
+      maxStun: isBoss ? 100 + Math.max(0, level - 2) * 15 : eliteSpec ? 115 : 100,
       stun: 0,
       stunDecayDelay: 0,
       riposteVulnerable: false,
@@ -648,7 +649,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         isElite,
         eliteAffix,
         assetKey: i % 2 === 1 ? 'elder' : 'cultist',
-        wave: waveNum,
+        level: waveNum,
       });
     }
     if (waveNum >= 2) {
@@ -662,7 +663,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         z: Math.sin(bossAngle) * bossR,
         isBoss: true,
         assetKey: bossKeyForWave(waveNum),
-        wave: waveNum,
+        level: waveNum,
       });
     }
     return { specs, wavePlayableRadius };
@@ -1465,7 +1466,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
   function setWarmupProbeActive(active) {
     if (active) {
       if (warmupProbe) return;
-      const probe = createEnemy({ x: 0, z: 8, isBoss: true, wave: 1 });
+      const probe = createEnemy({ x: 0, z: 8, isBoss: true, level: 1 });
       probe.telegraphMat.opacity = 0.05;
       probe.enemySlashMat.opacity = 0.05;
       probe.staggerRingMat.opacity = 0.05;
@@ -1505,7 +1506,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         x: 0,
         z: 15.6,
         isBoss: true,
-        wave: 2,
+        level: 2,
         isPracticeDummy: true,
         practicePassive: passive,
         assetKey: preset,
@@ -1517,7 +1518,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         x: 0,
         z: 15.0,
         isBoss: false,
-        wave: 1,
+        level: 1,
         isPracticeDummy: true,
         practicePassive: passive,
         assetKey: preset,
@@ -1531,7 +1532,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         x: 0,
         z: 14.6,
         isBoss: false,
-        wave: 1,
+        level: 1,
         isPracticeDummy: true,
         practicePassive: passive,
         customName: 'Training Dummy',
@@ -1542,7 +1543,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         z: 16.0,
         assetKey: 'elder',
         isBoss: false,
-        wave: 1,
+        level: 1,
         isPracticeDummy: true,
         practicePassive: passive,
         customName: 'Training Dummy II',
@@ -1589,6 +1590,19 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     enemies,
     texturesPromise,
     spawnWave,
+    clearAllEnemies,
+    spawnRoamer: createEnemy,
+    retireDistantRoamers(player, lockedEnemy) {
+      // Keep slots available when a player outruns the pack on the larger maps.
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const enemy = enemies[i];
+        if (enemy === lockedEnemy || enemy.state !== 'chase') continue;
+        const { x, z } = enemy.root.position;
+        if ((player.x - x) ** 2 + (player.z - z) ** 2 < 60 ** 2) continue;
+        disposeEnemyResources(enemy);
+        enemies.splice(i, 1);
+      }
+    },
     preloadWave,
     clearPreloadedWaves,
     spawnPracticeTargets,

@@ -121,7 +121,7 @@ export function mountGearPanel(root, mode, read, commit, refreshPurse, initialIt
       filters.append(btn);
     });
     filters.append(element('span', 'gear-count', rows.length + (rows.length === 1 ? ' item' : ' items')));
-    if (mode === 'items') filters.append(element('span', 'gear-hint', 'Trade at the bonfire between waves'));
+    if (mode === 'items') filters.append(element('span', 'gear-hint', 'Trade with merchants at the bonfire'));
 
     const sort = element('select', 'gear-button gear-sort');
     sort.setAttribute('aria-label', 'Sort items');

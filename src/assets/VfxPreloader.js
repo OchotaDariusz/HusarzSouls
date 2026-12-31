@@ -25,6 +25,7 @@ export function createVfxPreloader({
   shatterRingMat,
   hud,
   assetManager,
+  shouldStageWave = () => true,
 }) {
   let completed = false;
   let runningPromise = null;
@@ -62,7 +63,7 @@ export function createVfxPreloader({
 
       // 2. Pre-build Canvas2D VFX offscreen sprite stamps & pre-stage Wave 1 enemies
       hud?.preloadVfxCaches?.();
-      const wave1Preload = enemyManager?.preloadWave?.(1) || Promise.resolve();
+      const wave1Preload = shouldStageWave() ? enemyManager?.preloadWave?.(1) : null;
 
       report(62, 'Compiling 3D Particle, Slash & Boss Shaders...');
       await nextFrame();

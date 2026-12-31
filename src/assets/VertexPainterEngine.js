@@ -1,10 +1,8 @@
 import * as THREE from '../engine/index.js';
 
 const _tmpColor = new THREE.Color();
-const _localHit = new THREE.Vector3();
 const _vtxPos = new THREE.Vector3();
 const _avgCol = new THREE.Color();
-const _invMat = new THREE.Matrix4();
 
 export const VERTEX_BLEND_MODES = {
   tint: {
@@ -62,11 +60,11 @@ export function ensureMeshVertexColors(mesh, defaultHex = '#ffffff') {
         arr[i * 3 + 2] = Math.min(1, Math.max(0, colAttr.getZ(i) * scale));
       }
     } else {
-      _tmpColor.set(defaultHex);
+      const initial = new THREE.Color(defaultHex);
       for (let i = 0; i < pos.count; i++) {
-        arr[i * 3] = _tmpColor.r;
-        arr[i * 3 + 1] = _tmpColor.g;
-        arr[i * 3 + 2] = _tmpColor.b;
+        arr[i * 3] = initial.r;
+        arr[i * 3 + 1] = initial.g;
+        arr[i * 3 + 2] = initial.b;
       }
     }
     colAttr = new THREE.Float32BufferAttribute(arr, 3);
@@ -76,29 +74,6 @@ export function ensureMeshVertexColors(mesh, defaultHex = '#ffffff') {
 
   setMaterialVertexColorsEnabled(mesh.material);
   return colAttr;
-}
-
-/**
- * Snapshots a mesh's vertex color Float32Array for undo history.
- */
-export function captureVertexColorSnapshot(mesh) {
-  const colAttr = ensureMeshVertexColors(mesh);
-  if (!colAttr) return null;
-  return new Float32Array(colAttr.array);
-}
-
-/**
- * Restores a previously captured vertex color Float32Array snapshot onto `mesh`.
- */
-export function restoreVertexColorSnapshot(mesh, snapshot) {
-  if (!mesh?.geometry || !snapshot) return false;
-  const colAttr = ensureMeshVertexColors(mesh);
-  if (!colAttr || colAttr.array.length !== snapshot.length) return false;
-  colAttr.array.set(snapshot);
-  colAttr.needsUpdate = true;
-  mesh.userData.hasPaintedVertexColors = true;
-  syncVertexColorsToSiblingLods(mesh);
-  return true;
 }
 
 /**
@@ -156,27 +131,18 @@ export function paintMeshAtWorldPoint({
   falloff = 0.65,
   colorHex = '#ff2a1f',
   mode = 'paint',
+  beforePaint,
 }) {
   if (!mesh?.isMesh || !mesh.geometry?.attributes?.position || !worldPoint) {
     return { paintedVertices: 0 };
   }
 
-  const colAttr = ensureMeshVertexColors(mesh);
-  if (!colAttr) return { paintedVertices: 0 };
-
   mesh.updateMatrixWorld(true);
-  _invMat.copy(mesh.matrixWorld).invert();
-  _localHit.copy(worldPoint).applyMatrix4(_invMat);
 
-  // Convert world brush radius into approximate local radius under object scale
-  const ws = mesh.getWorldScale(_vtxPos);
-  const avgScale = Math.max(0.001, (Math.abs(ws.x) + Math.abs(ws.y) + Math.abs(ws.z)) / 3);
-  const localRadius = Math.max(0.005, radius / avgScale);
-  const localRadiusSq = localRadius * localRadius;
-
+  const radiusSq = Math.max(0, radius) ** 2;
   const posAttr = mesh.geometry.attributes.position;
   const count = posAttr.count;
-  const isSkinned = Boolean(mesh.isSkinnedMesh && typeof mesh.getVertexPosition === 'function');
+  const rendered = mesh.renderedPositions;
   const clampedStrength = Math.max(0.02, Math.min(1, strength));
   const softPower = 0.35 + Math.max(0, Math.min(1, falloff)) * 2.15;
 
@@ -188,15 +154,13 @@ export function paintMeshAtWorldPoint({
 
   const touched = [];
   for (let i = 0; i < count; i++) {
-    if (isSkinned) {
-      mesh.getVertexPosition(i, _vtxPos);
-    } else {
-      _vtxPos.fromBufferAttribute(posAttr, i);
-    }
-    const d2 = _vtxPos.distanceToSquared(_localHit);
-    if (d2 <= localRadiusSq) {
+    if (rendered) _vtxPos.fromArray(rendered, i * 3);
+    else _vtxPos.fromBufferAttribute(posAttr, i);
+    // Compare in world space so non-uniform transforms preserve brush shape.
+    const d2 = _vtxPos.applyMatrix4(mesh.matrixWorld).distanceToSquared(worldPoint);
+    if (d2 < radiusSq) {
       const dist = Math.sqrt(d2);
-      const t = 1 - dist / localRadius;
+      const t = 1 - dist / radius;
       const w = Math.pow(Math.max(0, t), softPower) * clampedStrength;
       touched.push(i, w);
     }
@@ -206,6 +170,8 @@ export function paintMeshAtWorldPoint({
     return { paintedVertices: 0 };
   }
 
+  beforePaint?.(mesh);
+  const colAttr = ensureMeshVertexColors(mesh);
   if (mode === 'smooth') {
     let avgR = 0;
     let avgG = 0;
@@ -254,13 +220,14 @@ export function paintMeshAtWorldPoint({
 /**
  * Fills all vertices of the scoped mesh (or every primary mesh in root) with a solid color.
  */
-export function fillModelVertexColors(root, { scopeMesh = null, colorHex = '#ffffff' } = {}) {
+export function fillModelVertexColors(root, { scopeMesh = null, colorHex = '#ffffff', beforePaint } = {}) {
   let meshCount = 0;
   _tmpColor.set(colorHex);
 
   const applyToMesh = (mesh) => {
     if (!mesh?.isMesh || !mesh.geometry?.attributes?.position) return;
     if (mesh.userData?.lodLevel > 0) return;
+    beforePaint?.(mesh);
     const colAttr = ensureMeshVertexColors(mesh, colorHex);
     if (!colAttr) return;
     for (let i = 0; i < colAttr.count; i++) {
