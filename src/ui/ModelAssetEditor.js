@@ -139,6 +139,7 @@ function makeUniqueEditorMaterials(root) {
 
 function formatTargetLabel(target) {
   if (target === 'player') return 'Main Character (Husar)';
+  if (target === 'enemy:elder') return 'Enemy: Hollow Elder';
   if (target === 'enemy:cultist') return 'Enemy: Hollow Cultist';
   if (target === 'enemy:boss') return 'Boss: Arch-Hollow Prelate';
   if (target === 'world:shape') return 'World Map Shape / Surface';
@@ -1467,7 +1468,7 @@ export function createModelAssetEditor({
       showFeedback('Loaded editable Citadel terrain surface proxy.', 'info');
     } else {
       const variant =
-        target === 'enemy:boss' ? 'boss' : target === 'enemy:cultist' ? 'cultist' : 'player';
+        target === 'enemy:boss' ? 'boss' : (target === 'enemy:cultist' || target === 'enemy:elder') ? 'cultist' : 'player';
       const proxy = createEditableHumanoidProxy(variant);
       setActiveModel(proxy, [], `${proxy.name}.glb`);
       showFeedback(
@@ -1896,7 +1897,7 @@ export function createModelAssetEditor({
       const variant =
         activeTarget === 'enemy:boss'
           ? 'boss'
-          : activeTarget === 'enemy:cultist'
+          : (activeTarget === 'enemy:cultist' || activeTarget === 'enemy:elder')
             ? 'cultist'
             : 'player';
       const proxy = createEditableHumanoidProxy(variant);
@@ -2163,7 +2164,7 @@ export function createModelAssetEditor({
     const factor =
       activeTarget === 'world:shape'
         ? 136 / Math.max(0.05, sz.x, sz.z)
-        : (activeTarget === 'enemy:boss' ? 2.85 : activeTarget === 'enemy:cultist' ? 1.98 : 1.88) /
+        : (activeTarget === 'enemy:boss' ? 2.85 : (activeTarget === 'enemy:cultist' || activeTarget === 'enemy:elder') ? 1.98 : 1.88) /
           Math.max(0.05, sz.y);
     activeModelRoot.scale.multiplyScalar(factor);
     activeModelRoot.updateMatrixWorld(true);

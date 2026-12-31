@@ -86,7 +86,7 @@ function getBiomePalette(target, preserveTint) {
       defaultMetalness: 0.42,
     };
   }
-  if (target === 'enemy:cultist') {
+  if (target === 'enemy:cultist' || target === 'enemy:elder') {
     return {
       dark: [46, 32, 34],
       mid: [96, 56, 52],

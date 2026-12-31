@@ -39,11 +39,14 @@
     return false;
   }
 
+  const ENEMY_KEYS = ['cultist', 'elder', 'boss'];
+  const ENEMY_TARGETS = ENEMY_KEYS.map(key => `enemy:${key}`);
+
   /**
    * Automatically matches a filename to a game target:
    *  - world:shape | world:grass | world:rock | world:wood | world:tree
    *  - player
-   *  - enemy:cultist | enemy:boss
+   *  - enemy:cultist | enemy:elder | enemy:boss
    */
   function detectTargetFromFilename(filename, isModel) {
     const norm = normalizeTokenString(filename);
@@ -72,6 +75,8 @@
       return 'enemy:boss';
     }
 
+    if (hasAnyToken(norm, ['elder'])) return 'enemy:elder';
+
     // Cultist / general enemy
     if (hasAnyToken(norm, ['cultist', 'enemy', 'hollow', 'minion', 'zealot', 'mob', 'skeleton', 'ghoul', 'zombie', 'undead', 'foe'])) {
       return 'enemy:cultist';
@@ -92,7 +97,7 @@
   function detectTextureSlot(filename, target) {
     const norm = normalizeTokenString(filename);
 
-    if (target === 'enemy:cultist' || target === 'enemy:boss') {
+    if (ENEMY_TARGETS.includes(target)) {
       if (hasAnyToken(norm, ['back', 'rear'])) return 'sprite:back';
       if (hasAnyToken(norm, ['side', 'profile', 'left', 'right'])) return 'sprite:side';
       if (hasAnyToken(norm, ['front', 'sprite', 'billboard'])) return 'sprite:front';
@@ -358,9 +363,9 @@
       }
     }
 
-    // 4. Enemy models & textures (cultist + boss)
+    // 4. Enemy models & textures
     const enemyModels = new Map();
-    for (const enemyKey of ['cultist', 'boss']) {
+    for (const enemyKey of ENEMY_KEYS) {
       const cfg = manifest.enemies?.[enemyKey];
       if (!cfg) continue;
       const eTex = {};
@@ -532,8 +537,8 @@
             { scene: normalized, animations: loaded.animations, textures: targetTextures },
             modelEntry.file.name
           );
-        } else if (target === 'enemy:boss' || target === 'enemy:cultist') {
-          const enemyKey = target === 'enemy:boss' ? 'boss' : 'cultist';
+        } else if (ENEMY_TARGETS.includes(target)) {
+          const enemyKey = target.split(':')[1];
           const defaultH = enemyKey === 'boss' ? 2.85 : 1.98;
           normalized = normalizeModelScaleAndGround(
             loaded.scene,
@@ -580,8 +585,8 @@
         }
       } else if (target === 'player') {
         state.handlers.onPlayerTexturesLoaded?.(texMap, sampleName);
-      } else if (target === 'enemy:cultist' || target === 'enemy:boss') {
-        const enemyKey = target === 'enemy:boss' ? 'boss' : 'cultist';
+      } else if (ENEMY_TARGETS.includes(target)) {
+        const enemyKey = target.split(':')[1];
         state.handlers.onEnemyTexturesLoaded?.(enemyKey, texMap, sampleName);
       }
     }

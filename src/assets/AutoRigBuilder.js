@@ -1014,7 +1014,7 @@ export function matchModelToAttachedObject(
 
   // 2. Match scale to reference attached object (if present) or canonical game target dimensions
   const canonicalHeight =
-    target === 'enemy:boss' ? 2.85 : target === 'enemy:cultist' ? 1.98 : 1.88;
+    target === 'enemy:boss' ? 2.85 : (target === 'enemy:cultist' || target === 'enemy:elder') ? 1.98 : 1.88;
   let targetHeight = canonicalHeight;
   let targetXZSpan = 136;
 

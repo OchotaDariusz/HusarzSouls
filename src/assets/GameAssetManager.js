@@ -22,6 +22,7 @@ function buildExportFilename(sourceName, target) {
     'world:shape': 'husar-world-surface',
     player: 'husar-character',
     'enemy:cultist': 'hollow-cultist',
+    'enemy:elder': 'hollow-elder',
     'enemy:boss': 'arch-hollow-prelate',
   };
   const raw = (sourceName || fallbackMap[target] || 'attached-model').trim();
@@ -59,6 +60,14 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       modelSourceName: null,
       skeletonSummary: null,
     },
+    'enemy:elder': {
+      label: 'Enemy: Hollow Elder',
+      activeName: null,
+      hasModel: false,
+      isModified: false,
+      modelSourceName: null,
+      skeletonSummary: null,
+    },
     'enemy:boss': {
       label: 'Boss: Arch-Hollow Prelate',
       activeName: null,
@@ -68,6 +77,8 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       skeletonSummary: null,
     },
   };
+
+  const enemyTargets = Object.keys(slots).filter(key => key.startsWith('enemy:'));
 
   // Tracks standalone modified texture maps (world biomes or texture-only character overrides)
   const modifiedSlotTextures = {};
@@ -230,7 +241,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         onLog?.(`🎨 Main Character Textures applied: ${sourceName}`, 'system');
       },
       onEnemyModelLoaded(enemyKey, payload, sourceName, isDefault = false) {
-        const targetKey = enemyKey === 'boss' ? 'enemy:boss' : 'enemy:cultist';
+        const targetKey = `enemy:${enemyKey}`;
         if (payload?.scene) {
           const preAudit = inspectModelTextureMaps(payload.scene);
           payload.scene.userData.glbUploadAudit = {
@@ -265,7 +276,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       },
       onEnemyTexturesLoaded(enemyKey, texMap, sourceName) {
         enemyManager.setCustomEnemyTextures(enemyKey, texMap);
-        const key = enemyKey === 'boss' ? 'enemy:boss' : 'enemy:cultist';
+        const key = `enemy:${enemyKey}`;
         slots[key].activeName = slots[key].hasModel
           ? `${slots[key].modelSourceName} + ${sourceName}`
           : `Textures (${sourceName})`;
@@ -321,8 +332,8 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       return null;
     }
 
-    if (target === 'enemy:cultist' || target === 'enemy:boss') {
-      const enemyKey = target === 'enemy:boss' ? 'boss' : 'cultist';
+    if (enemyTargets.includes(target)) {
+      const enemyKey = target.split(':')[1];
       const payload = enemyManager.getCustomEnemyModel?.(enemyKey);
       if (payload?.scene) {
         const clonedScene = SkeletonUtils.clone(payload.scene);
@@ -371,8 +382,8 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       return { ok: true, target, sourceName, skeletonSummary: summary };
     }
 
-    if (target === 'enemy:cultist' || target === 'enemy:boss') {
-      const enemyKey = target === 'enemy:boss' ? 'boss' : 'cultist';
+    if (enemyTargets.includes(target)) {
+      const enemyKey = target.split(':')[1];
       const payload = { scene: clonedScene, animations: clonedAnims, textures: {} };
       const { summary } = prepareCharacterSkeleton(payload, target, sourceName);
       enemyManager.setCustomEnemyModel(enemyKey, payload);
@@ -381,7 +392,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       slots[target].isModified = true;
       slots[target].modelSourceName = sourceName;
       slots[target].skeletonSummary = summary;
-      onLog?.(`🛠 Applied edited ${enemyKey === 'boss' ? 'Boss' : 'Cultist'} 3D model: ${sourceName}`, 'special');
+      onLog?.(`🛠 Applied edited ${slots[target].label} 3D model: ${sourceName}`, 'special');
       return { ok: true, target, sourceName, skeletonSummary: summary };
     }
 
@@ -532,7 +543,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         Number.isFinite(sz.z) &&
         Number.isFinite(box.min.y);
       if (finiteBounds) {
-        const targetHeight = target === 'enemy:boss' ? 2.85 : target === 'enemy:cultist' ? 1.98 : 1.88;
+        const targetHeight = target === 'enemy:boss' ? 2.85 : enemyTargets.includes(target) ? 1.98 : 1.88;
         const scale =
           target === 'world:shape'
             ? 136 / Math.max(0.01, sz.x, sz.z)
@@ -650,10 +661,8 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         payload = arena.getWorldShapeModel?.() || null;
       } else if (target === 'player') {
         payload = knight.getCustomModel?.() || null;
-      } else if (target === 'enemy:cultist') {
-        payload = enemyManager.getCustomEnemyModel?.('cultist') || null;
-      } else if (target === 'enemy:boss') {
-        payload = enemyManager.getCustomEnemyModel?.('boss') || null;
+      } else if (enemyTargets.includes(target)) {
+        payload = enemyManager.getCustomEnemyModel?.(target.split(':')[1]) || null;
       }
     }
 
@@ -679,7 +688,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
   }
 
   async function exportAllModifiedSlotsZip({ activeEditorOverride = null, onProgress = null } = {}) {
-    const modelTargets = ['player', 'enemy:cultist', 'enemy:boss', 'world:shape'];
+    const modelTargets = ['player', ...enemyTargets, 'world:shape'];
     const textureTargets = ['world:grass', 'world:rock', 'world:wood', 'world:tree'];
 
     const workItems = [];
@@ -701,8 +710,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         let payload = null;
         if (key === 'world:shape') payload = arena.getWorldShapeModel?.() || null;
         else if (key === 'player') payload = knight.getCustomModel?.() || knight.getEditableModelSnapshot?.() || null;
-        else if (key === 'enemy:cultist') payload = enemyManager.getCustomEnemyModel?.('cultist') || null;
-        else if (key === 'enemy:boss') payload = enemyManager.getCustomEnemyModel?.('boss') || null;
+        else if (enemyTargets.includes(key)) payload = enemyManager.getCustomEnemyModel?.(key.split(':')[1]) || null;
         if (payload?.scene) {
           workItems.push({
             kind: 'model',
@@ -850,10 +858,8 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
     } else if (target === 'player') {
       knight.clearCustomModel();
       knight.clearCustomTextures();
-    } else if (target === 'enemy:cultist') {
-      enemyManager.clearCustomEnemyAsset('cultist');
-    } else if (target === 'enemy:boss') {
-      enemyManager.clearCustomEnemyAsset('boss');
+    } else if (enemyTargets.includes(target)) {
+      enemyManager.clearCustomEnemyAsset(target.split(':')[1]);
     }
     delete modifiedSlotTextures[target];
     if (characterDefaults.has(target)) {
