@@ -1,3 +1,4 @@
+import { bossForTarget } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
 import {
   GLTFLoader,
@@ -23,6 +24,7 @@ function buildExportFilename(sourceName, target) {
     'enemy:cultist': 'hollow-cultist',
     'enemy:elder': 'hollow-elder',
     'enemy:boss': 'arch-hollow-prelate',
+    'enemy:colossus': 'cinder-colossus',
   };
   const raw = (sourceName || fallbackMap[target] || 'attached-model').trim();
   const base = raw.replace(/\.(glb|gltf|obj|fbx)$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '-');
@@ -69,6 +71,14 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
     },
     'enemy:boss': {
       label: 'Boss: Arch-Hollow Prelate',
+      activeName: null,
+      hasModel: false,
+      isModified: false,
+      modelSourceName: null,
+      skeletonSummary: null,
+    },
+    'enemy:colossus': {
+      label: 'Boss: Cinder Colossus',
       activeName: null,
       hasModel: false,
       isModified: false,
@@ -271,7 +281,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         slots[targetKey].modelSourceName = sourceName;
         slots[targetKey].skeletonSummary = summary;
         onLog?.(
-          `☠ ${targetKey === 'enemy:boss' ? 'Boss' : 'Enemy'} Model attached: ${sourceName}`,
+          `☠ ${bossForTarget(targetKey) ? 'Boss' : 'Enemy'} Model attached: ${sourceName}`,
           'special'
         );
       },
@@ -286,7 +296,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         for (const [ch, tex] of Object.entries(texMap || {})) {
           if (tex) modifiedSlotTextures[key][ch] = { texture: tex, sourceName };
         }
-        onLog?.(`🎨 ${key === 'enemy:boss' ? 'Boss' : 'Enemy'} Textures applied: ${sourceName}`, 'system');
+        onLog?.(`🎨 ${bossForTarget(key) ? 'Boss' : 'Enemy'} Textures applied: ${sourceName}`, 'system');
       },
     }
   );
@@ -487,7 +497,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         Number.isFinite(sz.z) &&
         Number.isFinite(box.min.y);
       if (finiteBounds) {
-        const targetHeight = target === 'enemy:boss' ? 2.85 : enemyTargets.includes(target) ? 1.98 : 1.88;
+        const targetHeight = bossForTarget(target)?.height ?? (enemyTargets.includes(target) ? 1.98 : 1.88);
         const scale =
           target === 'world:shape'
             ? 136 / Math.max(0.01, sz.x, sz.z)

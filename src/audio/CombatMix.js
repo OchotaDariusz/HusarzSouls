@@ -1,3 +1,5 @@
+import { bosses } from '../scene/BossProfiles.js';
+
 // All times are in game seconds. Keep audio pitch within a useful range even under stacked buffs.
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 
@@ -31,9 +33,10 @@ export function guardSound(damage, parry) {
 
 export function warningSound(enemy) {
   const cue = enemy.isBoss ? 'boss' : enemy.assetKey === 'elder' ? 'elder' : 'zombie';
-  const normal = { boss: 0.72, elder: 0.82, zombie: 0.6 }[cue];
+  const normal = enemy.isBoss ? (bosses[enemy.assetKey] || bosses.boss).windup : cue === 'elder' ? 0.82 : 0.6;
   const rate = clamp(normal / (enemy.windupDuration || normal), 0.8, 1.4);
-  return { cue, rate, gain: (enemy.isBoss ? 0.82 : 0.62) * Math.sqrt(rate) };
+  const pitch = enemy.assetKey === 'colossus' ? 0.76 : 1;
+  return { cue, rate: rate * pitch, gain: (enemy.isBoss ? 0.82 : 0.62) * Math.sqrt(rate) };
 }
 
 export function footfallSound(speed, blocking) {

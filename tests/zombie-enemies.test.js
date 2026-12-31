@@ -7,11 +7,12 @@ import { STRIKE_CONTACT } from '../src/scene/EnemyAnimation.js';
 
 const assets = new URL('../public/', import.meta.url);
 const { enemies } = JSON.parse(await readFile(new URL('assets/asset-manifest.json', assets)));
-const glb = await readFile(new URL(enemies.cultist.modelUrl, assets));
-const zombie = await new GLTFLoader()._parseBuffer(Uint8Array.from(glb).buffer);
-
-const elderBytes = await readFile(new URL(enemies.elder.modelUrl, assets));
-const elder = await new GLTFLoader()._parseBuffer(Uint8Array.from(elderBytes).buffer);
+const models = {};
+for (const [key, config] of Object.entries(enemies)) {
+  const bytes = await readFile(new URL(config.modelUrl, assets));
+  models[key] = await new GLTFLoader()._parseBuffer(Uint8Array.from(bytes).buffer);
+}
+const { elder } = models;
 
 async function setup(onWindup) {
   // Exercise the real manager in Node without decoding the fallback sprites.
@@ -23,9 +24,7 @@ async function setup(onWindup) {
   await manager.texturesPromise;
   delete globalThis.Image;
   delete globalThis.document;
-  manager.setCustomEnemyModel('cultist', zombie);
-  manager.setCustomEnemyModel('boss', zombie);
-  manager.setCustomEnemyModel('elder', elder);
+  for (const [key, model] of Object.entries(models)) manager.setCustomEnemyModel(key, model);
   return manager;
 }
 
@@ -34,13 +33,13 @@ const clip = e => action(e).getClip().name;
 const camera = new Vector3(0, 3, 19);
 
 test('zombies and bosses use a skinned model with independently animated wave instances', async () => {
-  assert.equal(enemies.cultist.modelUrl, enemies.boss.modelUrl);
+  assert.equal(new Set(Object.values(enemies).map(e => e.modelUrl)).size, 4);
   const m = await setup();
   await m.preloadWave(2);
   m.spawnWave(2);
   const [a, b] = m.enemies.filter(e => e.assetKey === 'cultist');
   const mesh = e => e.customModelState.model.getObjectByName('Zombie_Body');
-  assert.ok(mesh(m.getActiveBoss()).isSkinnedMesh);
+  assert.ok(m.getActiveBoss().customModelState.model.getObjectByName('Prelate_Body').isSkinnedMesh);
   assert.notEqual(mesh(a).geometry, mesh(b).geometry);
   assert.notEqual(mesh(a).skeleton.bones[0], mesh(b).skeleton.bones[0]);
   assert.ok(mesh(a).geometry.attributes.position.count <= 9000);
@@ -92,36 +91,38 @@ test('passive, safe area, chase, hit, interrupted windup and practice refill', a
   assert.equal(clip(e), 'Idle');
 });
 
-test('boss contact tracks both phase timings and the riposte window interrupts recovery', async () => {
-  const m = await setup();
-  m.spawnPracticeTargets({ preset: 'boss', aiActive: true });
-  const e = m.enemies[0];
-  let hits = 0;
-  const tick = dt => m.update(dt, 1, new Vector3(0, 0, 16.6), camera, () => hits++);
-  for (const phase of [1, 2]) {
-    if (phase === 2) m.applyDamage(e, e.maxHp / 2);
-    assert.equal(e.phase2, phase === 2);
-    tick(0.01);
-    assert.equal(clip(e), 'Windup');
-    tick(e.windupDuration);
-    assert.equal(clip(e), 'Strike');
-    tick(e.strikeDuration * (STRIKE_CONTACT - 0.01));
-    assert.equal(hits, phase - 1);
-    tick(e.strikeDuration * 0.02);
-    assert.equal(hits, phase);
-    assert.ok(Math.abs(action(e).time / action(e).getClip().duration - STRIKE_CONTACT) < 0.011);
-    tick(e.strikeDuration * (1 - STRIKE_CONTACT));
-    assert.equal(clip(e), 'Recover');
-    assert.equal(hits, phase);
-    if (phase === 1) tick(e.recoverDuration);
-  }
-  m.applyDamage(e, 1, null, 0.5, e.maxStun);
-  tick(0.2);
-  assert.equal(clip(e), 'Vulnerable');
-  m.consumeRiposte(e);
-  tick(0.1);
-  assert.equal(clip(e), 'Stagger');
-});
+for (const preset of ['boss', 'colossus']) {
+  test(`${preset} contact tracks both phase timings and the riposte window interrupts recovery`, async () => {
+    const m = await setup();
+    m.spawnPracticeTargets({ preset, aiActive: true });
+    const e = m.enemies[0];
+    let hits = 0;
+    const tick = dt => m.update(dt, 1, new Vector3(0, 0, 16.6), camera, () => hits++);
+    for (const phase of [1, 2]) {
+      if (phase === 2) m.applyDamage(e, e.maxHp / 2);
+      assert.equal(e.phase2, phase === 2);
+      tick(0.01);
+      assert.equal(clip(e), 'Windup');
+      tick(e.windupDuration);
+      assert.equal(clip(e), 'Strike');
+      tick(e.strikeDuration * (STRIKE_CONTACT - 0.01));
+      assert.equal(hits, phase - 1);
+      tick(e.strikeDuration * 0.02);
+      assert.equal(hits, phase);
+      assert.ok(Math.abs(action(e).time / action(e).getClip().duration - STRIKE_CONTACT) < 0.011);
+      tick(e.strikeDuration * (1 - STRIKE_CONTACT));
+      assert.equal(clip(e), 'Recover');
+      assert.equal(hits, phase);
+      if (phase === 1) tick(e.recoverDuration);
+    }
+    m.applyDamage(e, 1, null, 0.5, e.maxStun);
+    tick(0.2);
+    assert.equal(clip(e), 'Vulnerable');
+    m.consumeRiposte(e);
+    tick(0.1);
+    assert.equal(clip(e), 'Stagger');
+  });
+}
 
 test('mixed waves preserve distinct rigs and replacing the Elder leaves zombies untouched', async () => {
   const m = await setup();
@@ -183,4 +184,41 @@ test('Elder practice lunge extends both hands during the single damage event', a
   m.applyDamage(e, e.maxHp);
   tick(0.1);
   assert.equal(clip(e), 'Death');
+});
+
+test('waves alternate giant bosses with matching practice stats and phase-two auras', async () => {
+  const m = await setup();
+  const profiles = new Map();
+  for (const [wave, key, name] of [
+    [2, 'boss', 'Arch-Hollow Prelate'],
+    [3, 'colossus', 'Cinder Colossus'],
+    [4, 'boss', 'Arch-Hollow Prelate'],
+  ]) {
+    await m.preloadWave(wave);
+    m.spawnWave(wave);
+    const boss = m.getActiveBoss();
+    assert.equal(m.enemies.filter(e => e.isBoss).length, 1);
+    assert.equal(boss.assetKey, key);
+    assert.equal(boss.name, name);
+    const meshName = key === 'boss' ? 'Prelate_Body' : 'Colossus_Body';
+    assert.ok(boss.customModelState.model.getObjectByName(meshName).isSkinnedMesh);
+    assert.ok(enemies[key].targetHeight >= enemies.cultist.targetHeight * 1.6);
+    assert.ok(Math.abs(enemies[key].targetHeight - boss.scale * enemies.cultist.targetHeight) < 0.001);
+    assert.deepEqual(models[key].animations.map(c => c.name),
+      ['Idle', 'Walk', 'Run', 'Windup', 'Strike', 'Recover', 'Hit', 'Stagger', 'Vulnerable', 'Death']);
+    assert.ok(m.enemies.every(e => e === boss || boss.radius > e.radius));
+    m.spawnPracticeTargets({ preset: key, aiActive: true });
+    const practice = m.getActiveBoss();
+    assert.equal(practice.assetKey, key);
+    assert.equal(practice.windupDuration, boss.windupDuration);
+    assert.equal(practice.scale, boss.scale);
+    profiles.set(key, boss);
+    m.applyDamage(practice, practice.maxHp / 2);
+    m.update(0.01, 0.01, new Vector3(0, 0, 16.6), camera, assert.fail);
+    assert.equal(practice.phase2, true);
+    assert.ok(practice.bossAuraRingMesh.scale.x >= practice.scale);
+    assert.ok(practice.windupDuration < boss.windupDuration);
+  }
+  assert.ok(profiles.get('colossus').scale > profiles.get('boss').scale);
+  assert.ok(profiles.get('colossus').windupDuration > profiles.get('boss').windupDuration);
 });

@@ -1,3 +1,4 @@
+import { bosses, bossKeyForWave } from './BossProfiles.js';
 import * as THREE from '../engine/index.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
@@ -104,6 +105,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
     cultist: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
     elder: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
     boss: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
+    colossus: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
   };
 
   function resolveAssetKey(target) {
@@ -321,7 +323,8 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
           ? ELITE_AFFIX_LIST.find((a) => a.id === eliteAffix)
           : eliteAffix) || ELITE_AFFIX_LIST[(Math.max(1, wave) + nextEnemyId) % ELITE_AFFIX_LIST.length]
       : null;
-    const scale = isBoss ? 1.42 : eliteSpec ? 1.18 : 1.0 + Math.random() * 0.08;
+    const boss = isBoss ? bosses[assetKey] : null;
+    const scale = boss ? boss.height / 1.98 : eliteSpec ? 1.18 : 1.0 + Math.random() * 0.08;
     const baseMaxHp = isBoss
       ? Math.round(310 * Math.pow(1.25, Math.max(0, wave - 2)))
       : Math.round(85 * Math.pow(1.22, Math.max(0, wave - 1)) * (eliteSpec ? eliteSpec.hpMult : 1.0));
@@ -332,7 +335,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
         : 16 + Math.max(0, wave - 1) * 4.2) * (eliteSpec ? eliteSpec.dmgMult : 1.0)
     );
     const isElder = assetKey === 'elder';
-    const baseName = isBoss ? 'Arch-Hollow Prelate' : isElder ? 'Hollow Elder' : 'Hollow Cultist';
+    const baseName = boss ? boss.name : isElder ? 'Hollow Elder' : 'Hollow Cultist';
     const name = customName || (eliteSpec ? `${eliteSpec.prefix} ${baseName}` : baseName);
 
     const root = new THREE.Group();
@@ -419,7 +422,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
     let bossAuraShroudMat = null;
     if (isBoss) {
       bossAuraRingMat = new THREE.MeshBasicMaterial({
-        color: 0x3b0724,
+        color: boss.aura,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
@@ -433,7 +436,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
       root.add(bossAuraRingMesh);
 
       bossAuraShroudMat = new THREE.MeshBasicMaterial({
-        color: 0x1a0414,
+        color: boss.shroud,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
@@ -517,8 +520,8 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
       maxHp,
       hp: maxHp,
       attackDamage,
-      attackRange: isBoss ? 2.65 : isElder ? 2.35 : eliteSpec ? 2.25 : 2.1,
-      moveSpeed: (isBoss ? 2.85 : isElder ? 2.4 : 2.55 + Math.random() * 0.45) * (eliteSpec ? eliteSpec.spdMult : 1.0),
+      attackRange: boss ? boss.range : isElder ? 2.35 : eliteSpec ? 2.25 : 2.1,
+      moveSpeed: (boss ? boss.speed : isElder ? 2.4 : 2.55 + Math.random() * 0.45) * (eliteSpec ? eliteSpec.spdMult : 1.0),
       facingYaw: Math.atan2(-x, -z),
       state: 'chase', // 'chase' | 'windup' | 'strike' | 'recover' | 'staggered' | 'dead'
       stateTimer: 0,
@@ -534,9 +537,9 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
       justBecameRiposteVulnerable: false,
       phase2: false,
       justEnteredPhase2: false,
-      windupDuration: isBoss ? 0.72 : isElder ? 0.82 : eliteSpec ? 0.58 : 0.6,
-      strikeDuration: isElder ? 0.32 : 0.24,
-      recoverDuration: isBoss ? 0.88 : isElder ? 1.2 : 1.05,
+      windupDuration: boss ? boss.windup : isElder ? 0.82 : eliteSpec ? 0.58 : 0.6,
+      strikeDuration: boss ? boss.strike : isElder ? 0.32 : 0.24,
+      recoverDuration: boss ? boss.recovery : isElder ? 1.2 : 1.05,
       didStrikeDamage: false,
       hitFlashTimer: 0,
       hazardCooldown: 0,
@@ -658,7 +661,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
         x: Math.cos(bossAngle) * bossR,
         z: Math.sin(bossAngle) * bossR,
         isBoss: true,
-        assetKey: 'boss',
+        assetKey: bossKeyForWave(waveNum),
         wave: waveNum,
       });
     }
@@ -820,7 +823,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
       enemy.strikeDuration *= 0.86;
       enemy.recoverDuration *= 0.65;
       enemy.attackDamage = Math.round(enemy.attackDamage * 1.22);
-      enemy.enemySlashMat.color.setHex(0xd9145a);
+      enemy.enemySlashMat.color.setHex(enemy.assetKey === 'colossus' ? 0xff7624 : 0xd9145a);
       enemy.enemySlashMesh.scale.setScalar(enemy.scale * 1.18);
     }
 
@@ -1035,15 +1038,15 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
       if (e.isBoss && e.phase2 && e.bossAuraRingMat && e.bossAuraShroudMat) {
         const pulse = 0.5 + 0.5 * Math.sin(elapsed * 7.5);
         e.bossAuraRingMat.opacity = 0.58 + pulse * 0.25;
-        e.bossAuraRingMesh.scale.setScalar(1.0 + pulse * 0.14);
+        e.bossAuraRingMesh.scale.setScalar(e.scale * (1.0 + pulse * 0.14));
         e.bossAuraRingMesh.rotation.z -= dt * 2.2;
 
         e.bossAuraShroudMat.opacity = 0.34 + pulse * 0.18;
         e.bossAuraShroudMesh.rotation.y += dt * 3.1;
         e.bossAuraShroudMesh.scale.set(
-          1.0 + pulse * 0.08,
-          1.0 + Math.sin(elapsed * 5.0) * 0.06,
-          1.0 + pulse * 0.08
+          e.scale * (1.0 + pulse * 0.08),
+          e.scale * (1.0 + Math.sin(elapsed * 5.0) * 0.06),
+          e.scale * (1.0 + pulse * 0.08)
         );
       }
 
@@ -1217,7 +1220,11 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
         e.billboardMesh.position.y = (1 - p) * 0.1;
         e.billboardMesh.rotation.z = 0.16 * Math.sin(p * Math.PI);
 
-        if (e.assetKey === 'elder') {
+        if (e.assetKey === 'colossus') {
+          // Follow the fists down to the slam, then dissipate at ground level.
+          e.enemySlashMesh.rotation.y = e.facingYaw;
+          e.enemySlashMesh.position.y = Math.max(0.13, 2.8 - p * 6);
+        } else if (e.assetKey === 'elder') {
           // Follow the downward sweep of the Elder's two-handed lunge.
           e.enemySlashMesh.rotation.y = e.facingYaw;
           e.enemySlashMesh.position.y = 1.85 - 1.4 * p;
@@ -1487,7 +1494,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
     clearPreloadedWaves();
     clearAllEnemies();
     waveHasProgress = false;
-    const isBossPreset = preset === 'boss';
+    const isBossPreset = Object.hasOwn(bosses, preset);
     const isCultistPreset = preset === 'cultist' || preset === 'elder';
     const passive = !aiActive;
 
@@ -1499,7 +1506,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null) {
         wave: 2,
         isPracticeDummy: true,
         practicePassive: passive,
-        customName: 'Practice Prelate',
+        assetKey: preset,
         maxHpOverride: 320,
       });
       resolveArenaBounds(boss.root.position, boss.radius, arena);

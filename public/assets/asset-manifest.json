@@ -95,8 +95,19 @@
       }
     },
     "boss": {
-      "modelUrl": "./assets/models/zombie.glb",
-      "targetHeight": 2.85,
+      "modelUrl": "./assets/models/prelate.glb",
+      "targetHeight": 3.35,
+      "rotationY": 0,
+      "textures": {
+        "color": null,
+        "normal": null,
+        "roughness": null,
+        "metalness": null
+      }
+    },
+    "colossus": {
+      "modelUrl": "./assets/models/colossus.glb",
+      "targetHeight": 3.8,
       "rotationY": 0,
       "textures": {
         "color": null,

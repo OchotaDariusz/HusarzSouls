@@ -1,3 +1,4 @@
+import { bossForTarget } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
 import { OrbitControls, SkeletonUtils } from '../engine/index.js';
 import {
@@ -143,7 +144,7 @@ function formatTargetLabel(target) {
   if (target === 'player') return 'Main Character (Husar)';
   if (target === 'enemy:elder') return 'Enemy: Hollow Elder';
   if (target === 'enemy:cultist') return 'Enemy: Hollow Cultist';
-  if (target === 'enemy:boss') return 'Boss: Arch-Hollow Prelate';
+  if (bossForTarget(target)) return 'Boss: ' + bossForTarget(target).name;
   if (target === 'world:shape') return 'World Map Shape / Surface';
   return target;
 }
@@ -1429,7 +1430,7 @@ export function createModelAssetEditor({
       modelStage.add(activeModelRoot);
       if (heightRefRing) {
         heightRefRing.visible = activeTarget !== 'world:shape';
-        const ringScale = activeTarget === 'enemy:boss' ? 1.35 : 0.95;
+        const ringScale = bossForTarget(activeTarget) ? 1.35 : 0.95;
         heightRefRing.scale.setScalar(ringScale);
       }
       applyWireframeFlag();
@@ -1486,7 +1487,7 @@ export function createModelAssetEditor({
       showFeedback('Loaded editable Citadel terrain surface proxy.', 'info');
     } else {
       const variant =
-        target === 'enemy:boss' ? 'boss' : (target === 'enemy:cultist' || target === 'enemy:elder') ? 'cultist' : 'player';
+        bossForTarget(target) ? 'boss' : (target === 'enemy:cultist' || target === 'enemy:elder') ? 'cultist' : 'player';
       const proxy = createEditableHumanoidProxy(variant);
       setActiveModel(proxy, [], `${proxy.name}.glb`);
       showFeedback(
@@ -1920,7 +1921,7 @@ export function createModelAssetEditor({
       showFeedback('Loaded clean Citadel Terrain 3D proxy.', 'info');
     } else {
       const variant =
-        activeTarget === 'enemy:boss'
+        bossForTarget(activeTarget)
           ? 'boss'
           : (activeTarget === 'enemy:cultist' || activeTarget === 'enemy:elder')
             ? 'cultist'
@@ -2192,7 +2193,7 @@ export function createModelAssetEditor({
     const factor =
       activeTarget === 'world:shape'
         ? 136 / Math.max(0.05, sz.x, sz.z)
-        : (activeTarget === 'enemy:boss' ? 2.85 : (activeTarget === 'enemy:cultist' || activeTarget === 'enemy:elder') ? 1.98 : 1.88) /
+        : (bossForTarget(activeTarget)?.height ?? ((activeTarget === 'enemy:cultist' || activeTarget === 'enemy:elder') ? 1.98 : 1.88)) /
           Math.max(0.05, sz.y);
     activeModelRoot.scale.multiplyScalar(factor);
     activeModelRoot.updateMatrixWorld(true);

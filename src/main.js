@@ -1,3 +1,4 @@
+import { bosses, bossKeyForWave } from './scene/BossProfiles.js';
 import * as THREE from './engine/index.js';
 import {
   EffectComposer,
@@ -717,7 +718,7 @@ async function initHusarSouls() {
   };
 
   const practiceState = {
-    preset: 'dummy', // 'dummy' | 'cultist' | 'elder' | 'boss'
+    preset: 'dummy', // 'dummy' | 'cultist' | 'elder' | 'boss' | 'colossus'
     aiActive: false,
     infResources: true,
     lastHitLabel: '—',
@@ -1704,6 +1705,7 @@ async function initHusarSouls() {
     gameState.paused = true;
 
     const nextWave = gameState.wave + 1;
+    const bossName = bosses[bossKeyForWave(nextWave)].name.toUpperCase();
     const mapId = arena.getWorldMap();
     const isHighlands = mapId === 'highlands';
     let expanded = false;
@@ -1715,7 +1717,7 @@ async function initHusarSouls() {
       await loadingScreen.runTask(
         {
           eyebrow: nextWave === 2 ? 'BOSS ENCOUNTER APPROACHING' : `WAVE ${gameState.wave} CLEARED`,
-          title: nextWave === 2 ? 'WAVE 2 · ARCH-HOLLOW PRELATE' : `PREPARING WAVE ${nextWave}`,
+          title: `WAVE ${nextWave} · ${bossName}`,
           status: `Loading Wave ${nextWave} legion, arena expansion & shaders...`,
           progress: 18,
           theme: isHighlands ? 'emerald' : 'gold',
@@ -1764,10 +1766,7 @@ async function initHusarSouls() {
       );
       scheduleNextWavePreload(gameState.wave + 1);
       const realmLabel = WORLD_MAPS[arena.getWorldMap()].expansion;
-      const msg =
-        gameState.wave === 2
-          ? `WAVE 2 — ${realmLabel} · ARCH-HOLLOW PRELATE`
-          : `WAVE ${gameState.wave} — ${realmLabel} · THE ASH LEGION`;
+      const msg = `WAVE ${gameState.wave} — ${realmLabel} · ${bossName}`;
       hud.showBanner(msg);
       hud.logCombatEvent(
         `Wave ${gameState.wave} Started (+${waveHeal} HP${gainedEstus ? ', +1 Estus' : ''}, +${waveGrant.meterGain} Soul, +${waveGrant.purseGain} ◈)`,
@@ -2023,7 +2022,7 @@ async function initHusarSouls() {
   }
 
   function setPracticePreset(preset) {
-    const valid = ['cultist', 'elder', 'boss'].includes(preset) ? preset : 'dummy';
+    const valid = ['cultist', 'elder', ...Object.keys(bosses)].includes(preset) ? preset : 'dummy';
     practiceState.preset = valid;
     if (valid !== 'dummy' && !practiceState.aiActive) {
       practiceState.aiActive = true;

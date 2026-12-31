@@ -39,14 +39,14 @@
     return false;
   }
 
-  const ENEMY_KEYS = ['cultist', 'elder', 'boss'];
+  const ENEMY_KEYS = ['cultist', 'elder', 'boss', 'colossus'];
   const ENEMY_TARGETS = ENEMY_KEYS.map(key => `enemy:${key}`);
 
   /**
    * Automatically matches a filename to a game target:
    *  - world:shape | world:grass | world:rock | world:wood | world:tree
    *  - player
-   *  - enemy:cultist | enemy:elder | enemy:boss
+   *  - enemy:cultist | enemy:elder | enemy:boss | enemy:colossus
    */
   function detectTargetFromFilename(filename, isModel) {
     const norm = normalizeTokenString(filename);
@@ -68,6 +68,8 @@
     if (hasAnyToken(norm, ['world', 'map', 'terrain', 'arena', 'landscape', 'ground', 'surface', 'floor', 'citadel', 'level'])) {
       return isModel ? 'world:shape' : 'world:rock';
     }
+
+    if (hasAnyToken(norm, ['colossus'])) return 'enemy:colossus';
 
     // Boss enemy
     if (hasAnyToken(norm, ['boss', 'prelate', 'arch', 'lord', 'king', 'overlord', 'demon', 'titan', 'giant'])) {
@@ -393,7 +395,7 @@
           applyTextureSetToObject(model, eTex);
           const normalized = normalizeModelScaleAndGround(
             model,
-            cfg.targetHeight || (enemyKey === 'boss' ? 2.85 : 1.98),
+            cfg.targetHeight || (enemyKey === 'colossus' ? 3.8 : enemyKey === 'boss' ? 3.35 : 1.98),
             null
           );
           state.handlers.onEnemyModelLoaded?.(
@@ -573,7 +575,7 @@
           );
         } else if (ENEMY_TARGETS.includes(target)) {
           const enemyKey = target.split(':')[1];
-          const defaultH = enemyKey === 'boss' ? 2.85 : 1.98;
+          const defaultH = enemyKey === 'colossus' ? 3.8 : enemyKey === 'boss' ? 3.35 : 1.98;
           normalized = normalizeModelScaleAndGround(
             loaded.scene,
             state.manifest?.enemies?.[enemyKey]?.targetHeight || defaultH,

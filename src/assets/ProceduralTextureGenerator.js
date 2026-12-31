@@ -1,3 +1,4 @@
+import { bossForTarget } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
 
 const SAFE_NEUTRAL_PNG_DATA_URL =
@@ -73,7 +74,7 @@ function getBiomePalette(target, preserveTint) {
       defaultMetalness: 0.06,
     };
   }
-  if (target === 'enemy:boss') {
+  if (bossForTarget(target)) {
     return {
       dark: [34, 26, 36],
       mid: [72, 46, 56],

@@ -1,3 +1,4 @@
+import { bosses, bossKeyForWave } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
 import { WORLD_MAPS, worldMapId } from '../scene/WorldMaps.js';
 import {
@@ -29,6 +30,13 @@ const BESTIARY_ENTRIES = {
     weakness: 'Dodge the two-handed lunge and strike during the long recovery.',
     lore: 'The oldest wardens still wear the robes in which they were buried. Their hands rise together in a final gesture of prayer.',
   },
+  'Cinder Colossus': {
+    rank: 'CITADEL BOSS · PHASE II AT 50% HP',
+    isBoss: true,
+    masteryTarget: 5,
+    weakness: 'Roll past the descending fists and punish the long recovery. Expect a faster slam below half health.',
+    lore: 'The citadel smiths sealed their last furnace inside a walking suit of basalt. Each blow opens fresh cracks in its shell.',
+  },
   'Arch-Hollow Prelate': {
     rank: 'CITADEL BOSS · PHASE II AT 50% HP',
     isBoss: true,
@@ -38,7 +46,7 @@ const BESTIARY_ENTRIES = {
   },
 };
 
-const ENEMY_NAME_PATTERN = /(Arch-Hollow Prelate|Hollow Cultist|Hollow Elder)/g;
+const ENEMY_NAME_PATTERN = /(Arch-Hollow Prelate|Cinder Colossus|Hollow Cultist|Hollow Elder)/g;
 
 export function createCombatHud({
   onStart,
@@ -580,9 +588,7 @@ export function createCombatHud({
 
       const isModelSlot =
         item.key === 'player' ||
-        item.key === 'enemy:cultist' ||
-        item.key === 'enemy:elder' ||
-        item.key === 'enemy:boss' ||
+        item.key.startsWith('enemy:') ||
         item.key === 'world:shape';
 
       if (item.activeName || isModelSlot) {
@@ -732,7 +738,7 @@ export function createCombatHud({
     setAssetModalVisible(false);
     const val = assetTargetSelectEl?.value;
     const target =
-      val === 'player' || val === 'enemy:cultist' || val === 'enemy:elder' || val === 'enemy:boss' || val === 'world:shape'
+      val === 'player' || val?.startsWith('enemy:') || val === 'world:shape'
         ? val
         : 'player';
     onOpenModelEditor?.(target);
@@ -2522,7 +2528,7 @@ export function createCombatHud({
           `+1 ESTUS (UP TO MAX)`,
           `+20 SOUL METER`,
           `+${Math.round(32 + nextWave * 10)} BASE ◈`,
-          nextWave === 2 ? `WAVE 2 BOSS: ARCH-HOLLOW PRELATE` : `ARENA EXPANDS ON WAVE ${nextWave}`,
+          `WAVE ${nextWave} BOSS: ${bosses[bossKeyForWave(nextWave)].name.toUpperCase()}`,
         ].forEach((tag) => {
           const sp = document.createElement('span');
           sp.textContent = tag;
@@ -3466,7 +3472,7 @@ export function createCombatHud({
    */
   function logCombatEvent(text, type = 'outgoing') {
     const textStr = String(text || '');
-    const slainMatch = textStr.match(/Slain\s+(Arch-Hollow Prelate|Hollow Cultist|Hollow Elder)\b/i);
+    const slainMatch = textStr.match(/Slain\s+(Arch-Hollow Prelate|Cinder Colossus|Hollow Cultist|Hollow Elder)\b/i);
     if (slainMatch) {
       const matchedKey = Object.keys(BESTIARY_ENTRIES).find(
         (k) => k.toLowerCase() === slainMatch[1].toLowerCase()

@@ -1,3 +1,4 @@
+import { bossForTarget } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
 import { SimplifyModifier, BufferGeometryUtils } from '../engine/index.js';
 
@@ -13,7 +14,7 @@ export function getDefaultLodPreset(target = 'player') {
       hysteresis: 0.08,
     };
   }
-  if (target === 'enemy:boss') {
+  if (bossForTarget(target)) {
     return {
       lod1Distance: 18,
       lod2Distance: 36,
