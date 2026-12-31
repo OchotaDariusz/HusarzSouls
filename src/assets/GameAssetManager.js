@@ -71,6 +71,17 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
 
   // Tracks standalone modified texture maps (world biomes or texture-only character overrides)
   const modifiedSlotTextures = {};
+  const enemyDefaults = new Map();
+
+  function restoreEnemyDefault(target) {
+    const { payload, sourceName, summary } = enemyDefaults.get(target);
+    const scene = SkeletonUtils.clone(payload.scene, { cloneMaterials: true });
+    enemyManager.setCustomEnemyModel(target.split(':')[1], { ...payload, scene });
+    Object.assign(slots[target], {
+      hasModel: true, isModified: false, activeName: null,
+      modelSourceName: sourceName, skeletonSummary: summary,
+    });
+  }
 
   function prepareCharacterSkeleton(payload, target, sourceName) {
     if (!payload?.scene) return { rigResult: null, summary: null };
@@ -212,7 +223,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
         }
         onLog?.(`🎨 Main Character Textures applied: ${sourceName}`, 'system');
       },
-      onEnemyModelLoaded(enemyKey, payload, sourceName) {
+      onEnemyModelLoaded(enemyKey, payload, sourceName, isDefault = false) {
         const targetKey = enemyKey === 'boss' ? 'enemy:boss' : 'enemy:cultist';
         if (payload?.scene) {
           const preAudit = inspectModelTextureMaps(payload.scene);
@@ -230,6 +241,11 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
           });
         }
         const { summary } = prepareCharacterSkeleton(payload, targetKey, sourceName);
+        if (isDefault) {
+          enemyDefaults.set(targetKey, { payload, sourceName, summary });
+          restoreEnemyDefault(targetKey);
+          return;
+        }
         enemyManager.setCustomEnemyModel(enemyKey, payload);
         slots[targetKey].activeName = sourceName;
         slots[targetKey].hasModel = true;
@@ -834,6 +850,10 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       enemyManager.clearCustomEnemyAsset('boss');
     }
     delete modifiedSlotTextures[target];
+    if (enemyDefaults.has(target)) {
+      restoreEnemyDefault(target);
+      return;
+    }
     if (slots[target]) {
       slots[target].activeName = null;
       slots[target].hasModel = false;

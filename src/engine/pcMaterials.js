@@ -518,8 +518,9 @@ export class MeshBasicMaterial extends Material {
   }
 
   _syncPlayCanvasStandard(device, pcMat) {
+    // Animated telegraphs change opacity without replacing their material.
+    let dirty = pcMat.opacity !== this.opacity;
     super._syncPlayCanvasStandard(device, pcMat);
-    let dirty = false;
     pcMat.useLighting = false;
     pcMat.useMetalness = false;
     pcMat.useTonemap = this.toneMapped !== false;

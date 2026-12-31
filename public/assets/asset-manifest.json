@@ -46,7 +46,7 @@
   },
   "enemies": {
     "cultist": {
-      "modelUrl": null,
+      "modelUrl": "./assets/models/zombie.glb",
       "targetHeight": 1.98,
       "rotationY": 0,
       "sprites": {
@@ -62,7 +62,7 @@
       }
     },
     "boss": {
-      "modelUrl": null,
+      "modelUrl": "./assets/models/zombie.glb",
       "targetHeight": 2.85,
       "rotationY": 0,
       "textures": {

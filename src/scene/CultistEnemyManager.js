@@ -1,9 +1,9 @@
 import * as THREE from '../engine/index.js';
-import { SkeletonUtils } from '../engine/index.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
+import { createEnemyAnimation, DEATH_DURATION, HIT_DURATION, STRIKE_CONTACT } from './EnemyAnimation.js';
 
-const ASSET_BASE = import.meta.env.BASE_URL || './';
+const ASSET_BASE = import.meta.env?.BASE_URL || './';
 const SPRITE_PATHS = {
   front: `${ASSET_BASE}assets/aistudio/ChatGPT_Image_Sep_26__2026__06_24_34_PM-6_8ea8376b.png`,
   back: `${ASSET_BASE}assets/aistudio/ChatGPT_Image_Sep_26__2026__06_24_34_PM-5_164d8b6f.png`,
@@ -148,7 +148,7 @@ export function createCultistEnemyManager(scene, arena) {
   const billboardGeo = new THREE.PlaneGeometry(1.55, 2.08);
   billboardGeo.translate(0, 1.04, 0);
 
-  const slashArcGeo = new THREE.RingGeometry(0.65, 1.75, 22, 1, -Math.PI * 0.4, Math.PI * 0.8);
+  const slashArcGeo = new THREE.RingGeometry(1.34, 1.75, 22, 1, -Math.PI * 0.8, Math.PI * 0.6);
   slashArcGeo.rotateX(-Math.PI / 2);
 
   const telegraphGeo = new THREE.RingGeometry(0.68, 0.85, 24);
@@ -158,15 +158,6 @@ export function createCultistEnemyManager(scene, arena) {
   const hpBgGeo = new THREE.PlaneGeometry(0.92, 0.09);
   const hpFillGeo = new THREE.PlaneGeometry(0.88, 0.06);
   let waveHasProgress = false;
-
-  function findClipByKeywords(clips, keywords) {
-    if (!clips || clips.length === 0) return null;
-    for (const kw of keywords) {
-      const found = clips.find((c) => c.name.toLowerCase().includes(kw));
-      if (found) return found;
-    }
-    return null;
-  }
 
   function applyTexturesToEnemyModel(modelScene, texMap) {
     if (!modelScene || !texMap) return;
@@ -183,30 +174,40 @@ export function createCultistEnemyManager(scene, arena) {
     });
   }
 
-  function attachCustomModelToEnemy(enemy, asset) {
-    while (enemy.customModelPivot.children.length > 0) {
-      enemy.customModelPivot.remove(enemy.customModelPivot.children[0]);
-    }
-    if (enemy.customModelState?.mixer) {
-      enemy.customModelState.mixer.stopAllAction();
-    }
+  function detachModel(enemy) {
+    const state = enemy.customModelState;
+    if (!state) return;
+    state.animation?.mixer.stopAllAction();
+    enemy.customModelPivot.remove(state.model);
+    state.model.traverse(child => {
+      if (child.isSkinnedMesh) child.geometry.dispose();
+    });
+    for (const { material } of state.materials) material.dispose();
     enemy.customModelState = null;
+  }
 
+  function attachCustomModelToEnemy(enemy, asset) {
+    detachModel(enemy);
+    enemy.customModelPivot.rotation.set(0, enemy.facingYaw, 0);
+    enemy.customModelPivot.position.y = 0;
     if (!asset?.modelTemplate) {
       enemy.customModelPivot.visible = false;
       enemy.billboardMesh.visible = true;
       return;
     }
 
-    const cloned = SkeletonUtils.clone(asset.modelTemplate);
+    const cloned = THREE.SkeletonUtils.clone(asset.modelTemplate, { cloneMaterials: true });
+    const materials = [];
     cloned.traverse((child) => {
+      // The renderer writes CPU-skinned positions into the geometry's GPU buffer.
+      if (child.isSkinnedMesh) child.geometry = child.geometry.clone();
       if (child.isMesh) {
         child.castShadow = true;
         child.receiveShadow = true;
         if (child.material) {
-          child.material = Array.isArray(child.material)
-            ? child.material.map((m) => m.clone())
-            : child.material.clone();
+          for (const material of [child.material].flat()) {
+            materials.push({ material, glow: material.emissive?.clone(), intensity: material.emissiveIntensity });
+          }
         }
       }
     });
@@ -219,33 +220,38 @@ export function createCultistEnemyManager(scene, arena) {
     enemy.customModelPivot.visible = true;
     enemy.billboardMesh.visible = false;
 
-    let mixer = null;
-    let actions = null;
-    let activeAction = null;
-    if (asset.animations && asset.animations.length > 0) {
-      mixer = new THREE.AnimationMixer(cloned);
-      const idleClip = findClipByKeywords(asset.animations, ['idle', 'stand']) || asset.animations[0];
-      const runClip = findClipByKeywords(asset.animations, ['walk', 'run', 'chase', 'move']);
-      const attackClip = findClipByKeywords(asset.animations, ['attack', 'slash', 'strike', 'swing']);
-      const staggerClip = findClipByKeywords(asset.animations, ['hit', 'stagger', 'hurt', 'stun']);
-      actions = {
-        idle: idleClip ? mixer.clipAction(idleClip) : null,
-        run: runClip ? mixer.clipAction(runClip) : null,
-        attack: attackClip ? mixer.clipAction(attackClip) : null,
-        stagger: staggerClip ? mixer.clipAction(staggerClip) : null,
-      };
-      if (actions.idle) {
-        actions.idle.play();
-        activeAction = actions.idle;
-      }
-    }
-
     enemy.customModelState = {
       model: cloned,
-      mixer,
-      actions,
-      activeAction,
+      animation: asset.animations?.length ? createEnemyAnimation(cloned, asset.animations) : null,
+      materials,
     };
+  }
+
+  function updateModel(e, dt, elapsed, speed) {
+    const { animation, materials } = e.customModelState;
+    const pivot = e.customModelPivot;
+    pivot.rotation.y = e.facingYaw;
+    if (animation) {
+      animation.update(e, dt, speed);
+    } else {
+      pivot.position.y = speed > 0 ? Math.abs(Math.sin(elapsed * 7 + e.id)) * 0.04 : 0;
+      pivot.rotation.x = e.state === 'dead' ? -(1 - e.deathTimer / DEATH_DURATION) * Math.PI / 2
+        : e.state === 'strike' ? 0.22 : e.state === 'windup' ? -0.14 : e.state === 'staggered' ? -0.22 : 0;
+    }
+    const feedback = e.state !== 'dead' && (e.hitFlashTimer > 0 || e.riposteVulnerable || e.phase2 || e.state === 'staggered');
+    if (!feedback && !e.customModelState.hasFeedback) return;
+    e.customModelState.hasFeedback = feedback;
+    for (const { material, glow, intensity } of materials) {
+      if (!glow) continue;
+      if (feedback) {
+        material.emissive.copy(e.billboardMat.emissive);
+        material.emissiveIntensity = e.billboardMat.emissiveIntensity * 0.45;
+      } else {
+        material.emissive.copy(glow);
+        material.emissiveIntensity = intensity;
+      }
+      material.needsUpdate = true;
+    }
   }
 
   function createEnemy({
@@ -489,16 +495,7 @@ export function createCultistEnemyManager(scene, arena) {
     enemy.staggerRingMat?.dispose?.();
     enemy.bossAuraRingMat?.dispose?.();
     enemy.bossAuraShroudMat?.dispose?.();
-    if (enemy.customModelState?.mixer) {
-      enemy.customModelState.mixer.stopAllAction();
-    }
-    if (enemy.customModelState?.model) {
-      enemy.customModelState.model.traverse((child) => {
-        if (!child.isMesh || !child.material) return;
-        const mats = Array.isArray(child.material) ? child.material : [child.material];
-        for (const mat of mats) mat?.dispose?.();
-      });
-    }
+    detachModel(enemy);
     if (enemy.hpGroup) {
       for (const child of enemy.hpGroup.children) {
         child.material?.dispose?.();
@@ -643,7 +640,7 @@ export function createCultistEnemyManager(scene, arena) {
     waveHasProgress = true;
     const dmg = amount <= 0 ? 0 : Math.max(1, Math.round(amount));
     enemy.hp = Math.max(0, enemy.hp - dmg);
-    enemy.hitFlashTimer = 0.16;
+    enemy.hitFlashTimer = HIT_DURATION;
     if (enemy.isPracticeDummy) {
       enemy.practiceAutoHealTimer = 3.2;
     }
@@ -667,7 +664,7 @@ export function createCultistEnemyManager(scene, arena) {
         return dmg;
       }
       enemy.state = 'dead';
-      enemy.deathTimer = 0.75;
+      enemy.deathTimer = DEATH_DURATION;
       enemy.riposteVulnerable = false;
       enemy.riposteTimer = 0;
       enemy.stun = 0;
@@ -776,10 +773,11 @@ export function createCultistEnemyManager(scene, arena) {
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
 
-      // Handle Death Dissolve
+      // Keep advancing the collapse after combat has stopped targeting this enemy.
       if (e.state === 'dead') {
         e.deathTimer -= dt;
-        const p = Math.max(0, e.deathTimer / 0.75);
+        const p = Math.max(0, e.deathTimer / DEATH_DURATION);
+        if (e.customModelState) updateModel(e, dt, elapsed, 0);
         e.billboardMat.opacity = p;
         e.billboardMesh.position.y = -(1 - p) * 0.45;
         e.root.position.addScaledVector(e.knockVel, dt);
@@ -874,6 +872,9 @@ export function createCultistEnemyManager(scene, arena) {
       const dist = tmpToPlayer.length();
       if (dist > 0.001) tmpToPlayer.divideScalar(dist);
 
+      // Only deliberate AI movement should advance the gait, not knockback or collisions.
+      const startX = e.root.position.x;
+      const startZ = e.root.position.z;
       // AI State Machine
       e.enemySlashMat.opacity = 0;
       e.staggerRingMat.opacity = 0;
@@ -903,7 +904,7 @@ export function createCultistEnemyManager(scene, arena) {
         }
       } else if (playerInSafeArea) {
         // Player is inside the Bonfire Safe Area: disengage active swings and wait outside ward ring
-        if (e.state === 'windup' || e.state === 'strike') {
+        if (e.state === 'windup' || e.state === 'strike' || e.state === 'recover') {
           e.state = 'chase';
           e.didStrikeDamage = true;
         }
@@ -988,10 +989,10 @@ export function createCultistEnemyManager(scene, arena) {
         e.billboardMesh.position.y = (1 - p) * 0.1;
         e.billboardMesh.rotation.z = 0.16 * Math.sin(p * Math.PI);
 
-        e.enemySlashMesh.rotation.y = e.facingYaw + THREE.MathUtils.lerp(-0.9, 0.9, p);
+        e.enemySlashMesh.rotation.y = e.facingYaw + (p - STRIKE_CONTACT) * 1.8;
         e.enemySlashMat.opacity = Math.sin(p * Math.PI) * 0.85;
 
-        if (!e.didStrikeDamage && p >= 0.32) {
+        if (!e.didStrikeDamage && p >= STRIKE_CONTACT) {
           e.didStrikeDamage = true;
           if (!playerInSafeArea && dist <= e.attackRange + 0.55) {
             onEnemyStrikePlayer(e);
@@ -1010,6 +1011,8 @@ export function createCultistEnemyManager(scene, arena) {
           e.state = 'chase';
         }
       }
+
+      const speed = dt > 0 ? Math.hypot(e.root.position.x - startX, e.root.position.z - startZ) / dt : 0;
 
       // Enemy-vs-Enemy soft separation
       for (let j = i - 1; j >= 0; j--) {
@@ -1043,28 +1046,7 @@ export function createCultistEnemyManager(scene, arena) {
       const billboardYaw = Math.atan2(tmpToCam.x, tmpToCam.z);
 
       if (e.customModelState) {
-        e.customModelPivot.rotation.y = e.facingYaw;
-        const hasMixer = Boolean(e.customModelState.mixer && e.customModelState.actions);
-        if (hasMixer) {
-          e.customModelPivot.position.y = 0;
-          e.customModelPivot.rotation.x = 0;
-          const { mixer, actions } = e.customModelState;
-          let nextAction = actions.idle;
-          if ((e.state === 'staggered' || e.riposteVulnerable) && actions.stagger) nextAction = actions.stagger;
-          else if ((e.state === 'windup' || e.state === 'strike') && actions.attack) nextAction = actions.attack;
-          else if (e.state === 'chase' && actions.run) nextAction = actions.run;
-
-          if (nextAction && nextAction !== e.customModelState.activeAction) {
-            if (e.customModelState.activeAction) e.customModelState.activeAction.fadeOut(0.14);
-            nextAction.reset().fadeIn(0.14).play();
-            e.customModelState.activeAction = nextAction;
-          }
-          mixer.update(dt);
-        } else {
-          e.customModelPivot.position.y = e.state === 'chase' ? Math.abs(Math.sin(elapsed * 7 + e.id)) * 0.04 : 0;
-          e.customModelPivot.rotation.x =
-            e.state === 'strike' ? 0.22 : e.state === 'windup' ? -0.14 : e.state === 'staggered' ? -0.22 : 0;
-        }
+        updateModel(e, dt, elapsed, speed);
       } else {
         e.billboardMesh.rotation.y = billboardYaw;
         const assetKey = e.isBoss ? 'boss' : 'cultist';
@@ -1293,6 +1275,7 @@ export function createCultistEnemyManager(scene, arena) {
     for (const enemy of enemies) {
       if (!enemy.isPracticeDummy) continue;
       enemy.hp = enemy.maxHp;
+      enemy.hitFlashTimer = 0;
       enemy.stun = 0;
       enemy.riposteVulnerable = false;
       enemy.riposteTimer = 0;

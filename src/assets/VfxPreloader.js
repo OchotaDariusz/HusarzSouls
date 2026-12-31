@@ -41,7 +41,7 @@ export function createVfxPreloader({
         onProgress?.({ progress: Math.max(0, Math.min(100, Math.round(progress))), label, done });
       };
 
-      report(8, 'Loading Enemy Sprites, Fonts & Asset Manifest...');
+      report(8, 'Loading Enemy Models, Fonts & Asset Manifest...');
       await nextFrame();
 
       // 1. Load external manifest, chroma-keyed sprites, and web fonts in parallel

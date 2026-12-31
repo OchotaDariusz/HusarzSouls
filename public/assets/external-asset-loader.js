@@ -358,6 +358,7 @@
     }
 
     // 4. Enemy models & textures (cultist + boss)
+    const enemyModels = new Map();
     for (const enemyKey of ['cultist', 'boss']) {
       const cfg = manifest.enemies?.[enemyKey];
       if (!cfg) continue;
@@ -374,17 +375,23 @@
       if (cfg.modelUrl) {
         try {
           const ext = getExt(cfg.modelUrl);
-          const loaded = await loadModelFromUrl(cfg.modelUrl, ext, null);
-          applyTextureSetToObject(loaded.scene, eTex);
+          // Share decoded textures and clips, but normalize each enemy rig independently.
+          if (!enemyModels.has(cfg.modelUrl)) {
+            enemyModels.set(cfg.modelUrl, await loadModelFromUrl(cfg.modelUrl, ext, null));
+          }
+          const loaded = enemyModels.get(cfg.modelUrl);
+          const model = state.ctx.THREE.SkeletonUtils.clone(loaded.scene, { cloneMaterials: true });
+          applyTextureSetToObject(model, eTex);
           const normalized = normalizeModelScaleAndGround(
-            loaded.scene,
+            model,
             cfg.targetHeight || (enemyKey === 'boss' ? 2.85 : 1.98),
             null
           );
           state.handlers.onEnemyModelLoaded?.(
             enemyKey,
             { scene: normalized, animations: loaded.animations, textures: eTex },
-            cfg.modelUrl
+            cfg.modelUrl,
+            true
           );
         } catch (err) {
           console.warn(`[ExternalAssetLoader] Failed ${enemyKey} model:`, err);

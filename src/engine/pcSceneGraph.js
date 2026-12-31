@@ -450,6 +450,10 @@ export class SkinnedMesh extends Mesh {
         }
       }
       const boneMats = this._boneMats;
+      const normals = this.geometry.attributes.normal;
+      if (normals && this._skinnedNormals?.length !== normals.array.length) {
+        this._skinnedNormals = new Float32Array(normals.array.length);
+      }
       if (!this._skinnedPositions || this._skinnedPositions.length !== pos.array.length) {
         this._skinnedPositions = new Float32Array(pos.array.length);
         poseChanged = true;
@@ -466,6 +470,14 @@ export class SkinnedMesh extends Mesh {
         const by = bindMat[1] * px + bindMat[5] * py + bindMat[9] * pz + bindMat[13];
         const bz = bindMat[2] * px + bindMat[6] * py + bindMat[10] * pz + bindMat[14];
         let ox = 0, oy = 0, oz = 0, totalW = 0;
+        let nx = 0, ny = 0, nz = 0;
+        if (normals) {
+          const x = normals.getX(i), y = normals.getY(i), z = normals.getZ(i);
+          nx = bindMat[0] * x + bindMat[4] * y + bindMat[8] * z;
+          ny = bindMat[1] * x + bindMat[5] * y + bindMat[9] * z;
+          nz = bindMat[2] * x + bindMat[6] * y + bindMat[10] * z;
+        }
+        let sx = 0, sy = 0, sz = 0;
         for (let k = 0; k < 4; k++) {
           const w = sw.array[i * sw.itemSize + k];
           if (w <= 0.0001) continue;
@@ -475,12 +487,27 @@ export class SkinnedMesh extends Mesh {
           ox += (bm[0] * bx + bm[4] * by + bm[8] * bz + bm[12]) * w;
           oy += (bm[1] * bx + bm[5] * by + bm[9] * bz + bm[13]) * w;
           oz += (bm[2] * bx + bm[6] * by + bm[10] * bz + bm[14]) * w;
+          if (normals) {
+            sx += (bm[0] * nx + bm[4] * ny + bm[8] * nz) * w;
+            sy += (bm[1] * nx + bm[5] * ny + bm[9] * nz) * w;
+            sz += (bm[2] * nx + bm[6] * ny + bm[10] * nz) * w;
+          }
           totalW += w;
         }
         if (totalW > 0.0001) {
           ox /= totalW; oy /= totalW; oz /= totalW;
         } else {
           ox = bx; oy = by; oz = bz;
+        }
+        // Rotate normals back to mesh space so lighting follows moving limbs.
+        if (normals) {
+          const x = invM[0] * sx + invM[4] * sy + invM[8] * sz;
+          const y = invM[1] * sx + invM[5] * sy + invM[9] * sz;
+          const z = invM[2] * sx + invM[6] * sy + invM[10] * sz;
+          const len = Math.sqrt(x * x + y * y + z * z);
+          this._skinnedNormals[i * 3] = len ? x / len : normals.getX(i);
+          this._skinnedNormals[i * 3 + 1] = len ? y / len : normals.getY(i);
+          this._skinnedNormals[i * 3 + 2] = len ? z / len : normals.getZ(i);
         }
         deformed[i * 3] = invM[0] * ox + invM[4] * oy + invM[8] * oz + invM[12];
         deformed[i * 3 + 1] = invM[1] * ox + invM[5] * oy + invM[9] * oz + invM[13];
@@ -494,6 +521,7 @@ export class SkinnedMesh extends Mesh {
     if (!pcMesh) return;
     if (deformed && this._skinPoseDirty) {
       pcMesh.setPositions(deformed);
+      if (this._skinnedNormals) pcMesh.setNormals(this._skinnedNormals);
       pcMesh.update(pc.PRIMITIVE_TRIANGLES, true);
       this._skinPoseDirty = false;
     }
@@ -1034,6 +1062,12 @@ export class VectorKeyframeTrack {
 }
 
 export class AnimationClip {
+  clone() {
+    return new AnimationClip(this.name, this.duration, this.tracks.map(
+      track => new track.constructor(track.name, track.times.slice(), track.values.slice())
+    ));
+  }
+
   constructor(name = 'clip', duration = -1, tracks = []) {
     this.name = name;
     this.tracks = tracks;
@@ -1170,7 +1204,7 @@ export class AnimationMixer {
 }
 
 export const SkeletonUtils = {
-  clone(source) {
+  clone(source, { cloneMaterials = false } = {}) {
     if (!source) return null;
     const sourceLookup = new Map();
     const cloneLookup = new Map();
@@ -1191,6 +1225,9 @@ export const SkeletonUtils = {
         c = new Group();
       } else {
         c = new Object3D();
+      }
+      if (cloneMaterials && c.isMesh && c.material) {
+        c.material = Array.isArray(c.material) ? c.material.map(mat => mat.clone()) : c.material.clone();
       }
       c.name = node.name;
       c.position.copy(node.position);
