@@ -13,6 +13,21 @@ function cleanName(value) {
   return name;
 }
 
+/** Reject an entire imported collection if even one snapshot cannot be restored. */
+export function validateCollection(data, radius) {
+  if (!Array.isArray(data.presets)) throw new Error('Missing preset list.');
+  const names = new Set();
+  const presets = data.presets.map(record => {
+    const name = cleanName(record?.name);
+    const id = name.toLowerCase();
+    if (names.has(id)) throw new Error('Duplicate preset name in collection.');
+    names.add(id);
+    return { name, settings: validateSpawnSettings(record.settings, radius) };
+  });
+  const mapDefault = data.mapDefault === null ? null : validateSpawnSettings(data.mapDefault, radius);
+  return { presets, mapDefault };
+}
+
 /**
  * Open one battleground's named snapshots for an editor session. They use a
  * separate key so even restoring the built-in layout leaves presets intact.
@@ -47,13 +62,23 @@ export function openSpawnPresets(mapId, radius) {
     return entry;
   }
 
-  function commit(next) {
+  function commit(next, writeDefault) {
     if (read() !== original) throw new Error('Presets changed elsewhere. Reopen Spawn Zones before saving.');
     const text = JSON.stringify([...next.values()]);
     try { localStorage.setItem(key, text); }
     catch { throw new Error('Could not write presets. Check device storage or export the draft as JSON.'); }
+    // A failed second write must leave the previous list and in-memory selection intact.
+    if (writeDefault) {
+      try { writeDefault(); }
+      catch (error) {
+        if (original == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, original);
+        throw error;
+      }
+    }
     original = text;
     entries = next;
+    skipped = 0;
   }
 
   function put(name, settings, previous) {
@@ -70,7 +95,20 @@ export function openSpawnPresets(mapId, radius) {
   }
 
   return {
-    skipped,
+    get skipped() { return skipped; },
+    snapshot(store) {
+      if (skipped) throw new Error('Cannot export a complete collection with damaged presets.');
+      if (read() !== original) throw new Error('Presets changed elsewhere. Reopen Spawn Zones.');
+      return {
+        presets: structuredClone([...entries.values()]),
+        mapDefault: store.hasDefault ? store.readDefault() : null,
+      };
+    },
+    replaceCollection(data, store) {
+      const { presets, mapDefault } = validateCollection(data, radius);
+      const next = new Map(presets.map(record => [record.name.toLowerCase(), record]));
+      commit(next, () => store.replaceDefault(mapDefault));
+    },
     names: () => [...entries.values()].map(entry => entry.name).sort((a, b) => a.localeCompare(b)),
     load: name => validate(find(name).settings),
     save: (name, settings) => put(name, settings),

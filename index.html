@@ -996,9 +996,12 @@
                 </div>
               </div>
               <div class="sz-wide sz-layout-tools" role="group" aria-label="Layout files and map defaults">
+                <input id="sz-collection-file" type="file" accept=".json,application/json" hidden />
+                <button class="me-mini-btn" type="button" id="sz-import-collection">Import collection</button>
+                <button class="me-mini-btn" type="button" id="sz-export-collection">Export collection</button>
                 <input id="sz-file" type="file" accept=".json,application/json" hidden />
-                <button class="me-mini-btn" type="button" id="sz-import">Import JSON</button>
-                <button class="me-mini-btn" type="button" id="sz-export">Export JSON</button>
+                <button class="me-mini-btn" type="button" id="sz-import">Import layout</button>
+                <button class="me-mini-btn" type="button" id="sz-export">Export layout</button>
                 <div class="sz-wide sz-default-row">
                   <span id="sz-default-label"></span>
                   <button type="button" id="sz-restore" hidden>Restore built-in</button>

@@ -25,6 +25,8 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
     list.replaceChildren(new Option(label, ''), ...names.map(name => new Option(name, name)));
     list.disabled = !names.length;
     get('save').disabled = !presets;
+    panel.querySelector('#sz-import-collection').disabled = !presets;
+    panel.querySelector('#sz-export-collection').disabled = !presets;
     list.value = selected;
     describe();
   }
@@ -110,7 +112,7 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
     });
   };
 
-  return function open(mapId, radius) {
+  function open(mapId, radius) {
     get('map').textContent = WORLD_MAPS[mapId].name;
     try {
       presets = openSpawnPresets(mapId, radius);
@@ -120,5 +122,24 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
       status(reason.message, true);
     }
     refresh();
+  }
+
+  return {
+    open,
+    snapshot: store => presets.snapshot(store),
+    get busy() { return dialog.open; },
+    confirmImport(data, store, onImported) {
+      const count = data.presets.length;
+      const source = data.mapDefault ? 'personal' : 'built-in';
+      ask({
+        title: 'Replace map collection?', button: 'Replace', destructive: true,
+        detail: `Replace all ${presets.names().length} saved presets with ${count} from this file and use its ${source} default? This cannot be undone. Your draft and active encounters stay unchanged.`,
+        submit() {
+          presets.replaceCollection(data, store);
+          onImported();
+        },
+        success: 'Collection imported. Load a preset or the default to review it.',
+      });
+    },
   };
 }

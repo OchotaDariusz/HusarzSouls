@@ -130,38 +130,52 @@ export function createSpawnStore(arena) {
   function entry() {
     const id = key();
     if (!cache.has(id)) {
-      let saved, mapDefault;
-      try { saved = JSON.parse(localStorage.getItem(id)); } catch { /* Session only */ }
+      let saved, mapDefault, raw;
+      try { raw = localStorage.getItem(id); saved = JSON.parse(raw); } catch { /* Session only */ }
       if (saved?.mapDefault) {
         try {
           mapDefault = validateSpawnSettings(saved.mapDefault, arena.getWaveRadius(20));
         } catch { /* Keep the active layout if its separate default is damaged. */ }
       }
-      const active = Array.isArray(saved?.zones) ? normalize(saved) : null;
-      cache.set(id, { active, mapDefault });
+      // A collection can change the default while built-in encounters remain active.
+      const active = Array.isArray(saved?.zones) ? normalize(saved)
+        : saved?.usingBuiltIn ? null : mapDefault ?? null;
+      cache.set(id, { active, mapDefault, raw });
     }
     return cache.get(id);
   }
 
   return {
     read() {
-      const { active, mapDefault } = entry();
-      return normalize(active ?? mapDefault ?? builtIn());
+      const { active } = entry();
+      return normalize(active ?? builtIn());
     },
     readDefault: () => normalize(entry().mapDefault ?? builtIn()),
     get hasDefault() { return Boolean(entry().mapDefault); },
     get prepopulate() {
-      const { active, mapDefault } = entry();
-      return arena.getWorldMap() === 'tower' && !active && !mapDefault;
+      const { active } = entry();
+      return arena.getWorldMap() === 'tower' && !active;
+    },
+    /** Change only the stored default. Fail before changing the cached state. */
+    replaceDefault(value) {
+      const current = entry();
+      const mapDefault = value === null ? null : validateSpawnSettings(value, arena.getWaveRadius(20));
+      const raw = JSON.stringify({ ...(current.active ?? { usingBuiltIn: true }), mapDefault });
+      if (localStorage.getItem(key()) !== current.raw) {
+        throw new Error('Map settings changed elsewhere. Reload before importing.');
+      }
+      localStorage.setItem(key(), raw);
+      cache.set(key(), { active: current.active, mapDefault, raw });
     },
     // Store both snapshots in a single write. Keep the v1 active fields at the
     // top level, and never let a later ordinary save replace the map default.
     save(value, { asDefault = false } = {}) {
       const active = normalize(value);
       const mapDefault = asDefault ? active : entry().mapDefault;
-      cache.set(key(), { active, mapDefault });
+      const raw = JSON.stringify({ ...active, mapDefault });
+      cache.set(key(), { active, mapDefault, raw });
       try {
-        localStorage.setItem(key(), JSON.stringify({ ...active, mapDefault }));
+        localStorage.setItem(key(), raw);
         return true;
       } catch {
         return false;
@@ -169,7 +183,7 @@ export function createSpawnStore(arena) {
     },
     // Removing the override also restores the original instant tower patrols.
     restoreBuiltIn() {
-      cache.set(key(), { active: null, mapDefault: null });
+      cache.set(key(), { active: null, mapDefault: null, raw: null });
       try {
         localStorage.removeItem(key());
         return true;

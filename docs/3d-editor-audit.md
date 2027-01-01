@@ -44,14 +44,24 @@ Select a preset from **Map presets** to inspect its zone count and population ru
 | **Rename** | Changes the selected preset’s name and keeps its layout. |
 | **Delete** | Removes only the selected preset after confirmation. The draft, applied layout and default stay intact. |
 
-Presets survive ordinary saves and **Restore built-in**. To transfer a preset, load it and choose **Export JSON**. On the other device, select the same map, import the file and choose **Save preset**. The JSON file contains a single layout and excludes the preset name and collection.
+Presets survive ordinary saves and **Restore built-in**. To transfer a preset, load it and choose **Export layout**. On the other device, select the same map, import the file and choose **Save preset**. The JSON file contains a single layout and excludes the preset name and collection.
+
+### Collection backups
+
+**Export collection** downloads every named preset and the map default to one JSON file. The draft and last applied layout are separate. Save a draft as a preset first to include it.
+
+On the destination device, select the same battleground and choose **Import collection**. Check the preset count and default type before selecting **Replace**. This replaces the whole collection, including any presets with different names. Export a backup first if you want to keep those. Cancel leaves everything intact.
+
+The draft and active encounters stay unchanged. Choose **Load default** or select a preset and choose **Load**, then **Apply & save** to activate it.
+
+Collection files use `husar-souls/spawn-presets` version 1 with a `mapId`, a `presets` array of name and settings pairs, and `mapDefault` containing a layout or `null` for the built-in default. The file limit is 16 MiB. Device storage limits also apply.
 
 ### Layout files and map defaults
 
 | Action | Effect |
 | --- | --- |
-| **Export JSON** | Downloads the current draft, including unsaved edits and disabled zones. Leaves the active game and saved default unchanged. |
-| **Import JSON** | Validates the file for the selected battleground, then previews it as a draft. You can cancel replacement of unsaved edits. |
+| **Export layout** | Downloads the current draft, including unsaved edits and disabled zones. Leaves the active game and saved default unchanged. |
+| **Import layout** | Validates the file for the selected battleground, then previews it as a draft. You can cancel replacement of unsaved edits. |
 | **Apply & save** | Uses the draft for future spawns. The last applied layout loads when you return to this map. |
 | **Save as default** | Applies the draft and keeps a separate personal default for this map on this device. Later ordinary saves preserve that default. |
 | **Load default** | Previews the personal default, or the built-in layout if none is saved. Choose **Apply & save** to activate it. |
