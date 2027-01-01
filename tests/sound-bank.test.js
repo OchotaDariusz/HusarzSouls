@@ -158,7 +158,7 @@ test('road recordings load once on demand and crossfade back to ordinary wind', 
   for (const [z, cue] of [[0, 'ruins'], [40, 'forest'], [72, 'tower'], [40, 'forest']]) {
     sound.update(true, { x: 0, z });
     assert.equal(sound.wind.gain.value, 0);
-    assert.equal(played.length, 3);
+    assert.equal(played.length, Object.keys(roadFiles).length);
     for (const source of played) {
       assert.ok(source.loop && source.to.to === output);
       assert.equal(source.to.gain.value, source.buffer.endsWith(roadFiles[cue][0]) ? 0.18 : 0);
@@ -167,4 +167,36 @@ test('road recordings load once on demand and crossfade back to ordinary wind', 
   sound.update(false, { x: 0, z: 40 });
   assert.equal(sound.wind.gain.value, 1);
   assert.ok(played.every(source => source.to.gain.value === 0));
+});
+
+test('tower threshold reverses the live blend without restarting the loops', async t => {
+  const { ctx, output, played } = audioFixture();
+  t.mock.method(globalThis, 'fetch', async path => ({ ok: true, arrayBuffer: async () => path }));
+  const sound = createThornwatchAmbience(ctx, output);
+  const pos = { x: 0, z: 77 };
+  sound.update(true, pos);
+  await new Promise(resolve => setImmediate(resolve));
+  const level = cue => played.find(source => source.buffer.endsWith(roadFiles[cue][0])).to.gain.value;
+  const advance = (dt, inside) => {
+    ctx.currentTime += dt;
+    sound.update(true, pos, inside);
+    const power = played.reduce((sum, source) => sum + source.to.gain.value ** 2, 0);
+    assert.ok(Math.abs(power - 0.18 ** 2) < 1e-10);
+  };
+  advance(0, false);
+  assert.equal(level('tower'), 0.18);
+  advance(0.625, true);
+  assert.ok(Math.abs(level('tower') - 0.18 * Math.SQRT1_2) < 1e-8);
+  assert.ok(level('chamber') > level('torches') && level('torches') > 0);
+  advance(0.625, false);
+  assert.equal(level('chamber'), 0);
+  advance(1.25, true);
+  assert.ok(level('tower') < 1e-8);
+  const edgeFire = level('torches');
+  pos.z = 80;
+  advance(0.1, true);
+  assert.ok(level('torches') < edgeFire);
+  advance(1.25, false);
+  assert.equal(level('tower'), 0.18);
+  assert.equal(played.length, 5);
 });

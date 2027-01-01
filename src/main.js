@@ -1505,7 +1505,7 @@ async function initHusarSouls() {
     camState.pitch = gate.inside ? 0.18 : startingPitch();
     camState.pos.set(0, 2, player.pos.z + (gate.inside ? -2 : 1.4));
     camState.lookAt.set(0, 1.32, player.pos.z);
-    audio.playUiConfirm();
+    audio.playTowerDoor(gate.inside);
     hud.showBanner(gate.inside ? 'THORNWATCH • THE HIGH SEAT' : 'THORNWATCH ROAD', 1800);
   }
 
@@ -3345,6 +3345,7 @@ async function initHusarSouls() {
     hud.logCombatEvent(`☠ Slain ${enemy.name} (+${meterGain} Soul, +${purseGain} ◈)`, 'system');
     handleEliteOrBossKill(enemy);
     if (encounters.open && !gameState.practiceMode && gate.defeated(enemy)) {
+      audio.playTowerUnlock();
       hud.showBanner('THORNWATCH TOWER UNSEALED', 3600);
       hud.logCombatEvent('The guard has fallen. Approach the castle door to enter.', 'special');
     }
@@ -4698,6 +4699,7 @@ async function initHusarSouls() {
     });
 
     audio.updateSpatialAudio(dt, elapsed, {
+      insideTower: gate.inside,
       playerPos: player.pos,
       camYaw: camState.yaw,
       arena,
