@@ -29,4 +29,45 @@ Choose a battleground on the title screen, then open **Developer Tools → 3D Ed
 - Types in the same zone share its timer and living limit. Overlap separate zones for independent rates. Moving enemies still count against their original map and zone. Existing single-type layouts work without editing.
 - **Apply & save** restarts the timers. The first spawn waits for the full interval. The map limit (0–24) counts all living roamers. Lower limits prevent new arrivals and leave current fights intact. The ward pauses timers. Spawns need clear ground 15–50 m from the player and only one boss can be alive. While a boss is present, mixed zones can still spawn their non-boss types.
 - On **Thornwatch Road**, keep an enabled boss-only zone centred inside the dashed guard ring. The closest eligible zone to (0, 68) supplies the gate guard. Selecting both boss types randomizes the guard. Adding a regular or elite type makes that zone ineligible to guard the gate.
-- With custom zones enabled, a zero map limit or no enabled zones stops new spawns. Uncheck **Use custom zones** to restore random encounters without deleting zones. **Reset to defaults** clears the layout when saved. Neither mode affects waves or practice.
+- With custom zones enabled, a zero map limit or no enabled zones stops new spawns. Uncheck **Use custom zones** to restore random encounters without deleting zones. These settings affect only Open World.
+
+### Layout files and map defaults
+
+| Action | Effect |
+| --- | --- |
+| **Export JSON** | Downloads the current draft, including unsaved edits and disabled zones. Leaves the active game and saved default unchanged. |
+| **Import JSON** | Validates the file for the selected battleground, then previews it as a draft. You can cancel replacement of unsaved edits. |
+| **Apply & save** | Uses the draft for future spawns. The last applied layout loads when you return to this map. |
+| **Save as default** | Applies the draft and keeps a separate personal default for this map on this device. Later ordinary saves preserve that default. |
+| **Load default** | Previews the personal default, or the built-in layout if none is saved. Choose **Apply & save** to activate it. |
+| **Restore built-in** | After confirmation, removes this map’s personal default and active edits. Restores the game’s original settings immediately, including Thornwatch’s patrols on approach. |
+
+Each file covers one map. Select the same battleground on the destination device before importing. Personal defaults stay on the device. To copy one, load it, export it, then import it on the other device and choose **Save as default**.
+
+Version 1 uses the map IDs `citadel`, `highlands`, `tower` and `volcano`. Files are limited to 64 KiB. For example, this Ash Citadel layout can spawn two living enemies in a single zone.
+
+```json
+{
+  "format": "husar-souls/spawn-zones",
+  "version": 1,
+  "mapId": "citadel",
+  "settings": {
+    "custom": true,
+    "limit": 2,
+    "zones": [
+      {
+        "id": 1,
+        "types": ["cultist", "eliteElder"],
+        "enabled": true,
+        "x": 26,
+        "z": 0,
+        "radius": 12,
+        "interval": 10,
+        "limit": 2
+      }
+    ]
+  }
+}
+```
+
+Use whole metres for coordinates and radii, and whole game seconds for intervals. The importer validates the entire file before replacing the draft. Unknown enemy types, duplicate zone IDs, invalid limits and coordinates outside the map cause an error. The file excludes living enemies, countdowns and other maps’ layouts.

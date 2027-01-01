@@ -1,3 +1,5 @@
+import { downloadBlob } from '../assets/DownloadBlob.js';
+import { exportSpawnLayout, importSpawnLayout } from '../systems/SpawnLayoutFile.js';
 import { WORLD_MAPS } from '../scene/WorldMaps.js';
 import {
   CLEARANCE, ENEMY_TYPES, GUARD_RADIUS, MAX_INTERVAL, MAX_POPULATION, MAX_ZONES, gatePost, guardZone, spawnSettings,
@@ -15,6 +17,16 @@ export function createSpawnEditor(modal, options, resize) {
   let drawMap;
   let draft, selected, radius, dragging;
   let dirty = false;
+  let usingBuiltIn = false;
+  let revision = 0;
+  const status = (message, error = false) => {
+    get('status').classList.toggle('is-error', error);
+    get('status').textContent = message;
+  };
+  function showDefault() {
+    get('default-label').textContent = spawnStore.hasDefault ? 'Map default · Personal' : 'Map default · Built-in';
+    get('restore').hidden = !spawnStore.hasDefault;
+  }
   const current = () => draft.zones.find(zone => zone.id === selected);
   const field = name => form.elements.namedItem(name);
   const choices = Object.entries(ENEMY_TYPES).map(([type, name]) => {
@@ -71,8 +83,10 @@ export function createSpawnEditor(modal, options, resize) {
   }
 
   function normalizeDraft() {
+    revision++;
     dirty = true;
-    get('status').textContent = 'Unsaved changes';
+    usingBuiltIn = false;
+    status('Unsaved changes');
     draft = spawnSettings(draft, radius);
   }
 
@@ -99,10 +113,49 @@ export function createSpawnEditor(modal, options, resize) {
     selected = draft.zones[0]?.id;
     change();
   };
+  function replaceDraft(settings, message, builtIn = false) {
+    if (dirty && !window.confirm('Replace your unsaved spawn changes?')) return;
+    revision++;
+    draft = settings;
+    selected = draft.zones[0]?.id;
+    dirty = true;
+    usingBuiltIn = builtIn;
+    render();
+    status(message);
+  }
+
   get('reset').onclick = () => {
-    draft = spawnSettings(null, radius);
-    selected = undefined;
-    change();
+    replaceDraft(spawnStore.readDefault(), 'Default loaded. Apply to use it.', !spawnStore.hasDefault);
+  };
+
+  const fileInput = get('file');
+  get('import').onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    const map = arena.getWorldMap();
+    // Discard a late read after editing, leaving the workspace or selecting another file.
+    const request = ++revision;
+    try {
+      const layout = await importSpawnLayout(file, map, radius);
+      if (request !== revision || map !== arena.getWorldMap()) return;
+      replaceDraft(layout, 'Imported draft. Review before applying.');
+    } catch (error) {
+      if (request === revision) status(error.message, true);
+    }
+  };
+
+  get('export').onclick = () => {
+    if (!form.reportValidity()) return;
+    const map = arena.getWorldMap();
+    try {
+      const json = exportSpawnLayout(map, draft, radius);
+      downloadBlob(new Blob([json], { type: 'application/json' }), 'husar-souls-' + map + '-spawns.json');
+      status(dirty ? 'Draft exported. Changes are still unsaved.' : 'Layout exported.');
+    } catch (error) {
+      status(error.message, true);
+    }
   };
   list.onchange = () => { selected = Number(list.value); render(); };
   get('custom').onchange = e => { draft.custom = e.target.checked; change(); };
@@ -112,7 +165,7 @@ export function createSpawnEditor(modal, options, resize) {
       const types = choices.filter(input => input.checked).map(input => input.value);
       if (!types.length) {
         target.checked = true;
-        get('status').textContent = 'Choose another enemy type before removing the last one.';
+        status('Choose another enemy type before removing the last one.', true);
         return;
       }
       current().types = types;
@@ -123,12 +176,37 @@ export function createSpawnEditor(modal, options, resize) {
       : target.type === 'number' ? target.valueAsNumber : target.value;
     change();
   };
-  form.onsubmit = event => {
-    event.preventDefault();
-    const saved = spawnStore.save(draft);
+  function apply(asDefault = false) {
+    revision++;
+    const restore = usingBuiltIn && !asDefault;
+    const saved = restore ? spawnStore.restoreBuiltIn() : spawnStore.save(draft, { asDefault });
     onSave();
     dirty = false;
-    get('status').textContent = saved ? 'Applied and saved on this device.' : 'Applied for this session only. Storage unavailable.';
+    usingBuiltIn = restore;
+    showDefault();
+    if (!saved) status('Applied for this session only. Storage unavailable.', true);
+    else if (asDefault) status('Applied and saved as this map’s default.');
+    else status(restore ? 'Built-in layout restored.' : 'Applied and saved on this device.');
+  }
+
+  form.onsubmit = event => {
+    event.preventDefault();
+    apply();
+  };
+  get('make-default').onclick = () => {
+    if (!form.reportValidity()) return;
+    const name = WORLD_MAPS[arena.getWorldMap()].name;
+    if (spawnStore.hasDefault && !window.confirm(`Apply this layout and replace the saved default for ${name}?`)) return;
+    apply(true);
+  };
+  get('restore').onclick = () => {
+    const name = WORLD_MAPS[arena.getWorldMap()].name;
+    if (!window.confirm(`Restore the original ${name} layout now? This removes your saved default, active layout and any unsaved edits for this map.`)) return;
+    usingBuiltIn = true;
+    apply();
+    draft = spawnStore.read();
+    selected = draft.zones[0]?.id;
+    render();
   };
 
   function point(event) {
@@ -175,6 +253,7 @@ export function createSpawnEditor(modal, options, resize) {
   function leave() {
     if (panel.hidden) return true;
     if (dirty && !window.confirm('Discard unsaved spawn zone changes?')) return false;
+    revision++;
     show(false);
     resize();
     return true;
@@ -193,7 +272,9 @@ export function createSpawnEditor(modal, options, resize) {
     draft = spawnStore.read();
     selected = draft.zones[0]?.id;
     dirty = false;
-    get('status').textContent = '';
+    usingBuiltIn = spawnStore.prepopulate;
+    showDefault();
+    status('Imports open as drafts.');
     show(true);
     render();
   };

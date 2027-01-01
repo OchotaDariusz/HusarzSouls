@@ -81,31 +81,97 @@ const towerPatrols = {
   ],
 };
 
+/**
+ * Check a complete layout before accepting an external file or saved default.
+ * Regular v1 saves retain the more forgiving migration in spawnSettings().
+ */
+export function validateSpawnSettings(input, radius) {
+  const edge = Math.floor(radius - CLEARANCE.wall);
+  const check = (number, min, max, label) => {
+    if (!Number.isInteger(number) || number < min || number > max) {
+      throw new Error(`${label} must be a whole number from ${min} to ${max}.`);
+    }
+  };
+  if (typeof input?.custom !== 'boolean') throw new Error('Missing or invalid custom zone setting.');
+  check(input.limit, 0, MAX_POPULATION, 'Map limit');
+  if (!Array.isArray(input.zones) || input.zones.length > MAX_ZONES) {
+    throw new Error(`The layout must contain a list of up to ${MAX_ZONES} zones.`);
+  }
+  const ids = new Set();
+  for (const [i, zone] of input.zones.entries()) {
+    const label = `Zone ${i + 1}`;
+    if (!Number.isSafeInteger(zone?.id) || zone.id < 1 || ids.has(zone.id)) {
+      throw new Error(`${label} needs a unique positive ID.`);
+    }
+    ids.add(zone.id);
+    if (typeof zone.enabled !== 'boolean') throw new Error(`${label} needs an enabled flag.`);
+    const types = Object.hasOwn(zone, 'types') ? zone.types : [zone.type];
+    if (!Array.isArray(types) || !types.length || types.length > Object.keys(ENEMY_TYPES).length ||
+        types.some(type => typeof type !== 'string' || !Object.hasOwn(ENEMY_TYPES, type)) ||
+        new Set(types).size !== types.length || (Object.hasOwn(zone, 'type') && zone.type !== types[0])) {
+      throw new Error(`${label} has missing, conflicting or invalid enemy types.`);
+    }
+    if (!Number.isInteger(zone.x) || !Number.isInteger(zone.z) || Math.hypot(zone.x, zone.z) > edge) {
+      throw new Error(`${label} needs whole X and Z coordinates inside this map.`);
+    }
+    check(zone.radius, 3, edge, label + ' radius');
+    check(zone.interval, 1, MAX_INTERVAL, label + ' spawn interval');
+    check(zone.limit, 1, MAX_POPULATION, label + ' limit');
+  }
+  return spawnSettings(input, radius);
+}
+
 export function createSpawnStore(arena) {
   const cache = new Map();
-  const defaults = new Set();
   const key = () => 'husar_spawns_v1_' + arena.getWorldMap();
   const normalize = value => spawnSettings(value, arena.getWaveRadius(20));
+  const builtIn = () => arena.getWorldMap() === 'tower' ? towerPatrols : null;
+
+  function entry() {
+    const id = key();
+    if (!cache.has(id)) {
+      let saved, mapDefault;
+      try { saved = JSON.parse(localStorage.getItem(id)); } catch { /* Session only */ }
+      if (saved?.mapDefault) {
+        try {
+          mapDefault = validateSpawnSettings(saved.mapDefault, arena.getWaveRadius(20));
+        } catch { /* Keep the active layout if its separate default is damaged. */ }
+      }
+      const active = Array.isArray(saved?.zones) ? normalize(saved) : null;
+      cache.set(id, { active, mapDefault });
+    }
+    return cache.get(id);
+  }
+
   return {
     read() {
-      if (!cache.has(key())) {
-        let saved;
-        try { saved = JSON.parse(localStorage.getItem(key())); } catch { /* Session only */ }
-        if (saved == null && arena.getWorldMap() === 'tower') {
-          defaults.add(key());
-          saved = towerPatrols;
-        }
-        cache.set(key(), normalize(saved));
-      }
-      return normalize(cache.get(key()));
+      const { active, mapDefault } = entry();
+      return normalize(active ?? mapDefault ?? builtIn());
     },
-    get prepopulate() { return defaults.has(key()); },
-    save(value) {
-      defaults.delete(key());
-      const settings = normalize(value);
-      cache.set(key(), settings);
+    readDefault: () => normalize(entry().mapDefault ?? builtIn()),
+    get hasDefault() { return Boolean(entry().mapDefault); },
+    get prepopulate() {
+      const { active, mapDefault } = entry();
+      return arena.getWorldMap() === 'tower' && !active && !mapDefault;
+    },
+    // Store both snapshots in a single write. Keep the v1 active fields at the
+    // top level, and never let a later ordinary save replace the map default.
+    save(value, { asDefault = false } = {}) {
+      const active = normalize(value);
+      const mapDefault = asDefault ? active : entry().mapDefault;
+      cache.set(key(), { active, mapDefault });
       try {
-        localStorage.setItem(key(), JSON.stringify(settings));
+        localStorage.setItem(key(), JSON.stringify({ ...active, mapDefault }));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    // Removing the override also restores the original instant tower patrols.
+    restoreBuiltIn() {
+      cache.set(key(), { active: null, mapDefault: null });
+      try {
+        localStorage.removeItem(key());
         return true;
       } catch {
         return false;
