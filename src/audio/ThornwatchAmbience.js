@@ -4,6 +4,8 @@ import { createSoundBank } from './SoundBank.js';
 export const roadFiles = {
   ruins: ['world/thornwatch-ruins.wav'], // vOmf0NBsxUGhBU3zat1N
   forest: ['world/thornwatch-forest.wav'], // 0TiKstBF2QtVWCGOcEJn
+  chamber: ['world/thornwatch-chamber.wav'], // rTZuyzZlIFnudgMAMye7
+  torches: ['world/thornwatch-torches.wav'], // HuJ0La4CMj899IQ1Uc3S
   tower: ['world/thornwatch-tower.wav'], // 1suJ44wXh673BqxSCkUz
 };
 
@@ -14,11 +16,21 @@ function proximity(distance, inner, outer) {
   return t * t * (3 - 2 * t);
 }
 
-export function roadMix({ x, z }) {
+export function roadMix({ x, z }, interior = 0) {
   const ruins = proximity(Math.hypot(x, z), 9, 27);
   const tower = proximity(Math.hypot(x, z - TOWER_Z), 13, 32);
   // Equal power for uncorrelated recordings. The two landmark discs never overlap.
-  return { ruins: Math.sqrt(ruins), forest: Math.sqrt(1 - ruins - tower), tower: Math.sqrt(tower) };
+  const outside = Math.cos(interior * Math.PI / 2);
+  const inside = Math.sin(interior * Math.PI / 2);
+  // Fire comes forward near the perimeter sconces. Keep the total interior power steady.
+  const fire = 0.32 + 0.24 * (1 - proximity(Math.hypot(x, z - TOWER_Z), 1, 4.5));
+  return {
+    ruins: outside * Math.sqrt(ruins),
+    forest: outside * Math.sqrt(1 - ruins - tower),
+    tower: outside * Math.sqrt(tower),
+    chamber: inside * Math.sqrt(1 - fire * fire),
+    torches: inside * fire,
+  };
 }
 
 export function createThornwatchAmbience(ctx, spatialGain) {
@@ -26,6 +38,8 @@ export function createThornwatchAmbience(ctx, spatialGain) {
   wind.connect(spatialGain);
   let loading = null;
   let layers = null;
+  let interior = 0;
+  let lastTime = ctx.currentTime;
 
   async function load() {
     const bank = createSoundBank(ctx, spatialGain, null, roadFiles);
@@ -33,12 +47,17 @@ export function createThornwatchAmbience(ctx, spatialGain) {
     return Object.keys(roadFiles).map(cue => ({ cue, node: bank.loop(cue, spatialGain, 0) }));
   }
 
-  function update(active, position) {
+  function update(active, position, inside = false) {
+    // Follow the audio clock through hit-stop. Reversing at the threshold continues
+    // from the current blend without restarting either recording.
+    const step = (ctx.currentTime - lastTime) / 1.25;
+    lastTime = ctx.currentTime;
+    interior = active && inside ? Math.min(1, interior + step) : Math.max(0, interior - step);
     if (active && !loading) {
       loading = load().then(result => { layers = result; });
     }
     if (!layers) return;
-    const mix = active ? roadMix(position) : null;
+    const mix = active ? roadMix(position, interior) : null;
     let power = 0;
     for (const { cue, node } of layers) {
       if (!node) continue;

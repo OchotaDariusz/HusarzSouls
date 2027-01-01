@@ -561,7 +561,7 @@ export function createCombatAudio(vfxBudget = null) {
     }, Math.ceil((dur + 0.25) * 1000));
   }
 
-  function updateSpatialAudio(dt, elapsed, { playerPos, camYaw, arena, enemies = [], paused = false } = {}) {
+  function updateSpatialAudio(dt, elapsed, { playerPos, camYaw, arena, enemies = [], paused = false, insideTower = false } = {}) {
     if (!ctx || !initialized || !playerPos) return;
     const now = ctx.currentTime;
 
@@ -578,7 +578,7 @@ export function createCombatAudio(vfxBudget = null) {
       spatialGain.gain.setTargetAtTime(0.88, now, 0.1);
     }
 
-    roadAmbience.update(arena?.getWorldMap?.() === 'tower', playerPos);
+    roadAmbience.update(arena?.getWorldMap?.() === 'tower', playerPos, insideTower);
     const visualRadius = arena?.getVisualRadius ? arena.getVisualRadius() : arena?.arenaRadius || 34.0;
 
     // 1. Update Coordinate-Based Spatial Wind Emitters (outer rim, gates & tree groves)
@@ -616,7 +616,7 @@ export function createCombatAudio(vfxBudget = null) {
       const prox = Math.max(0.18, Math.min(1.0, 1.0 - (dist - 4) / 28));
       const gust = 0.58 + 0.42 * Math.sin(elapsed * 0.55 + we.phase) * Math.cos(elapsed * 0.29 + i);
       we.filter.frequency.setTargetAtTime(210 + gust * 310 + prox * 120, now, 0.12);
-      we.gain.gain.setTargetAtTime((0.09 + gust * 0.14) * prox, now, 0.12);
+      we.gain.gain.setTargetAtTime(insideTower ? 0 : (0.09 + gust * 0.14) * prox, now, insideTower ? 0.3 : 0.12);
     }
 
     // 2. Update Pooled Fire Crackle Emitters (Burning Ember Hazard Zones + Central Bonfire)
@@ -684,7 +684,7 @@ export function createCombatAudio(vfxBudget = null) {
 
     // 3. Periodic Distant Hollow Groans anchored to distant enemy or outer ruin coordinates
     groanTimer -= dt;
-    if (groanTimer <= 0) {
+    if (!insideTower && groanTimer <= 0) {
       groanTimer = 4.0 + Math.random() * 4.5;
       const groanCandidates = [];
 
@@ -797,6 +797,14 @@ export function createCombatAudio(vfxBudget = null) {
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
+  }
+
+  function playTowerUnlock() {
+    if (!muted) samples?.play('towerUnlock', 0.82);
+  }
+
+  function playTowerDoor(entering) {
+    if (!muted) samples?.play('towerDoor', entering ? 0.34 : 0.31, entering ? 1 : 0.94);
   }
 
   function playUiConfirm() {
@@ -2189,6 +2197,8 @@ export function createCombatAudio(vfxBudget = null) {
     setMuted,
     isMuted,
     playUiConfirm,
+    playTowerUnlock,
+    playTowerDoor,
     playEnemyWindup,
     playBossStrike,
     updateFootsteps,

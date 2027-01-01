@@ -31,6 +31,8 @@ export const effectFiles = {
   halvar: ['npcs/halvar.wav'], // PkE8KBpC5ycBtxmuy0rs
   vespera: ['npcs/vespera.wav'], // ZB3cA0OmNqzxLL5HXCfn
   torin: ['npcs/torin.wav'], // loEKecNM3Lyaq6HROmJL
+  towerUnlock: ['world/thornwatch-unlock.wav'], // LgJGjUWmQh1iX52KQZV8
+  towerDoor: ['world/thornwatch-door.wav'], // hBCQxF0s8JfnmR7BLskQ
   wind: ['world/wind.wav'], // qnfIMXCFxtyjuYberJ1n
   fire: ['world/fire.wav'], // e3G6pRjfa8TTVA444vW5
   confirm: ['ui/confirm.wav'], // aIsdlLnFOAmFhDp2bLB4
