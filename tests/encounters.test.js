@@ -176,3 +176,12 @@ test('custom zones create real elite roamers on every map and can revert to auto
   assert.equal(enemyManager.enemies.length, 2);
   assert.equal(enemyManager.enemies[1].zoneId, null);
 });
+
+test('late wave restoration preserves progression and stops building rings at the map edge', t => {
+  const arena = createHeadlessArena(t);
+  const expected = arena.getOpenWorldHazards();
+  arena.setWaveExpansion(10000);
+  assert.equal(arena.getCurrentWaveExpansion(), 10000);
+  assert.deepEqual(arena.hazards.map(({ x, z, radius, type }) => ({ x, z, radius, type })), expected);
+  assert.equal(arena.preloadWaveExpansion(10001), false);
+});

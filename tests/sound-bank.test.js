@@ -91,7 +91,7 @@ test('one-shots alternate, pan, release slots and stop on mute without restartin
   assert.ok(!played[0].stopped);
 });
 
-test('slow motion retimes active and new combat voices and leaves UI playback alone', async () => {
+test('slow motion, pause and room changes retime or stop combat voices without affecting UI', async () => {
   const { ctx, output, played } = audioFixture();
   const bank = createSoundBank(ctx, output, null, { hit: ['a'], confirm: ['b'] }, async p => p);
   await bank.ready;
@@ -108,9 +108,14 @@ test('slow motion retimes active and new combat voices and leaves UI playback al
   bank.play('hit', 0.7, 0.9);
   assert.equal(played[2].playbackRate.value, 0.9 * 0.6);
   played[2].playbackRate.setTargetAtTime = smooth;
+  bank.setTimeScale(0);
+  assert.deepEqual(played.map(source => source.playbackRate.value), [0, 1, 0]);
   bank.setTimeScale(1);
   assert.equal(played[0].playbackRate.value, 1.2);
   assert.equal(played[2].playbackRate.value, 0.9);
+  bank.stopCombatVoices();
+  assert.ok(played[0].stopped && played[2].stopped);
+  assert.ok(!played[1].stopped);
 });
 
 test('knight vocals interrupt each other without cutting weapon or armor audio', async () => {

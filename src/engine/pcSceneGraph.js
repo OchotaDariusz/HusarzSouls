@@ -8,6 +8,7 @@ import { PlaneGeometry } from './pcGeometry.js';
 import { LoopRepeat, SpriteMaterial } from './pcMaterials.js';
 
 let _nextObjId = 1;
+let _nextSyncId = 1;
 
 // Shared scratch objects to avoid per-frame GC allocations in scene graph hot paths
 const _sgVecA = new Vector3();
@@ -208,7 +209,7 @@ export class Object3D {
     return this._pcEntity;
   }
 
-  syncToPlayCanvas(app, parentEntity, inheritedVisible = true, cameraObj = null, shadowsEnabled = true) {
+  syncToPlayCanvas(app, parentEntity, inheritedVisible = true, cameraObj = null, shadowsEnabled = true, syncId = _nextSyncId++) {
     const entity = this.ensurePlayCanvasEntity(app);
     if (entity.parent !== parentEntity) {
       if (entity.parent) entity.parent.removeChild(entity);
@@ -219,19 +220,21 @@ export class Object3D {
     if (entity.enabled !== active) entity.enabled = active;
     if (!active) return;
 
-    entity.setLocalPosition(this.position.x, this.position.y, this.position.z);
-    entity.setLocalRotation(this.quaternion._pc);
-    entity.setLocalScale(this.scale.x, this.scale.y, this.scale.z);
+    // PlayCanvas setters dirty the entire subtree even for unchanged transforms.
+    // Compare the actual entity so camera-facing sprites and lights still reset.
+    if (!entity.getLocalPosition().equals(this.position._pc)) entity.setLocalPosition(this.position._pc);
+    if (!entity.getLocalRotation().equals(this.quaternion._pc)) entity.setLocalRotation(this.quaternion._pc);
+    if (!entity.getLocalScale().equals(this.scale._pc)) entity.setLocalScale(this.scale._pc);
 
     if (this.isLOD && this.autoUpdate !== false && cameraObj) {
       this.update(cameraObj);
     }
 
-    this._syncComponent(app, entity, cameraObj, shadowsEnabled);
+    this._syncComponent(app, entity, cameraObj, shadowsEnabled, syncId);
 
     const children = this.children;
     for (let i = 0; i < children.length; i++) {
-      children[i].syncToPlayCanvas(app, entity, active, cameraObj, shadowsEnabled);
+      children[i].syncToPlayCanvas(app, entity, active, cameraObj, shadowsEnabled, syncId);
     }
   }
 
@@ -306,7 +309,7 @@ export class Mesh extends Object3D {
     return Array.isArray(this.material) ? this.material[0] : this.material;
   }
 
-  _syncComponent(app, entity) {
+  _syncComponent(app, entity, cameraObj, shadowsEnabled, syncId) {
     const device = app.graphicsDevice;
     const mat = this._getPrimaryMaterial();
     if (!this.geometry || !mat) {
@@ -316,7 +319,7 @@ export class Mesh extends Object3D {
 
     const pcMesh = this.geometry.getPlayCanvasMesh(device, { dynamic: Boolean(this.userData?.dynamicGeometry) });
     if (!pcMesh) return;
-    const pcMat = mat.toPlayCanvasMaterial(device);
+    const pcMat = mat.toPlayCanvasMaterial(device, syncId);
 
     if (!this._pcMeshInstance || this._lastPcMesh !== pcMesh || this._lastPcMat !== pcMat) {
       if (this._pcMeshInstance) {
@@ -343,7 +346,7 @@ export class Mesh extends Object3D {
     mi.cull = this.frustumCulled !== false;
     mi.renderStyle = mat.wireframe ? pc.RENDERSTYLE_WIREFRAME : pc.RENDERSTYLE_SOLID;
     mi.drawOrder = this.renderOrder || 0;
-    mi.receiveShadow = this.receiveShadow;
+    mi.receiveShadows = this.receiveShadow;
     mi.castShadows = this.castShadow;
     if (entity.render) {
       entity.render.enabled = true;
@@ -409,7 +412,7 @@ export class SkinnedMesh extends Mesh {
     return target.copy(out).applyMatrix4(this.bindMatrixInverse);
   }
 
-  _syncComponent(app, entity) {
+  _syncComponent(app, entity, cameraObj, shadowsEnabled, syncId) {
     const device = app.graphicsDevice;
     const mat = this._getPrimaryMaterial();
     if (!this.geometry || !mat) return;
@@ -533,7 +536,7 @@ export class SkinnedMesh extends Mesh {
       this._skinPoseDirty = false;
     }
 
-    const pcMat = mat.toPlayCanvasMaterial(device);
+    const pcMat = mat.toPlayCanvasMaterial(device, syncId);
     if (!this._pcMeshInstance || this._lastPcMesh !== pcMesh || this._lastPcMat !== pcMat) {
       if (this._pcMeshInstance) {
         this._pcMeshInstance.mesh = pcMesh;
@@ -601,12 +604,12 @@ export class InstancedMesh extends Mesh {
     return matrix;
   }
 
-  _syncComponent(app, entity) {
+  _syncComponent(app, entity, cameraObj, shadowsEnabled, syncId) {
     const device = app.graphicsDevice;
     const mat = this._getPrimaryMaterial();
     if (!this.geometry || !mat || this.count <= 0) return;
 
-    const pcMat = mat.toPlayCanvasMaterial(device);
+    const pcMat = mat.toPlayCanvasMaterial(device, syncId);
 
     // Batch all instances into a single merged pc.Mesh (1 entity, 1 draw call!)
     if (!this._mergedPcMesh || this.instanceMatrix.needsUpdate || this._lastSrcGeo !== this.geometry) {
@@ -641,7 +644,7 @@ export class InstancedMesh extends Mesh {
     if (this._pcMeshInstance) {
       this._pcMeshInstance.renderStyle = mat.wireframe ? pc.RENDERSTYLE_WIREFRAME : pc.RENDERSTYLE_SOLID;
       this._pcMeshInstance.castShadows = this.castShadow;
-      this._pcMeshInstance.receiveShadow = this.receiveShadow;
+      this._pcMeshInstance.receiveShadows = this.receiveShadow;
       this._pcMeshInstance.cull = this.frustumCulled !== false;
     }
     if (entity.render) {
@@ -749,8 +752,8 @@ export class Points extends Object3D {
         receiveShadows: false,
       });
     } else {
-      this._pcMeshInstance.mesh = pcMesh;
-      this._pcMeshInstance.material = pcMat;
+      if (this._pcMeshInstance.mesh !== pcMesh) this._pcMeshInstance.mesh = pcMesh;
+      if (this._pcMeshInstance.material !== pcMat) this._pcMeshInstance.material = pcMat;
     }
     this._pcMeshInstance.cull = false;
     this._pcMeshInstance.drawOrder = this.renderOrder || 10;
@@ -781,7 +784,7 @@ export class Sprite extends Object3D {
         receiveShadows: false,
       });
     } else {
-      this._pcMeshInstance.material = pcMat;
+      if (this._pcMeshInstance.material !== pcMat) this._pcMeshInstance.material = pcMat;
     }
     this._pcMeshInstance.cull = false;
     this._pcMeshInstance.drawOrder = this.renderOrder || 12;
@@ -818,8 +821,8 @@ export class LineSegments extends Object3D {
         receiveShadows: false,
       });
     } else {
-      this._pcMeshInstance.mesh = pcMesh;
-      this._pcMeshInstance.material = pcMat;
+      if (this._pcMeshInstance.mesh !== pcMesh) this._pcMeshInstance.mesh = pcMesh;
+      if (this._pcMeshInstance.material !== pcMat) this._pcMeshInstance.material = pcMat;
     }
     this._pcMeshInstance.cull = false;
   }

@@ -358,6 +358,7 @@ export function buildCitadelArena(scene) {
   const BASE_ARENA_RADIUS = 34.0;
   const RADIUS_STEP_PER_WAVE = 8.0;
   const FULL_MAP_RADIUS = 92.0;
+  const LAST_TERRAIN_WAVE = 1 + Math.floor((FULL_MAP_RADIUS - BASE_ARENA_RADIUS) / RADIUS_STEP_PER_WAVE);
   const BASE_FOG_DENSITY_CITADEL = 0.0175;
   const BASE_FOG_DENSITY_HIGHLANDS = 0.0068;
 
@@ -1801,8 +1802,7 @@ ${grassMixBlock}
 
   function getOpenWorldHazards() {
     if (activeWorldMap === 'tower') return [];
-    const count = Math.floor((FULL_MAP_RADIUS - BASE_ARENA_RADIUS) / RADIUS_STEP_PER_WAVE);
-    return Array.from({ length: count }, (_, i) => hazardLayout(i + 2)).flat();
+    return Array.from({ length: LAST_TERRAIN_WAVE - 1 }, (_, i) => hazardLayout(i + 2)).flat();
   }
 
   function buildExpansionRing(waveIndex, { staged = false } = {}) {
@@ -1980,7 +1980,7 @@ ${grassMixBlock}
     const targetWave = Math.max(2, Math.floor(waveNum));
     if (targetWave <= currentExpandedWave) return false;
     if (preloadedExpansionRings.has(targetWave)) return true;
-    if (BASE_ARENA_RADIUS + (targetWave - 1) * RADIUS_STEP_PER_WAVE > FULL_MAP_RADIUS) {
+    if (targetWave > LAST_TERRAIN_WAVE) {
       return false;
     }
     buildExpansionRing(targetWave, { staged: true });
@@ -2280,15 +2280,15 @@ ${grassMixBlock}
       return false;
     }
 
-    for (let w = currentExpandedWave + 1; w <= clampedWave; w++) {
-      if (BASE_ARENA_RADIUS + (w - 1) * RADIUS_STEP_PER_WAVE <= FULL_MAP_RADIUS) {
-        const preloaded = preloadedExpansionRings.get(w);
-        if (preloaded) {
-          preloadedExpansionRings.delete(w);
-          activateRingRecord(preloaded);
-        } else {
-          buildExpansionRing(w);
-        }
+    // Restoring a late Soul Echo can skip many waves beyond the final ring.
+    const lastRing = Math.min(clampedWave, LAST_TERRAIN_WAVE);
+    for (let w = currentExpandedWave + 1; w <= lastRing; w++) {
+      const preloaded = preloadedExpansionRings.get(w);
+      if (preloaded) {
+        preloadedExpansionRings.delete(w);
+        activateRingRecord(preloaded);
+      } else {
+        buildExpansionRing(w);
       }
     }
 

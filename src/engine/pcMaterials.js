@@ -264,6 +264,7 @@ function copyCommonMatProps(dst, src) {
   dst.polygonOffsetUnits = src.polygonOffsetUnits;
   dst.userData = { ...src.userData };
   dst.pcShaderHook = src.pcShaderHook;
+  dst.pcShaderUpdate = src.pcShaderUpdate;
   dst.pcShaderKey = src.pcShaderKey;
 }
 
@@ -287,6 +288,7 @@ export class Material {
     this.fog = params.fog ?? true;
     this.userData = {};
     this.pcShaderHook = params.pcShaderHook || null;
+    this.pcShaderUpdate = params.pcShaderUpdate || null;
     this.pcShaderKey = params.pcShaderKey || null;
     this.version = 1;
     this._pcMats = new WeakMap();
@@ -312,14 +314,20 @@ export class Material {
     return m;
   }
 
-  toPlayCanvasMaterial(device) {
+  toPlayCanvasMaterial(device, syncId) {
     let pcMat = this._pcMats.get(device);
     if (!pcMat) {
       pcMat = new pc.StandardMaterial();
       this._pcMats.set(device, pcMat);
       this._pcMatList.add(pcMat);
     }
+    // Hundreds of static meshes can share one material. Sync it once per
+    // traversal, including warmup. Standalone calls still refresh immediately.
+    if (syncId !== undefined && pcMat._husarSyncId === syncId && pcMat._lastMatVersion === this.version) {
+      return pcMat;
+    }
     this._syncPlayCanvasStandard(device, pcMat);
+    pcMat._husarSyncId = syncId;
     return pcMat;
   }
 

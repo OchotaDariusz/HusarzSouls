@@ -65,7 +65,9 @@
       return isModel ? 'world:shape' : 'world:rock';
     }
 
-    if (hasAnyToken(norm, ['world', 'map', 'terrain', 'arena', 'landscape', 'ground', 'surface', 'floor', 'citadel', 'level'])) {
+    // "map" is also a PBR channel suffix (e.g. regent_normal_map.png).
+    if ((isModel && norm.includes('map')) ||
+        hasAnyToken(norm, ['world', 'terrain', 'arena', 'landscape', 'ground', 'surface', 'floor', 'citadel', 'level'])) {
       return isModel ? 'world:shape' : 'world:rock';
     }
 
@@ -111,11 +113,8 @@
     if (hasAnyToken(norm, ['bump', 'height', 'disp', 'displacement'])) return 'bump';
     if (hasAnyToken(norm, ['emissive', 'emission', 'glow', 'emi'])) return 'emissive';
     if (hasAnyToken(norm, ['ao', 'ambient', 'occlusion'])) return 'ao';
-    if (hasAnyToken(norm, ['albedo', 'diffuse', 'basecolor', 'base', 'color', 'col', 'diff', 'tex'])) {
-      return 'color';
-    }
-
-    // Check compact suffixes like _n, _r, _m, _b, _c
+    // Check compact suffixes before defaulting to color. A character name
+    // such as "colossus" can itself contain a color abbreviation.
     const parts = norm.split(' ');
     const last = parts[parts.length - 1] || '';
     if (last === 'n') return 'normal';
@@ -639,6 +638,7 @@
         const res = await fetch(url);
         if (!res.ok) return null;
         const manifest = await res.json();
+        if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
         await applyManifestAsset(manifest);
         return manifest;
       } catch (err) {

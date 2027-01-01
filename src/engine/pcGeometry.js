@@ -348,7 +348,6 @@ export class BufferGeometry {
     if (!posAttr || posAttr.count === 0) return null;
 
     const primitiveType = opts.primitiveType ?? this.drawMode ?? pc.PRIMITIVE_TRIANGLES;
-    const isDynamic = Boolean(opts.dynamic);
     let entry = this._pcMeshes.get(device);
 
     const colAttr = this.attributes.color;
@@ -358,50 +357,68 @@ export class BufferGeometry {
     const customAT = this.attributes.aT;
     const customASide = this.attributes.aSide;
 
-    const sig = `${posAttr.count}|${nrmAttr ? 1 : 0}|${uvAttr ? 1 : 0}|${colAttr ? colAttr.itemSize : 0}|${indexAttr ? indexAttr.count : 0}|${customAT ? 1 : 0}|${customASide ? 1 : 0}|${primitiveType}`;
-
-    if (entry && entry.sig === sig) {
+    // Compare the layout directly. A shared mesh may be requested hundreds of
+    // times per frame. Attribute replacements can start at the same version.
+    if (entry && entry.count === posAttr.count && entry.primitiveType === primitiveType &&
+        entry.normal === Boolean(nrmAttr) && entry.uv === Boolean(uvAttr) &&
+        entry.colorSize === (colAttr?.itemSize ?? 0) && entry.indices === (indexAttr?.count ?? 0) &&
+        entry.ribbon === Boolean(customAT) && entry.side === Boolean(customASide)) {
       const mesh = entry.mesh;
-      const dirtyPos = entry.posVer !== posAttr.version;
-      const dirtyNrm = nrmAttr && entry.nrmVer !== nrmAttr.version;
-      const dirtyUv = uvAttr && entry.uvVer !== uvAttr.version;
-      const dirtyCol = colAttr && entry.colVer !== colAttr.version;
-      const dirtyIdx = indexAttr && entry.idxVer !== indexAttr.version;
+      const dirtyPos = entry.posAttr !== posAttr || entry.posVer !== posAttr.version;
+      const dirtyNrm = nrmAttr && (entry.nrmAttr !== nrmAttr || entry.nrmVer !== nrmAttr.version);
+      const dirtyUv = uvAttr && (entry.uvAttr !== uvAttr || entry.uvVer !== uvAttr.version);
+      const dirtyCol = colAttr && (entry.colAttr !== colAttr || entry.colVer !== colAttr.version);
+      const dirtyIdx = indexAttr && (entry.indexAttr !== indexAttr || entry.idxVer !== indexAttr.version);
+      const dirtyRibbon = customAT && (entry.customAT !== customAT || entry.aTVer !== customAT.version ||
+        entry.customASide !== customASide || entry.sideVer !== customASide?.version);
 
-      if (!dirtyPos && !dirtyNrm && !dirtyUv && !dirtyCol && !dirtyIdx) {
+      if (!dirtyPos && !dirtyNrm && !dirtyUv && !dirtyCol && !dirtyIdx && !dirtyRibbon) {
         return mesh;
       }
 
-      const usage = isDynamic ? pc.BUFFER_DYNAMIC : pc.BUFFER_STATIC;
       if (dirtyPos && !opts.overridePositions) {
         mesh.setPositions(posAttr.array);
+        entry.posAttr = posAttr;
         entry.posVer = posAttr.version;
       }
       if (dirtyNrm) {
         mesh.setNormals(nrmAttr.array);
+        entry.nrmAttr = nrmAttr;
         entry.nrmVer = nrmAttr.version;
       }
       if (dirtyUv) {
         mesh.setUvs(0, uvAttr.array);
+        entry.uvAttr = uvAttr;
         entry.uvVer = uvAttr.version;
       }
       if (dirtyCol) {
         mesh.setColors32(_toColors32(colAttr, posAttr.count));
+        entry.colAttr = colAttr;
         entry.colVer = colAttr.version;
       }
       if (dirtyIdx) {
         mesh.setIndices(indexAttr.array);
+        entry.indexAttr = indexAttr;
         entry.idxVer = indexAttr.version;
       }
-      if (customAT && entry.aTVer !== customAT.version) {
+      if (dirtyRibbon) {
         mesh.setUvs(1, _packRibbonUv1(customAT, customASide, posAttr.count));
+        entry.customAT = customAT;
         entry.aTVer = customAT.version;
+        entry.customASide = customASide;
+        entry.sideVer = customASide?.version;
       }
       mesh.update(primitiveType, true);
-      if (usage === pc.BUFFER_DYNAMIC && mesh.vertexBuffer) {
-        // Already updated above
-      }
       return mesh;
+    }
+
+    // Adding and undoing paint changes the vertex layout. Only reclaim old
+    // layouts after all instances have switched away from their buffers.
+    for (const old of this._pcMeshList) {
+      if (old.device === device && old.refCount === 0) {
+        old.destroy();
+        this._pcMeshList.delete(old);
+      }
     }
 
     // Build fresh PlayCanvas Mesh
@@ -438,7 +455,16 @@ export class BufferGeometry {
 
     entry = {
       mesh,
-      sig,
+      count: posAttr.count,
+      primitiveType,
+      normal: Boolean(nrmAttr),
+      uv: Boolean(uvAttr),
+      colorSize: colAttr?.itemSize ?? 0,
+      indices: indexAttr?.count ?? 0,
+      ribbon: Boolean(customAT),
+      side: Boolean(customASide),
+      posAttr, nrmAttr, uvAttr, colAttr, indexAttr, customAT, customASide,
+      sideVer: customASide?.version,
       posVer: posAttr.version,
       nrmVer: nrmAttr ? nrmAttr.version : -1,
       uvVer: uvAttr ? uvAttr.version : -1,

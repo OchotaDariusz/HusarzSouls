@@ -1,3 +1,4 @@
+import { createFireSources, nearestWindAnchor } from './SpatialSources.js';
 import { bossSound, footfallSound, guardSound, impactSound, warningSound } from './CombatMix.js';
 import { createThornwatchAmbience } from './ThornwatchAmbience.js';
 import { createSoundBank } from './SoundBank.js';
@@ -30,7 +31,10 @@ export function createCombatAudio(vfxBudget = null) {
 
   const windEmitters = [];
   const fireEmitters = [];
+  const fires = createFireSources(5);
   const npcAudioStates = new Map();
+  const npcEntries = [];
+  const byDistance = (a, b) => a.dist - b.dist;
   let globalNpcVoiceCooldown = 0;
   let groanTimer = 2.6;
   let sharedCrackleNoiseBuf = null;
@@ -251,7 +255,7 @@ export function createCombatAudio(vfxBudget = null) {
     }
 
     // 5 Pooled Coordinate-Based Fire Emitters (Ember Hazards + Central Bonfire)
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < fires.slots.length; i++) {
       const bedSrc = ctx.createBufferSource();
       bedSrc.buffer = createNoiseBuffer(2.2 + i * 0.3);
       bedSrc.loop = true;
@@ -582,16 +586,7 @@ export function createCombatAudio(vfxBudget = null) {
     const visualRadius = arena?.getVisualRadius ? arena.getVisualRadius() : arena?.arenaRadius || 34.0;
 
     // 1. Update Coordinate-Based Spatial Wind Emitters (outer rim, gates & tree groves)
-    const treeAnchors = [];
-    if (arena?.obstacles) {
-      for (const obs of arena.obstacles) {
-        if (obs.kind === 'tree' || obs.kind === 'gate') {
-          const dSq = (obs.x - playerPos.x) ** 2 + (obs.z - playerPos.z) ** 2;
-          treeAnchors.push({ x: obs.x, z: obs.z, dSq });
-        }
-      }
-      treeAnchors.sort((a, b) => a.dSq - b.dSq);
-    }
+    const anchor = insideTower ? null : nearestWindAnchor(arena?.obstacles ?? [], playerPos);
 
     for (let i = 0; i < windEmitters.length; i++) {
       const we = windEmitters[i];
@@ -600,9 +595,9 @@ export function createCombatAudio(vfxBudget = null) {
       let wy = 2.0;
 
       // Anchor first wind emitter to nearest outer tree/archway when expanded, others to perimeter frontier gusts
-      if (i === 0 && treeAnchors.length > 0 && treeAnchors[0].dSq < 26 * 26) {
-        wx = treeAnchors[0].x;
-        wz = treeAnchors[0].z;
+      if (i === 0 && anchor) {
+        wx = anchor.x;
+        wz = anchor.z;
         wy = 2.6;
       } else {
         const driftAngle = we.baseAngle + Math.sin(elapsed * 0.14 + we.phase) * 0.22;
@@ -620,48 +615,27 @@ export function createCombatAudio(vfxBudget = null) {
     }
 
     // 2. Update Pooled Fire Crackle Emitters (Burning Ember Hazard Zones + Central Bonfire)
-    const fireCoords = [];
-    if (fireLoop && !arena?.bonfirePos) fireLoop.gain.setTargetAtTime(0, now, 0.15);
-    if (arena?.bonfirePos) {
-      const bx = arena.bonfirePos.x;
-      const bz = arena.bonfirePos.z;
-      const distSq = (bx - playerPos.x) ** 2 + (bz - playerPos.z) ** 2;
-      if (fireLoop) {
-        setPannerPosition(firePanner, bx, 0.45, bz, now);
-        const proximity = Math.max(0, 1 - Math.sqrt(distSq) / 22);
-        fireLoop.gain.setTargetAtTime(0.35 * proximity, now, 0.12);
-      } else if (distSq <= 22 * 22) {
-        fireCoords.push({ x: bx, y: 0.45, z: bz, distSq, intensity: 0.72, isHearth: true });
+    const hearth = arena?.bonfirePos;
+    if (fireLoop) {
+      let proximity = 0;
+      if (hearth) {
+        setPannerPosition(firePanner, hearth.x, 0.45, hearth.z, now);
+        proximity = Math.max(0, 1 - Math.hypot(hearth.x - playerPos.x, hearth.z - playerPos.z) / 22);
       }
+      fireLoop.gain.setTargetAtTime(0.35 * proximity, now, 0.12);
     }
-    if (arena?.hazards) {
-      for (const h of arena.hazards) {
-        if (h.type !== 'embers') continue;
-        if (h.ringRef && h.ringRef.riseProgress < 0.45) continue;
-        const distSq = (h.x - playerPos.x) ** 2 + (h.z - playerPos.z) ** 2;
-        if (distSq <= 22 * 22) {
-          fireCoords.push({
-            x: h.x,
-            y: 0.35,
-            z: h.z,
-            distSq,
-            intensity: 1.0 + (h.triggerFlash || 0) * 0.5,
-            isHearth: false,
-          });
-        }
-      }
-    }
-    fireCoords.sort((a, b) => a.distSq - b.distSq);
+    const fireCount = fires.select(playerPos, fireLoop ? null : hearth, arena?.hazards ?? []);
 
     for (let i = 0; i < fireEmitters.length; i++) {
       const fe = fireEmitters[i];
-      const target = fireCoords[i];
-      if (!target) {
+      if (i >= fireCount) {
+        if (!fe.active) continue;
         fe.active = false;
         fe.bedGain.gain.setTargetAtTime(0, now, 0.08);
         continue;
       }
 
+      const target = fires.slots[i];
       fe.active = true;
       fe.x = target.x;
       fe.y = target.y;
@@ -728,13 +702,16 @@ export function createCombatAudio(vfxBudget = null) {
     // 4. Sanctuary NPC Proximity Voice-Like Hums & Whispers
     globalNpcVoiceCooldown = Math.max(0, globalNpcVoiceCooldown - dt);
     if (arena?.npcs && arena.npcs.length > 0) {
-      const npcEntries = [];
+      let index = 0;
       for (const npc of arena.npcs) {
         const dx = (npc.x || 0) - playerPos.x;
         const dz = (npc.z || 0) - playerPos.z;
-        npcEntries.push({ npc, dist: Math.hypot(dx, dz) });
+        const entry = npcEntries[index++] ??= {};
+        entry.npc = npc;
+        entry.dist = Math.hypot(dx, dz);
       }
-      npcEntries.sort((a, b) => a.dist - b.dist);
+      npcEntries.length = index;
+      npcEntries.sort(byDistance);
 
       for (const { npc, dist } of npcEntries) {
         const enterRadius = (npc.interactRadius || 2.95) + 0.65;
@@ -2215,6 +2192,7 @@ export function createCombatAudio(vfxBudget = null) {
     updateFootsteps,
     playAttack,
     setTimeScale: scale => samples?.setTimeScale(scale),
+    stopCombatVoices: () => samples?.stopCombatVoices(),
     playHit,
     playCriticalHit,
     playShatter,

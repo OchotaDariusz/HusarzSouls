@@ -2,10 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEncounters } from '../src/systems/Encounters.js';
 import { createSpawnStore, spawnSettings, MAX_POPULATION, MAX_ZONES } from '../src/systems/SpawnZones.js';
+import { commitSpawnNumber } from '../src/ui/SpawnEditor.js';
 
 const origin = { x: 0, z: 0 };
 const west = { id: 1, x: -30, z: 0, type: 'eliteElder', interval: 3, limit: 1 };
 const east = { id: 2, x: 30, z: 0, type: 'cultist', interval: 2, limit: 2 };
+
+test('clearing a coordinate or entering an invalid limit preserves the spawn draft', () => {
+  const draft = spawnSettings({ custom: true, limit: 4, zones: [west, east] }, 90);
+  const original = structuredClone(draft);
+  for (const [owner, key, valueAsNumber] of [
+    [draft.zones[0], 'x', NaN], [draft.zones[1], 'z', NaN], [draft, 'limit', -1],
+  ]) {
+    const input = { validity: { valid: false }, validationMessage: 'Invalid', valueAsNumber };
+    assert.equal(commitSpawnNumber(input, owner, key), 'Invalid');
+    assert.equal(input.value, owner[key]);
+  }
+  assert.deepEqual(spawnSettings(draft, 90), original);
+  assert.equal(commitSpawnNumber({ validity: { valid: true }, valueAsNumber: 0 }, draft, 'limit'), '');
+  assert.equal(draft.limit, 0);
+});
 
 function fixture(zones, limit = 3) {
   const arena = {

@@ -306,3 +306,40 @@ test('High Seat isolates the Regent, wakes on approach and clears after both pha
   gate.reset();
   assert.ok(!gate.inside && !gate.unlocked && patrol.root.visible);
 });
+
+test('an editor replacement reaches outdoor enemies parked during a tower visit', async () => {
+  const m = await setup();
+  const patrol = m.spawnRoamer({ x: 0, z: 60, assetKey: 'elder' });
+  const regent = m.enterTower(false);
+  const seated = regent.customModelState;
+  m.clearCustomEnemyAsset('elder');
+  assert.equal(Boolean(patrol.customModelState), false);
+  m.setCustomEnemyModel('elder', elder);
+  const texture = { name: 'test color' };
+  m.setCustomEnemyTextures('elder', { color: texture });
+  assert.equal(patrol.customModelState.materials[0].material.map, texture);
+  assert.equal(regent.customModelState, seated);
+  m.leaveTower();
+  assert.ok(patrol.root.visible && !patrol.billboardMesh.visible);
+});
+
+test('practice boss refill and defeat cancel pending strikes and restore phase one', async () => {
+  const m = await setup(null, assert.fail);
+  const tick = dt => m.update(dt, 1, new Vector3(0, 0, 16.6), camera, assert.fail);
+  for (const lethal of [true, false]) {
+    m.spawnPracticeTargets({ preset: 'colossus', aiActive: true });
+    const boss = m.getActiveBoss();
+    const initial = [boss.moveSpeed, boss.attackDamage, boss.windupDuration, boss.strikeDuration, boss.recoverDuration];
+    m.applyDamage(boss, boss.maxHp / 2);
+    tick(0.01);
+    tick(boss.windupDuration);
+    assert.equal(boss.state, 'strike');
+    if (lethal) m.applyDamage(boss, boss.hp);
+    else m.refillPracticeTargets();
+    tick(0.15);
+    assert.equal(boss.phase2, false);
+    assert.equal(boss.hp, boss.maxHp);
+    assert.equal(boss.bossAuraRingMesh.visible, false);
+    assert.deepEqual([boss.moveSpeed, boss.attackDamage, boss.windupDuration, boss.strikeDuration, boss.recoverDuration], initial);
+  }
+});
