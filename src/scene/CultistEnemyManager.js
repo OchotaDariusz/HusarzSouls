@@ -210,7 +210,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
   });
   let waveHasProgress = false;
   let lastActiveVfxRingCount = 0;
-  const vfxRingCandidates = [];
+  const auraCandidates = [];
 
   function applyTexturesToEnemyModel(modelScene, texMap) {
     if (!modelScene || !texMap) return;
@@ -583,6 +583,10 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
       hpFillMesh,
     };
 
+    if (isPracticeDummy && isBoss) {
+      enemy.practiceBaseDamage = enemy.attackDamage;
+    }
+
     if (customEnemyAssets[assetKey]?.modelTemplate) {
       attachCustomModelToEnemy(enemy, customEnemyAssets[assetKey]);
     } else if (customEnemyAssets[assetKey]?.textures?.color) {
@@ -628,7 +632,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     e.state = 'seated';
     e.root.position.y = 0.88;
     e.enemySlashMat.color.setHex(0xffcd6a);
-    syncEnemyVfxVisibility(e, false);
+    syncEnemyVfxVisibility(e, 0);
     if (e.customModelState) updateModel(e, 0.1, 0, 0);
     return e;
   }
@@ -806,21 +810,9 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
 
     if (enemy.hp <= 0) {
       if (enemy.isPracticeDummy) {
-        enemy.hp = enemy.maxHp;
+        resetPracticeTarget(enemy);
         enemy.justPracticeBroken = true;
         enemy.hitFlashTimer = 0.28;
-        enemy.riposteVulnerable = false;
-        enemy.riposteTimer = 0;
-        enemy.stun = 0;
-        enemy.staggerTier = '';
-        enemy.telegraphMat.opacity = 0;
-        enemy.enemySlashMat.opacity = 0;
-        enemy.staggerRingMat.opacity = 0;
-        enemy.telegraphRing.visible = false;
-        enemy.telegraphRing.scale.setScalar(enemy.scale);
-        enemy.telegraphMat.color.setHex(0xb83828);
-        enemy.enemySlashMesh.visible = false;
-        enemy.staggerRingMesh.visible = false;
         return dmg;
       }
       enemy.state = 'dead';
@@ -977,38 +969,26 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     }
   }
 
-  function syncEnemyVfxVisibility(e, allowVfx = true) {
-    const showTelegraph = allowVfx && e.telegraphMat.opacity > 0.002;
-    const showSlash = allowVfx && e.enemySlashMat.opacity > 0.002;
-    const showStagger = allowVfx && e.staggerRingMat.opacity > 0.002;
-    const showBossRing = allowVfx && Boolean(e.bossAuraRingMat && e.bossAuraRingMat.opacity > 0.002);
-    const showBossShroud = allowVfx && Boolean(e.bossAuraShroudMat && e.bossAuraShroudMat.opacity > 0.002);
-    const showEliteRing = allowVfx && Boolean(e.eliteAuraRingMat && e.eliteAuraRingMat.opacity > 0.002);
-    const showEliteCrown = allowVfx && Boolean(e.eliteCrownMat && e.eliteCrownMat.opacity > 0.002);
+  // Keep attack warnings ahead of decorative effects, even for an all-elite roster.
+  function syncEnemyVfxVisibility(e, remaining) {
+    const start = remaining;
+    e.telegraphRing.visible = e.telegraphMat.opacity > 0.002 && remaining > 0;
+    if (e.telegraphRing.visible) remaining--;
+    e.enemySlashMesh.visible = e.enemySlashMat.opacity > 0.002 && remaining > 0;
+    if (e.enemySlashMesh.visible) remaining--;
+    e.staggerRingMesh.visible = e.staggerRingMat.opacity > 0.002 && remaining > 0;
+    if (e.staggerRingMesh.visible) remaining--;
+    return start - remaining;
+  }
 
-    e.telegraphRing.visible = showTelegraph;
-    e.enemySlashMesh.visible = showSlash;
-    e.staggerRingMesh.visible = showStagger;
-    if (e.bossAuraRingMesh) e.bossAuraRingMesh.visible = showBossRing;
-    if (e.bossAuraShroudMesh) e.bossAuraShroudMesh.visible = showBossShroud;
-    if (e.eliteAuraRingMesh) e.eliteAuraRingMesh.visible = showEliteRing;
-    if (e.eliteCrownMesh) e.eliteCrownMesh.visible = showEliteCrown;
-
-    return (
-      (showTelegraph ? 1 : 0) +
-      (showSlash ? 1 : 0) +
-      (showStagger ? 1 : 0) +
-      (showBossRing ? 1 : 0) +
-      (showBossShroud ? 1 : 0) +
-      (showEliteRing ? 1 : 0) +
-      (showEliteCrown ? 1 : 0)
-    );
+  function auraPriority(a, b) {
+    return Number(b.isBoss) - Number(a.isBoss) || a._lastDistToPlayer - b._lastDistToPlayer;
   }
 
   function update(dt, elapsed, playerPos, cameraPos, onEnemyStrikePlayer, playerInSafeArea = false) {
-    vfxRingCandidates.length = 0;
+    auraCandidates.length = 0;
     let activeRingCount = 0;
-    const enforceCap = enemies.length > VFX_LIMITS.maxActiveEnemyVfxRings;
+    const cap = VFX_LIMITS.maxActiveEnemyVfxRings;
 
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
@@ -1432,49 +1412,33 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         }
       }
 
-      e._lastDistToPlayer = dist;
-      const wantsVfx =
-        e.telegraphMat.opacity > 0.002 ||
-        e.enemySlashMat.opacity > 0.002 ||
-        e.staggerRingMat.opacity > 0.002 ||
-        Boolean(e.bossAuraRingMat && e.bossAuraRingMat.opacity > 0.002) ||
-        Boolean(e.bossAuraShroudMat && e.bossAuraShroudMat.opacity > 0.002) ||
-        Boolean(e.eliteAuraRingMat && e.eliteAuraRingMat.opacity > 0.002) ||
-        Boolean(e.eliteCrownMat && e.eliteCrownMat.opacity > 0.002);
-
-      if (!enforceCap) {
-        activeRingCount += syncEnemyVfxVisibility(e, true);
-      } else {
-        syncEnemyVfxVisibility(e, false);
-        if (wantsVfx) {
-          vfxRingCandidates.push(e);
-        }
+      activeRingCount += syncEnemyVfxVisibility(e, cap - activeRingCount);
+      if (e.isElite || (e.isBoss && e.phase2)) {
+        e._lastDistToPlayer = dist;
+        auraCandidates.push(e);
       }
     }
 
-    if (enforceCap && vfxRingCandidates.length > 0) {
-      if (vfxRingCandidates.length > 1) {
-        vfxRingCandidates.sort(
-          (a, b) => ((b.isBoss ? 2 : b.isElite ? 1 : 0) - (a.isBoss ? 2 : a.isElite ? 1 : 0)) || (a._lastDistToPlayer - b._lastDistToPlayer)
-        );
+    // Auras come in pairs. Sort only when there is contention for the remaining slots.
+    if (activeRingCount + auraCandidates.length * 2 > cap) {
+      auraCandidates.sort(auraPriority);
+    }
+    for (const e of auraCandidates) {
+      const show = activeRingCount + 2 <= cap;
+      if (e.isBoss) {
+        e.bossAuraRingMesh.visible = e.bossAuraShroudMesh.visible = show;
+      } else {
+        e.eliteAuraRingMesh.visible = e.eliteCrownMesh.visible = show;
       }
-      for (let k = 0; k < vfxRingCandidates.length; k++) {
-        const candidate = vfxRingCandidates[k];
-        if (activeRingCount >= VFX_LIMITS.maxActiveEnemyVfxRings) break;
-        const needed =
-          (candidate.telegraphMat.opacity > 0.002 ? 1 : 0) +
-          (candidate.enemySlashMat.opacity > 0.002 ? 1 : 0) +
-          (candidate.staggerRingMat.opacity > 0.002 ? 1 : 0) +
-          (candidate.bossAuraRingMat?.opacity > 0.002 ? 1 : 0) +
-          (candidate.bossAuraShroudMat?.opacity > 0.002 ? 1 : 0) +
-          (candidate.eliteAuraRingMat?.opacity > 0.002 ? 1 : 0) +
-          (candidate.eliteCrownMat?.opacity > 0.002 ? 1 : 0);
-        if (activeRingCount + needed <= VFX_LIMITS.maxActiveEnemyVfxRings || activeRingCount === 0) {
-          activeRingCount += syncEnemyVfxVisibility(candidate, true);
-        }
-      }
+      if (show) activeRingCount += 2;
     }
     lastActiveVfxRingCount = activeRingCount;
+  }
+
+  // Asset edits also apply to parked outdoor actors. Combat still uses only the active room.
+  function* editableEnemies() {
+    yield* enemies;
+    if (outside) yield* outside;
   }
 
   function setCustomEnemyModel(target = 'cultist', { scene: modelScene, animations = [], textures: texMap = {} }) {
@@ -1495,7 +1459,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     }
 
     clearPreloadedWaves();
-    for (const enemy of enemies) {
+    for (const enemy of editableEnemies()) {
       if (enemy.assetKey === key) {
         attachCustomModelToEnemy(enemy, customEnemyAssets[key]);
       }
@@ -1518,7 +1482,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     }
 
     clearPreloadedWaves();
-    for (const enemy of enemies) {
+    for (const enemy of editableEnemies()) {
       if (enemy.assetKey === key) {
         if (enemy.customModelState?.model) {
           applyTexturesToEnemyModel(enemy.customModelState.model, asset.textures);
@@ -1537,7 +1501,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     const key = resolveAssetKey(target);
     customEnemyAssets[key] = { modelTemplate: null, animations: [], textures: {}, customSprites: {} };
     clearPreloadedWaves();
-    for (const enemy of enemies) {
+    for (const enemy of editableEnemies()) {
       if (enemy.assetKey === key) {
         attachCustomModelToEnemy(enemy, null);
         if (defaultTextures.front) {
@@ -1664,22 +1628,42 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     }
   }
 
+  function resetPracticeTarget(enemy) {
+    enemy.hp = enemy.maxHp;
+    enemy.hitFlashTimer = 0;
+    enemy.stun = 0;
+    enemy.riposteVulnerable = false;
+    enemy.riposteTimer = 0;
+    enemy.staggerTier = '';
+    enemy.state = 'chase';
+    enemy.stateTimer = 0;
+    enemy.knockVel.set(0, 0, 0);
+    enemy.telegraphMat.opacity = 0;
+    enemy.enemySlashMat.opacity = 0;
+    enemy.staggerRingMat.opacity = 0;
+    enemy.telegraphRing.scale.setScalar(enemy.scale);
+    enemy.telegraphMat.color.setHex(0xb83828);
+    syncEnemyVfxVisibility(enemy, 0);
+    if (enemy.phase2) {
+      const profile = bosses[enemy.assetKey];
+      enemy.phase2 = false;
+      enemy.justEnteredPhase2 = false;
+      enemy.attackDamage = enemy.practiceBaseDamage;
+      enemy.moveSpeed = profile.speed;
+      enemy.attackRange = profile.range;
+      enemy.windupDuration = profile.windup;
+      enemy.strikeDuration = profile.strike;
+      enemy.recoverDuration = profile.recovery;
+      enemy.enemySlashMat.color.setHex(0xff4030);
+      enemy.enemySlashMesh.scale.setScalar(enemy.scale);
+      enemy.bossAuraRingMat.opacity = enemy.bossAuraShroudMat.opacity = 0;
+      enemy.bossAuraRingMesh.visible = enemy.bossAuraShroudMesh.visible = false;
+    }
+  }
+
   function refillPracticeTargets() {
     for (const enemy of enemies) {
-      if (!enemy.isPracticeDummy) continue;
-      enemy.hp = enemy.maxHp;
-      enemy.hitFlashTimer = 0;
-      enemy.stun = 0;
-      enemy.riposteVulnerable = false;
-      enemy.riposteTimer = 0;
-      enemy.staggerTier = '';
-      enemy.state = 'chase';
-      enemy.telegraphMat.opacity = 0;
-      enemy.enemySlashMat.opacity = 0;
-      enemy.staggerRingMat.opacity = 0;
-      enemy.telegraphRing.visible = false;
-      enemy.enemySlashMesh.visible = false;
-      enemy.staggerRingMesh.visible = false;
+      if (enemy.isPracticeDummy) resetPracticeTarget(enemy);
     }
   }
 

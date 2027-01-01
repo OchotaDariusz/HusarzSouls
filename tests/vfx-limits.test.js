@@ -217,3 +217,27 @@ test('CultistEnemyManager caps active enemy VFX rings and hides idle VFX meshes 
     }
   });
 });
+
+test('a full open-world elite roster keeps attack warnings ahead of decorative rings', async () => {
+  await withMockDom(async () => {
+    const manager = createCultistEnemyManager(new Scene(), { arenaRadius: 60, obstacles: [] });
+    await manager.texturesPromise;
+    for (let i = 0; i < 24; i++) {
+      const enemy = manager.spawnRoamer({ x: (i % 6) * 3, z: 15 + Math.floor(i / 6) * 3, isElite: true });
+      enemy.state = 'windup';
+      enemy.stateTimer = enemy.windupDuration;
+    }
+    const tick = () => manager.update(0.016, 1, new Vector3(), new Vector3(0, 4, 14), assert.fail);
+    tick();
+    assert.equal(manager.getActiveVfxRingCount(), VFX_LIMITS.maxActiveEnemyVfxRings);
+    for (const enemy of manager.enemies) {
+      assert.ok(enemy.telegraphRing.visible);
+      assert.ok(!enemy.eliteAuraRingMesh.visible && !enemy.eliteCrownMesh.visible);
+      enemy.state = 'chase';
+    }
+    tick();
+    assert.equal(manager.getActiveVfxRingCount(), VFX_LIMITS.maxActiveEnemyVfxRings);
+    assert.ok(manager.enemies[0].eliteAuraRingMesh.visible);
+    assert.ok(!manager.enemies.at(-1).eliteAuraRingMesh.visible);
+  });
+});
