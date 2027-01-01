@@ -81,7 +81,8 @@ export function createEncounters({ arena, enemyManager, spawnStore, random = Mat
 
   function refreshSpawns() {
     settings = spawnStore?.read();
-    timers = settings?.zones.map(zone => zone.interval);
+    // Default road patrols are ready on approach. Editor zones respect their configured delay.
+    timers = settings?.zones.map(zone => spawnStore.prepopulate ? 0 : zone.interval);
     cursor = cleanup = 0;
     delay = open ? 5 + random() * 4 : 0;
   }

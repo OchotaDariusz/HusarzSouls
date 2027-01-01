@@ -37,8 +37,19 @@ export function spawnSettings(input, radius) {
   };
 }
 
+const towerPatrols = {
+  custom: true, limit: 6,
+  zones: [
+    { id: 1, type: 'cultist', x: 5, z: 22, radius: 7, interval: 12, limit: 2 },
+    { id: 2, type: 'elder', x: -5, z: 46, radius: 10, interval: 16, limit: 2 },
+    { id: 3, type: 'eliteCultist', x: 0, z: 59, radius: 6, interval: 35, limit: 1 },
+    { id: 4, type: 'boss', x: 0, z: 68, radius: 4, interval: 180, limit: 1 },
+  ],
+};
+
 export function createSpawnStore(arena) {
   const cache = new Map();
+  const defaults = new Set();
   const key = () => 'husar_spawns_v1_' + arena.getWorldMap();
   const normalize = value => spawnSettings(value, arena.getWaveRadius(20));
   return {
@@ -46,11 +57,17 @@ export function createSpawnStore(arena) {
       if (!cache.has(key())) {
         let saved;
         try { saved = JSON.parse(localStorage.getItem(key())); } catch { /* Session only */ }
+        if (saved == null && arena.getWorldMap() === 'tower') {
+          defaults.add(key());
+          saved = towerPatrols;
+        }
         cache.set(key(), normalize(saved));
       }
       return normalize(cache.get(key()));
     },
+    get prepopulate() { return defaults.has(key()); },
     save(value) {
+      defaults.delete(key());
       const settings = normalize(value);
       cache.set(key(), settings);
       try {

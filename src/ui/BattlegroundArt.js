@@ -22,6 +22,17 @@ function fortress() {
     <path fill="#8d7254" d="M250 376L155 424L292 455L85 600H253L335 448L189 423L295 376Z"/>`;
 }
 
+function thornwatch() {
+  return `
+    ${tower(246, 171, 68, 232)}
+    <path fill="#293535" d="M0 415L240 350H330L560 430V600H0Z"/>
+    <path fill="#bf975e" d="M270 354L340 399 188 478 315 600H430L244 475 360 399 287 354Z"/>
+    <g fill="#243231">${repeat(34,i => {
+      const edge = 50 + i*73%175;
+      return pine(i%2 ? edge : 560-edge, 411-edge*.18, .5+i*17%11*.09);
+    })}</g>`;
+}
+
 function alps() {
   return `<path fill="#46464a" d="M0 368L96 240L144 266L251 117L323 224L372 179L560 378V540H0Z"/>
     <path fill="#26262d" d="M251 117L219 264L247 244L200 361L323 224L372 179L354 269L385 236L371 323L514 412H560L372 179L323 224Z"/>
@@ -40,7 +51,7 @@ function caldera() {
 
 export function battlegroundArt(map) {
   const fire = map === 'volcano';
-  const scene = fire ? caldera() : map === 'highlands' ? alps() : fortress();
+  const scene = map === 'tower' ? thornwatch() : fire ? caldera() : map === 'highlands' ? alps() : fortress();
   return `<svg viewBox="0 0 560 600" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
     <defs>
       <radialGradient id="dusk" cx="47%" cy="42%" r="62%">

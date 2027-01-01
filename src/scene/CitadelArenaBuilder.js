@@ -1,4 +1,5 @@
 import * as THREE from '../engine/index.js';
+import { buildTowerRoad, roadX, TOWER_Z } from './TowerRoad.js';
 import { buildCalderaDepths } from './CalderaDepths.js';
 import { worldMapId } from './WorldMaps.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
@@ -362,6 +363,7 @@ export function buildCitadelArena(scene) {
 
   let activeWorldMap = 'citadel';
   let caldera = null;
+  let road = null;
   const wallInset = 0.85;
   const mapScale = () => activeWorldMap === 'volcano' ? Math.sqrt(5) : 1;
   // Scale the playable disc, leaving the same clearance for characters at the wall.
@@ -435,6 +437,7 @@ export function buildCitadelArena(scene) {
     uTime: { value: 0 },
     uGrassMap: { value: defaultGrassMap },
     uHighlandMode: { value: 0 },
+    uTowerRoad: { value: 0 },
   };
 
   function injectWorldRevealShader(mat, blendBiomeGrass = false) {
@@ -453,6 +456,17 @@ export function buildCitadelArena(scene) {
   vec2 grassUv = vPositionW.xz * 0.16;
   vec3 grassTex = texture2D(uGrassMap, grassUv).rgb;
   vec3 meadowBoost = mix(grassTex, grassTex * vec3(1.22, 1.48, 1.08) + vec3(0.02, 0.055, 0.015), uHighlandMode);
+  if (uTowerRoad > 0.5) {
+    // Match roadX in TowerRoad.js. Vary the verge with the grass texture.
+    float z = vPositionW.z;
+    float bend = 6.0 * sin(clamp(z - 10.0, 0.0, 52.0) * 0.12083049);
+    float verge = abs(vPositionW.x - bend) + grassTex.g * 1.8;
+    float track = (1.0 - smoothstep(2.3, 3.6, verge)) * smoothstep(6.0, 10.0, z);
+    float court = 1.0 - smoothstep(10.0, 14.0, length(vPositionW.xz - vec2(0.0, 73.0)));
+    grassMix = highlandClear * (1.0 - max(track, court));
+    dAlbedo *= vec3(1.42, 1.17, 0.88);
+    meadowBoost *= vec3(0.58, 0.67, 0.61);
+  }
   dAlbedo = mix(dAlbedo, meadowBoost, grassMix);`
         : `
   float rDist = length(vPositionW.xz);`;
@@ -465,6 +479,7 @@ uniform float uRevealRadius;
 uniform float uTime;
 uniform sampler2D uGrassMap;
 uniform float uHighlandMode;
+uniform float uTowerRoad;
 #ifdef STD_DIFFUSEDETAIL_TEXTURE
   #include "detailModesPS"
 #endif
@@ -491,6 +506,7 @@ ${grassMixBlock}
     mat.pcShaderUpdate = (pcMat, device) => {
       pcMat.setParameter('uRevealRadius', revealUniforms.uRevealRadius.value);
       pcMat.setParameter('uTime', revealUniforms.uTime.value);
+      pcMat.setParameter('uTowerRoad', revealUniforms.uTowerRoad.value);
       pcMat.setParameter('uHighlandMode', revealUniforms.uHighlandMode.value);
       const grassTex = revealUniforms.uGrassMap.value?.toPlayCanvasTexture?.(device);
       if (grassTex) pcMat.setParameter('uGrassMap', grassTex);
@@ -825,6 +841,8 @@ ${grassMixBlock}
   const highlandsGroup = new THREE.Group();
   highlandsGroup.name = 'HighlandWildsBiome';
   highlandsGroup.visible = false;
+  const alpineProps = new THREE.Group();
+  highlandsGroup.add(alpineProps);
   root.add(highlandsGroup);
 
   const outerMeadowSkirt = new THREE.Mesh(
@@ -946,7 +964,7 @@ ${grassMixBlock}
     rock.rotation.set(0.2, ba, 0.1);
     rock.castShadow = true;
     rock.receiveShadow = true;
-    highlandsGroup.add(rock);
+    alpineProps.add(rock);
     highlandBaseObstacles.push({ x: bx, z: bz, radius: 0.96, kind: 'rock' });
   }
 
@@ -999,7 +1017,7 @@ ${grassMixBlock}
   canopyLowInst.instanceMatrix.needsUpdate = true;
   canopyMidInst.instanceMatrix.needsUpdate = true;
   canopyTopInst.instanceMatrix.needsUpdate = true;
-  highlandsGroup.add(trunkInst, canopyLowInst, canopyMidInst, canopyTopInst);
+  alpineProps.add(trunkInst, canopyLowInst, canopyMidInst, canopyTopInst);
 
   // 3. Instanced 3D Swaying Grass Meadow Tufts across open field
   const grassBladeGeo = new THREE.ConeGeometry(0.085, 0.62, 3);
@@ -1013,6 +1031,8 @@ ${grassMixBlock}
   const grassTuftCount = 1900;
   const grassInst = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, grassTuftCount);
   grassInst.receiveShadow = true;
+  const vergeGrass = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, grassTuftCount);
+  let vergeCount = 0;
   let grassPlaced = 0;
   for (let g = 0; g < grassTuftCount * 2 && grassPlaced < grassTuftCount; g++) {
     const ga = nextRand() * Math.PI * 2;
@@ -1029,11 +1049,16 @@ ${grassMixBlock}
     dummyObj.scale.set(gs * 1.15, gs, gs * 1.15);
     dummyObj.updateMatrix();
     grassInst.setMatrixAt(grassPlaced, dummyObj.matrix);
+    if ((gz < 0 || Math.abs(gx - roadX(gz)) > 3) && Math.hypot(gx, gz - TOWER_Z + 7) > 12) {
+      vergeGrass.setMatrixAt(vergeCount++, dummyObj.matrix);
+    }
     grassPlaced += 1;
   }
   grassInst.count = grassPlaced;
   grassInst.instanceMatrix.needsUpdate = true;
-  highlandsGroup.add(grassInst);
+  alpineProps.add(grassInst);
+  vergeGrass.count = vergeCount;
+  vergeGrass.receiveShadow = true;
 
   // Open Frontier Trail Stone Cairns (mark playable boundary gently in Highland Wilds instead of tall walls)
   const highlandBoundaryGroup = new THREE.Group();
@@ -1088,6 +1113,7 @@ ${grassMixBlock}
   rebuildHighlandBoundaryPosts(BASE_ARENA_RADIUS);
 
   function getActiveBaseObstacles() {
+    if (activeWorldMap === 'tower') return [...sharedBaseObstacles, ...road.obstacles];
     if (activeWorldMap === 'volcano') {
       return [...sharedBaseObstacles, ...caldera.obstaclesBetween(0, waveRadius(1))];
     }
@@ -1758,6 +1784,7 @@ ${grassMixBlock}
   }
 
   function buildExpansionRing(waveIndex, { staged = false } = {}) {
+    if (activeWorldMap === 'tower') return;
     const innerEdge = waveRadius(waveIndex - 1) + wallInset;
     const outerEdge = waveRadius(waveIndex) + wallInset;
     const ringGroup = new THREE.Group();
@@ -1960,6 +1987,8 @@ ${grassMixBlock}
 
     if (activeWorldMap === 'volcano') {
       scene.fog.density = 0.016;
+    } else if (activeWorldMap === 'tower') {
+      scene.fog.density = 0.012;
     } else if (activeWorldMap === 'highlands') {
       scene.fog.density = Math.max(0.004, BASE_FOG_DENSITY_HIGHLANDS - (waveNum - 1) * 0.0005);
     } else {
@@ -1969,7 +1998,11 @@ ${grassMixBlock}
   }
 
   function applyWorldMapAtmosphere() {
-    const isHighlands = activeWorldMap === 'highlands';
+    const isRoad = activeWorldMap === 'tower';
+    const isHighlands = activeWorldMap === 'highlands' || isRoad;
+    revealUniforms.uTowerRoad.value = isRoad ? 1 : 0;
+    alpineProps.visible = !isRoad;
+    if (road) road.root.visible = isRoad;
     const isVolcano = activeWorldMap === 'volcano';
     const isCitadel = activeWorldMap === 'citadel';
     revealUniforms.uHighlandMode.value = isHighlands ? 1.0 : 0.0;
@@ -2031,6 +2064,11 @@ ${grassMixBlock}
     const next = worldMapId(mapId);
     if (next === activeWorldMap) return next;
     activeWorldMap = next;
+    if (next === 'tower' && !road) {
+      road = buildTowerRoad(waveRadius(20), darkIronMat, flameMat);
+      road.root.add(vergeGrass);
+      root.add(road.root);
+    }
     if (next === 'volcano' && !caldera) {
       caldera = buildCalderaDepths(arenaObj.fullMapRadius + 10, waveRadius(1), arenaObj.radiusStepPerWave);
       root.add(caldera.root);
@@ -2214,6 +2252,7 @@ ${grassMixBlock}
 
       torchLights.length = 0;
       for (const tl of baseTorchLights) torchLights.push(tl);
+      if (activeWorldMap === 'tower') torchLights.push(...road.lights);
 
       currentExpandedWave = 1;
       targetVisualRadius = arenaObj.baseRadius;
@@ -2448,7 +2487,11 @@ ${grassMixBlock}
     },
     setWaveExpansion,
     preloadWaveExpansion,
-    whenReady: () => caldera?.readyPromise || Promise.resolve(true),
+    whenReady: () => {
+      if (activeWorldMap === 'tower') return road.readyPromise;
+      if (activeWorldMap === 'volcano') return caldera.readyPromise;
+      return Promise.resolve(true);
+    },
     setWorldMap,
     getWorldMap,
     setWorldShapeModel,
