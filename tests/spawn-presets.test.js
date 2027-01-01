@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { planSpawnMerge } from '../src/systems/SpawnCollectionMerge.js';
 import { WORLD_MAPS } from '../src/scene/WorldMaps.js';
 import { exportSpawnCollection, exportSpawnLayout, importSpawnCollection, importSpawnLayout } from '../src/systems/SpawnLayoutFile.js';
 import { openSpawnPresets, PRESET_NAME_LIMIT } from '../src/systems/SpawnPresets.js';
@@ -226,4 +227,78 @@ test('a failed default write rolls back preset replacement on disk and in memory
   assert.deepEqual(presets.names(), ['Keep']);
   assert.deepEqual(store.readDefault(), patrol);
   assert.deepEqual(store.read(), patrol);
+});
+
+test('merge adds new names, skips identical matches and independently resolves each conflict', t => {
+  device(t);
+  const store = createSpawnStore({ getWorldMap: () => 'citadel', getWaveRadius: () => radius });
+  store.save(patrol, { asDefault: true });
+  const presets = open();
+  for (const name of ['Local', 'Camp', 'West', 'East', 'North']) presets.save(name, patrol);
+  const local = presets.snapshot(store);
+  const incoming = {
+    presets: [
+      { name: 'CAMP', settings: patrol }, { name: 'west', settings: quiet },
+      { name: 'East', settings: quiet }, { name: 'North', settings: quiet },
+      { name: 'New', settings: quiet }, { name: 'West (2)', settings: patrol },
+    ],
+    mapDefault: null,
+  };
+  const plan = planSpawnMerge(local, incoming);
+  assert.deepEqual([plan.added, plan.identical, plan.conflicts.length], [2, 1, 3]);
+  assert.equal(plan.defaultConflict, true);
+  assert.equal(plan.conflicts[0].copyName, 'west (3)');
+  const preview = plan.resolve();
+  assert.equal(preview.presets.length, 7);
+  assert.deepEqual(preview.mapDefault, patrol);
+  preview.presets[0].settings.limit = 0;
+  assert.deepEqual(local.presets[0].settings, patrol);
+  assert.deepEqual(presets.snapshot(store), local);
+
+  const merged = plan.resolve(new Map([['West', 'both'], ['East', 'incoming']]), 'incoming');
+  presets.replaceCollection(merged, store);
+  const reopened = open();
+  assert.equal(reopened.names().length, 8);
+  for (const name of ['Local', 'Camp', 'West', 'West (2)', 'North']) assert.deepEqual(reopened.load(name), patrol);
+  for (const name of ['west (3)', 'East', 'New']) assert.deepEqual(reopened.load(name), quiet);
+  assert.equal(store.hasDefault, false);
+  assert.deepEqual(store.read(), patrol);
+});
+
+test('copy names respect the Unicode length bound and avoid collisions after truncation', () => {
+  const prefix = 'Ż'.repeat(PRESET_NAME_LIMIT - 1);
+  const names = [prefix + 'a', prefix + 'b'];
+  const collection = settings => ({ presets: names.map(name => ({ name, settings })), mapDefault: null });
+  const plan = planSpawnMerge(collection(patrol), collection(quiet));
+  const result = plan.resolve(new Map(names.map(name => [name, 'both'])));
+  assert.equal(new Set(result.presets.map(item => item.name)).size, 4);
+  assert.ok(result.presets.every(item => [...item.name].length <= PRESET_NAME_LIMIT));
+  assert.equal(plan.defaultConflict, false);
+  assert.doesNotThrow(() => exportSpawnCollection('citadel', result, radius));
+});
+
+test('default-only merges support built-in and personal settings without applying them', t => {
+  device(t);
+  const arena = { getWorldMap: () => 'tower', getWaveRadius: () => radius };
+  const store = createSpawnStore(arena);
+  const presets = open('tower');
+  const local = presets.snapshot(store);
+  const plan = planSpawnMerge(local, { presets: [], mapDefault: quiet });
+  assert.equal(plan.defaultConflict, true);
+  assert.deepEqual(plan.resolve(), local);
+  presets.replaceCollection(plan.resolve(new Map(), 'incoming'), store);
+  assert.deepEqual(createSpawnStore(arena).readDefault(), quiet);
+  assert.ok(store.prepopulate);
+  assert.deepEqual(store.read(), createSpawnStore(arena).read());
+});
+
+test('a concurrent preset edit invalidates a reviewed merge without changing the map default', t => {
+  device(t);
+  const store = createSpawnStore({ getWorldMap: () => 'citadel', getWaveRadius: () => radius });
+  const presets = open();
+  const plan = planSpawnMerge(presets.snapshot(store), { presets: [], mapDefault: quiet });
+  open().save('Another tab', patrol);
+  assert.throws(() => presets.replaceCollection(plan.resolve(new Map(), 'incoming'), store), /changed elsewhere/);
+  assert.equal(store.hasDefault, false);
+  assert.deepEqual(open().names(), ['Another tab']);
 });

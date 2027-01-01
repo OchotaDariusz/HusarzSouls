@@ -50,7 +50,12 @@ Presets survive ordinary saves and **Restore built-in**. To transfer a preset, l
 
 **Export collection** downloads every named preset and the map default to one JSON file. The draft and last applied layout are separate. Save a draft as a preset first to include it.
 
-On the destination device, select the same battleground and choose **Import collection**. Check the preset count and default type before selecting **Replace**. This replaces the whole collection, including any presets with different names. Export a backup first if you want to keep those. Cancel leaves everything intact.
+On the destination device, select the same battleground and choose **Import collection**. Review the counts and select an import mode. Cancel or press Escape to leave the map unchanged.
+
+- **Merge** adds new names and keeps local presets missing from the file. Identical layouts under the same name appear only once. Matching ignores case, extra spaces and differences in Unicode normalization.
+- For each name with different settings, expand **Compare settings**. Choose **Keep saved** (the initial choice), **Use imported** or **Keep both**. The preview shows the unique name of each imported copy. Rename it later if needed.
+- If the defaults differ, choose **Keep saved** or **Use imported** separately for the map default. A built-in default removes a personal default when selected.
+- **Replace entire collection** discards every local preset and uses the file’s default. Export a backup first if you need to keep those settings.
 
 The draft and active encounters stay unchanged. Choose **Load default** or select a preset and choose **Load**, then **Apply & save** to activate it.
 
