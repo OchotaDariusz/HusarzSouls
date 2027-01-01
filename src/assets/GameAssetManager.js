@@ -1,3 +1,4 @@
+import { downloadBlob } from './DownloadBlob.js';
 import { bossForTarget } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
 import {
@@ -649,15 +650,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
     const arrayBuffer = await serializePayloadToGlbBuffer(payload);
     const fileName = buildExportFilename(payload.sourceName || slots[target]?.modelSourceName, target);
     const blob = new Blob([arrayBuffer], { type: 'model/gltf-binary' });
-    const blobUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = blobUrl;
-    anchor.download = fileName;
-    anchor.style.display = 'none';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+    downloadBlob(blob, fileName);
 
     onLog?.(`📦 Exported attached model: ${fileName}`, 'special');
     return { ok: true, target, fileName, bytes: arrayBuffer.byteLength };
@@ -804,15 +797,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
     const zipBlob = createZipBlob(entries);
     const stamp = now.toISOString().replace(/[:.]/g, '-').slice(0, 16);
     const zipFileName = `husar-souls-modified-slots-${stamp}.zip`;
-    const blobUrl = URL.createObjectURL(zipBlob);
-    const anchor = document.createElement('a');
-    anchor.href = blobUrl;
-    anchor.download = zipFileName;
-    anchor.style.display = 'none';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 6000);
+    downloadBlob(zipBlob, zipFileName);
 
     onLog?.(
       `🗜 Batch Exported ${manifestSlots.length} modified slot asset(s) into "${zipFileName}" (${Math.max(1, Math.round(zipBlob.size / 1024))} KB).`,

@@ -981,6 +981,17 @@
               <p>Each square is 10 m. Click to add a zone. Drag its number to move it, or edit X and Z.</p>
             </div>
             <form id="sz-form">
+              <div class="sz-wide sz-layout-tools" role="group" aria-label="Layout files and map defaults">
+                <input id="sz-file" type="file" accept=".json,application/json" hidden />
+                <button class="me-mini-btn" type="button" id="sz-import">Import JSON</button>
+                <button class="me-mini-btn" type="button" id="sz-export">Export JSON</button>
+                <div class="sz-wide sz-default-row">
+                  <span id="sz-default-label"></span>
+                  <button type="button" id="sz-restore" hidden>Restore built-in</button>
+                </div>
+                <button class="me-mini-btn" type="button" id="sz-reset">Load default</button>
+                <button class="me-mini-btn" type="button" id="sz-make-default">Save as default</button>
+              </div>
               <label class="sz-wide sz-check"><input id="sz-custom" type="checkbox" /> Use custom zones in Open World</label>
               <label>Map population limit<input id="sz-limit" type="number" min="0" required /></label>
               <button type="button" class="me-mini-btn" id="sz-add">+ Add zone</button>
@@ -999,9 +1010,10 @@
               </fieldset>
               <p class="sz-wide" id="sz-summary" aria-live="polite"></p>
               <p class="sz-wide">Spawns occur 15–50 m from you on clear ground. Only one boss can be alive. Changes affect future spawns.</p>
-              <button class="me-mini-btn" type="button" id="sz-reset">Reset to defaults</button>
-              <button class="me-mini-btn" type="submit" id="sz-save">Apply &amp; save</button>
-              <output class="sz-wide" id="sz-status" aria-live="polite"></output>
+              <div class="sz-wide sz-save-row">
+                <output id="sz-status" aria-live="polite"></output>
+                <button class="me-mini-btn" type="submit" id="sz-save">Apply &amp; save</button>
+              </div>
             </form>
           </section>
           <div class="me-top-bar">
