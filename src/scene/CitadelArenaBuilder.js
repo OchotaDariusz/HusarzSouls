@@ -1783,6 +1783,28 @@ ${grassMixBlock}
     }
   }
 
+  // The editor previews the same exclusion areas before any ring has
+  // loaded. Reading the layout must not construct meshes or change the arena.
+  function hazardLayout(waveIndex) {
+    const inner = waveRadius(waveIndex - 1) + wallInset;
+    const outer = waveRadius(waveIndex) + wallInset;
+    const distance = inner + (outer - inner) * 0.55;
+    return Array.from({ length: 4 }, (_, q) => {
+      const angle = ((q * 2 + waveIndex % 2) / routeCount) * Math.PI * 2;
+      const embers = (q + waveIndex) % 2 === 0;
+      return {
+        x: Math.cos(angle) * distance, z: Math.sin(angle) * distance,
+        type: embers ? 'embers' : 'spikes', radius: embers ? 1.82 : 1.66,
+      };
+    });
+  }
+
+  function getOpenWorldHazards() {
+    if (activeWorldMap === 'tower') return [];
+    const count = Math.floor((FULL_MAP_RADIUS - BASE_ARENA_RADIUS) / RADIUS_STEP_PER_WAVE);
+    return Array.from({ length: count }, (_, i) => hazardLayout(i + 2)).flat();
+  }
+
   function buildExpansionRing(waveIndex, { staged = false } = {}) {
     if (activeWorldMap === 'tower') return;
     const innerEdge = waveRadius(waveIndex - 1) + wallInset;
@@ -1801,13 +1823,8 @@ ${grassMixBlock}
     }
 
     // Keep gameplay hazards distinct from cosmetic hot rock.
-    const hazardRadiusDist = innerEdge + (outerEdge - innerEdge) * 0.55;
-    for (let q = 0; q < 4; q++) {
-      const hRouteIdx = q * 2 + (waveIndex % 2);
-      const hAngle = (hRouteIdx / routeCount) * Math.PI * 2;
-      const hx = Math.cos(hAngle) * hazardRadiusDist;
-      const hz = Math.sin(hAngle) * hazardRadiusDist;
-      const hazardType = (q + waveIndex) % 2 === 0 ? 'embers' : 'spikes';
+    for (const [q, hazard] of hazardLayout(waveIndex).entries()) {
+      const { x: hx, z: hz, type: hazardType } = hazard;
       const hazardGroup = new THREE.Group();
       hazardGroup.position.set(hx, 0, hz);
 
@@ -1868,10 +1885,7 @@ ${grassMixBlock}
 
         ringHazards.push({
           id: `w${waveIndex}_h${q}`,
-          type: 'embers',
-          x: hx,
-          z: hz,
-          radius: 1.82,
+          ...hazard,
           wave: waveIndex,
           ringRef: null,
           light: emberLight,
@@ -1910,10 +1924,7 @@ ${grassMixBlock}
 
         ringHazards.push({
           id: `w${waveIndex}_h${q}`,
-          type: 'spikes',
-          x: hx,
-          z: hz,
-          radius: 1.66,
+          ...hazard,
           wave: waveIndex,
           ringRef: null,
           spikeRack,
@@ -2480,6 +2491,7 @@ ${grassMixBlock}
     getVisualRadius: () => currentVisualRadius,
     getWaveRadius: (wave = currentExpandedWave) => waveRadius(wave),
     getCurrentWaveExpansion: () => currentExpandedWave,
+    getOpenWorldHazards,
     openFullMap() {
       const lastRing = 1 + Math.ceil((FULL_MAP_RADIUS - BASE_ARENA_RADIUS) / RADIUS_STEP_PER_WAVE);
       setWaveExpansion(lastRing);

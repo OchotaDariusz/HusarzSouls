@@ -121,3 +121,70 @@ test('saved settings are map-specific, bounded and isolated from unsaved edits',
   assert.equal(bounded[0].interval, 1);
   assert.equal(bounded[0].radius, 3);
 });
+
+test('legacy single types and mixed choices normalize without duplicates or invalid enemies', () => {
+  const mixed = { ...east, types: ['boss', 'eliteElder', 'boss', 'regent', 'toString', ['cultist']] };
+  const draft = spawnSettings({ custom: true, zones: [west, mixed, { ...east, id: 3, types: [] }] }, 90);
+  assert.equal(draft.zones.length, 2);
+  assert.deepEqual(draft.zones[0].types, ['eliteElder']);
+  assert.deepEqual(draft.zones[1].types, ['boss', 'eliteElder']);
+  assert.equal(draft.zones[1].type, 'boss');
+  const copy = spawnSettings(JSON.parse(JSON.stringify(draft)), 90);
+  assert.deepEqual(copy, draft);
+  copy.zones[1].types.pop();
+  assert.equal(draft.zones[1].types.length, 2);
+});
+
+test('mixed zones only pick selected types, share a live limit and keep spawning regulars alongside a boss', () => {
+  const { tick, enemies } = fixture([{ ...east, types: ['colossus', 'eliteElder'], limit: 3 }], 8);
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) {
+    tick(3);
+    const live = enemies.filter(e => e.state !== 'dead');
+    assert.ok(live.length <= 3);
+    assert.ok(live.filter(e => e.isBoss).length <= 1);
+    for (const e of live) {
+      seen.add(e.assetKey);
+      assert.equal(e.isElite, e.assetKey === 'elder');
+      assert.equal(e.isBoss, e.assetKey === 'colossus');
+    }
+    if (live.length === 3 && i % 2 === 0) live.find(e => !e.isBoss).state = 'dead';
+  }
+  assert.deepEqual(seen, new Set(['colossus', 'elder']));
+  assert.ok(enemies.length > 10);
+});
+
+test('a narrow intersecting arc is reachable without allowing out-of-zone or too-close spawns', () => {
+  for (const x of [52, 13, 30]) {
+    const { tick, enemies } = fixture([{ ...east, x, radius: 3, limit: 1 }]);
+    tick(3);
+    assert.equal(enemies.length, 1);
+    const point = enemies[0];
+    const distance = Math.hypot(point.x, point.z);
+    assert.ok(distance >= 15 && distance < 50);
+    assert.ok(Math.hypot(point.x - x, point.z) <= 3);
+  }
+  const centered = fixture([{ ...east, x: 0, radius: 25 }]);
+  centered.tick(3);
+  assert.ok(Number.isFinite(centered.enemies[0].x));
+});
+
+test('survivors count towards the map cap but do not claim a matching zone on a different map', () => {
+  const { arena, enemies, director, tick } = fixture([{ ...east, limit: 1 }], 2);
+  let map = 'citadel';
+  arena.getWorldMap = () => map;
+  director.refreshSpawns();
+  tick(3);
+  assert.equal(enemies[0].zoneMap, 'citadel');
+  enemies[0].root.position = { x: -40, z: 0 };
+  tick(3);
+  assert.equal(enemies.length, 1);
+  map = 'highlands';
+  director.refreshSpawns();
+  tick(3);
+  assert.equal(enemies[1].zoneMap, 'highlands');
+  map = 'volcano';
+  director.refreshSpawns();
+  tick(3);
+  assert.equal(enemies.length, 2);
+});

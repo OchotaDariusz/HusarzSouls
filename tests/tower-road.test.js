@@ -16,6 +16,7 @@ test('Thornwatch loads real props, keeps the road clear and isolates its patrols
   arena.openFullMap();
   assert.equal(await arena.whenReady(), true);
   assert.equal(arena.hazards.length, 0);
+  assert.deepEqual(arena.getOpenWorldHazards(), []);
   assert.ok(arena.obstacles.some(o => o.kind === 'tower' && o.z === TOWER_Z));
   assert.ok(arena.obstacles.filter(o => o.kind === 'tree').length > 100);
   for (let z = 10; z <= TOWER_Z - 9; z += 0.25) {
@@ -83,6 +84,9 @@ test('only an enabled courtyard boss can guard the entrance in a custom layout',
     { ...boss, id: 4, z: 32 }, { ...boss, id: 5, enabled: false }, { ...boss, id: 6, type: 'elder' },
   ] };
   assert.equal(guardZone(draft), null);
+  draft.zones.push({ ...boss, id: 7, types: ['boss', 'cultist'] });
+  assert.equal(guardZone(draft), null);
+  boss.types = ['boss', 'colossus'];
   draft.zones.push(boss);
   assert.equal(guardZone(draft), boss);
   assert.equal(guardZone({ ...draft, limit: 0 }), null);

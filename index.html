@@ -956,8 +956,8 @@
         <div class="asset-modal-card me-modal-card">
           <div class="asset-modal-header">
             <div>
-              <div class="welcome-eyebrow">3D ASSET STUDIO &amp; HUMANOID AUTO-RIGGER</div>
-              <h2 id="model-editor-title" class="asset-modal-title">3D Model Editor <small id="me-draft" hidden>Unapplied</small></h2>
+              <div class="welcome-eyebrow">3D STUDIO</div>
+              <h2 id="model-editor-title" class="asset-modal-title"><span id="me-workspace-name">3D Model Editor</span> <small id="me-draft" hidden>Unapplied</small></h2>
             </div>
             <div class="me-header-actions">
               <button id="me-spawns" type="button" class="me-mini-btn" aria-controls="spawn-editor" aria-expanded="false">SPAWN ZONES</button>
@@ -966,7 +966,7 @@
               <button id="me-btn-autorig-top" class="sanctuary-action-btn is-cyan" type="button">
                 AUTO-GENERATE SKELETON
               </button>
-              <button id="btn-close-model-editor" class="asset-close-btn" type="button" aria-label="Close 3D Model Editor">✕</button>
+              <button id="btn-close-model-editor" class="asset-close-btn" type="button" aria-label="Close 3D Studio">✕</button>
             </div>
           </div>
 
@@ -974,25 +974,30 @@
             <div class="sz-map">
               <strong id="sz-title"></strong>
               <svg id="sz-plan" role="img" aria-label="Spawn zones on the current battleground. North is negative Z."></svg>
-              <div class="sz-key"><span>◆ Player</span><span>◯ Protected</span><span>● Loaded terrain blockers</span></div>
-              <p>Click the map to add a zone. Drag its number to move it, or edit X and Z.</p>
+              <div class="sz-key">
+                <span>◆ Player</span><span>◯ Ward</span><span>● Loaded obstacles</span><span id="sz-hazard-key">⊗ Hazards</span>
+                <span id="sz-guard-key" hidden>Dashed ring · guard post</span>
+              </div>
+              <p>Each square is 10 m. Click to add a zone. Drag its number to move it, or edit X and Z.</p>
             </div>
             <form id="sz-form">
-              <label class="sz-wide"><input id="sz-custom" type="checkbox" /> Use custom zones in Open World</label>
+              <label class="sz-wide sz-check"><input id="sz-custom" type="checkbox" /> Use custom zones in Open World</label>
               <label>Map population limit<input id="sz-limit" type="number" min="0" required /></label>
               <button type="button" class="me-mini-btn" id="sz-add">+ Add zone</button>
               <label class="sz-wide">Selected zone<select id="sz-list"></select></label>
               <fieldset id="sz-fields" class="sz-wide">
-                <label class="sz-wide">Enemy type<select name="type"></select></label>
+                <fieldset class="sz-wide" id="sz-types">
+                  <legend>Enemy types · one random pick per spawn</legend>
+                </fieldset>
                 <label>Center X<input name="x" type="number" required /></label>
                 <label>Center Z<input name="z" type="number" required /></label>
                 <label>Radius (m)<input name="radius" type="number" min="3" required /></label>
                 <label>Zone limit<input name="limit" type="number" min="1" required /></label>
-                <label>Seconds per spawn<input name="interval" type="number" min="1" max="300" required /></label>
-                <label><input name="enabled" type="checkbox" /> Enabled</label>
+                <label>Seconds per spawn<input name="interval" type="number" min="1" required /></label>
+                <label class="sz-check"><input name="enabled" type="checkbox" /> Enabled</label>
                 <button type="button" class="me-mini-btn sz-wide" id="sz-remove">Remove selected zone</button>
               </fieldset>
-              <p class="sz-wide" id="sz-summary"></p>
+              <p class="sz-wide" id="sz-summary" aria-live="polite"></p>
               <p class="sz-wide">Spawns occur 15–50 m from you on clear ground. Only one boss can be alive. Changes affect future spawns.</p>
               <button class="me-mini-btn" type="button" id="sz-reset">Reset to defaults</button>
               <button class="me-mini-btn" type="submit" id="sz-save">Apply &amp; save</button>

@@ -19,7 +19,11 @@ test('open encounters respect the full terrain, hazards and safe zones on all th
   for (const map of ['citadel', 'highlands', 'volcano']) {
     arena.setWorldMap(map);
     await arena.whenReady();
+    arena.setWaveExpansion(1);
+    const preview = arena.getOpenWorldHazards();
+    assert.equal(arena.hazards.length, 0);
     arena.openFullMap();
+    assert.deepEqual(preview, arena.hazards.map(({ x, z, radius, type }) => ({ x, z, radius, type })));
     assert.equal(arena.arenaRadius, arena.getWaveRadius(20));
     assert.equal(arena.hazards.length, 28);
     let spawned = 0;
@@ -160,6 +164,7 @@ test('custom zones create real elite roamers on every map and can revert to auto
     director.tick(2, player, false);
     const [enemy] = enemyManager.enemies;
     assert.equal(enemy.zoneId, 8);
+    assert.equal(enemy.zoneMap, map);
     assert.equal(enemy.assetKey, 'elder');
     assert.ok(enemy.isElite);
     const { x, z } = enemy.root.position;

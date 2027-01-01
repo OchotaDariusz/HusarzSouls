@@ -1,4 +1,4 @@
-import { guardZone } from './SpawnZones.js';
+import { CLEARANCE, guardZone, isBossType, zoneTypes } from './SpawnZones.js';
 import { createTowerGate } from './TowerGate.js';
 import { createWaveBreak } from './WaveBreak.js';
 
@@ -14,34 +14,43 @@ function near(point, center, radius) {
 
 function blocked(point, arena, enemies) {
   const radius = Math.hypot(point.x, point.z);
-  return radius > arena.arenaRadius - 3 ||
-        near(point, arena.safeAreaPos, arena.safeAreaRadius + 5) ||
-        near(point, arena.sanctuaryPos, arena.sanctuaryRadius + 3) ||
-        arena.obstacles.some(o => near(point, o, o.radius + 1.6)) ||
-        arena.hazards.some(h => near(point, h, h.radius + 2)) ||
-        enemies.some(e => near(point, e.root.position, 5));
+  return radius > arena.arenaRadius - CLEARANCE.wall ||
+        near(point, arena.safeAreaPos, arena.safeAreaRadius + CLEARANCE.ward) ||
+        near(point, arena.sanctuaryPos, arena.sanctuaryRadius + CLEARANCE.sanctuary) ||
+        arena.obstacles.some(o => near(point, o, o.radius + CLEARANCE.obstacle)) ||
+        arena.hazards.some(h => near(point, h, h.radius + CLEARANCE.hazard)) ||
+        enemies.some(e => near(point, e.root.position, CLEARANCE.enemy));
 }
 
+// Sample only the arc where this zone intersects the 15–50 m spawn band.
+// This also works when a narrow sliver of a large zone is within reach.
 function chooseInZone(zone, arena, player, enemies, random) {
-  const { type } = zone;
-  const isBoss = type === 'boss' || type === 'colossus';
-  if (isBoss && enemies.some(e => e.isBoss)) return null;
-  const distance = Math.hypot(zone.x - player.x, zone.z - player.z);
-  if (distance > 50 + zone.radius || distance + zone.radius < 15) return null;
-  const isElite = type === 'eliteCultist' || type === 'eliteElder';
-  const assetKey = isElite ? (type === 'eliteElder' ? 'elder' : 'cultist') : type;
-  // Sample the smaller disc, then test the intersection. Never spawn at the player's feet.
+  const dx = zone.x - player.x;
+  const dz = zone.z - player.z;
+  const distance = Math.hypot(dx, dz);
+  const min = Math.max(15, distance - zone.radius);
+  const max = Math.min(50, distance + zone.radius);
+  if (max <= min) return null;
+  let types = zoneTypes(zone);
+  if (enemies.some(e => e.isBoss)) types = types.filter(type => !isBossType(type));
+  if (!types.length) return null;
+
+  const heading = Math.atan2(dz, dx);
   for (let attempt = 0; attempt < 32; attempt++) {
-    const center = zone.radius > 50 ? player : zone;
-    const r = Math.sqrt(random()) * Math.min(zone.radius, 50);
-    const angle = random() * Math.PI * 2;
-    const x = center.x + r * Math.cos(angle);
-    const z = center.z + r * Math.sin(angle);
-    const point = { x, z };
-    if (Math.hypot(x - zone.x, z - zone.z) > zone.radius ||
-        near(point, player, 15) || !near(point, player, 50) || blocked(point, arena, enemies)) continue;
+    const r = min + random() * (max - min);
+    const arc = distance + r <= zone.radius ? Math.PI : Math.acos(Math.max(-1, Math.min(1,
+      (distance ** 2 + r ** 2 - zone.radius ** 2) / (2 * distance * r)
+    )));
+    const angle = heading + (random() * 2 - 1) * arc;
+    const x = player.x + r * Math.cos(angle);
+    const z = player.z + r * Math.sin(angle);
+    if (blocked({ x, z }, arena, enemies)) continue;
+    const type = types.length === 1 ? types[0] : types[Math.floor(random() * types.length)];
+    const isBoss = isBossType(type);
+    const isElite = type === 'eliteCultist' || type === 'eliteElder';
+    const assetKey = isElite ? (type === 'eliteElder' ? 'elder' : 'cultist') : type;
     const level = Math.max(isBoss ? 3 : 1, 1 + Math.floor(Math.hypot(x, z) / arena.arenaRadius * 4));
-    return { x, z, level, assetKey, isElite, isBoss, zoneId: zone.id };
+    return { x, z, level, assetKey, isElite, isBoss, zoneId: zone.id, zoneMap: arena.getWorldMap?.() };
   }
   return null;
 }
@@ -101,6 +110,9 @@ export function createEncounters({ arena, enemyManager, spawnStore, random = Mat
     const { zones, limit } = settings;
     for (let i = 0; i < timers.length; i++) timers[i] -= dt;
     // Rotate priority when multiple zones are due. No bursts after a long frame.
+    // A map switch preserves active fights. A matching local zone number
+    // on another map must not consume this zone's slots.
+    const map = arena.getWorldMap?.();
     let live;
     for (let n = 0; n < zones.length; n++) {
       const i = (cursor + n) % zones.length;
@@ -109,7 +121,7 @@ export function createEncounters({ arena, enemyManager, spawnStore, random = Mat
       if (!zone.enabled || timers[i] > 0 || (guardian && gate.unlocked)) continue;
       timers[i] = 1; // Retry blocked zones once per game second.
       live ??= enemyManager.enemies.filter(e => e.state !== 'dead');
-      if (live.length >= limit || live.filter(e => e.zoneId === zone.id).length >= zone.limit) continue;
+      if (live.length >= limit || live.filter(e => e.zoneId === zone.id && e.zoneMap === map).length >= zone.limit) continue;
       const spec = chooseInZone(zone, arena, player, live, random);
       if (!spec) continue;
       const enemy = enemyManager.spawnRoamer(spec);
