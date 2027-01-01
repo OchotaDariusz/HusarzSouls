@@ -1,3 +1,4 @@
+import { createMergeReview } from './SpawnMergeReview.js';
 import { openSpawnPresets, PRESET_NAME_LIMIT } from '../systems/SpawnPresets.js';
 import { WORLD_MAPS } from '../scene/WorldMaps.js';
 
@@ -38,15 +39,24 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
   dialog.onkeydown = event => {
     if (event.key === 'Escape') event.stopPropagation();
   };
+  dialog.onclose = () => {
+    if (dialog.open) return;
+    get('form').onsubmit = null;
+    get('review').replaceChildren();
+  };
   get('cancel').onclick = () => dialog.close();
   input.oninput = () => { error.hidden = true; };
 
-  function ask({ title, detail, button, initialName, submit, success, destructive = false }) {
+  function ask({ title, detail, button, initialName, review, submit, success, destructive = false }) {
     const naming = initialName !== undefined;
     get('title').textContent = title;
     get('detail').textContent = detail;
     get('confirm').textContent = button;
     get('confirm').classList.toggle('is-destructive', destructive);
+    const container = get('review');
+    container.hidden = !review;
+    container.replaceChildren();
+    const resolve = review?.(container, get('confirm'));
     get('label').hidden = input.disabled = !naming;
     input.value = initialName ?? '';
     error.hidden = true;
@@ -54,7 +64,7 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
       event.preventDefault();
       let selected;
       try {
-        selected = submit(input.value);
+        selected = submit(resolve ? resolve() : input.value);
       } catch (reason) {
         error.textContent = reason.message;
         error.hidden = false;
@@ -70,7 +80,9 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
     if (naming) {
       input.focus();
       input.select();
-    } else get('cancel').focus();
+    } else if (review) container.querySelector('select').focus();
+    else get('cancel').focus();
+    dialog.scrollTop = 0;
   }
 
   get('save').onclick = () => {
@@ -129,13 +141,26 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
     snapshot: store => presets.snapshot(store),
     get busy() { return dialog.open; },
     confirmImport(data, store, onImported) {
-      const count = data.presets.length;
-      const source = data.mapDefault ? 'personal' : 'built-in';
+      // Preserve the recovery path for collections with unreadable records.
+      if (presets.skipped) {
+        ask({
+          title: 'Replace damaged collection?', button: 'Replace', destructive: true,
+          detail: 'Damaged presets prevent merging. Replace all saved presets and the map default with this file?',
+          submit() {
+            presets.replaceCollection(data, store);
+            onImported();
+          },
+          success: 'Collection replaced.',
+        });
+        return;
+      }
+      const local = presets.snapshot(store);
       ask({
-        title: 'Replace map collection?', button: 'Replace', destructive: true,
-        detail: `Replace all ${presets.names().length} saved presets with ${count} from this file and use its ${source} default? This cannot be undone. Your draft and active encounters stay unchanged.`,
-        submit() {
-          presets.replaceCollection(data, store);
+        title: 'Review collection', button: 'Merge',
+        detail: 'Your draft and active encounters stay unchanged. Choose which saved settings to keep.',
+        review: (root, confirm) => createMergeReview(root, local, data, confirm),
+        submit(collection) {
+          presets.replaceCollection(collection, store);
           onImported();
         },
         success: 'Collection imported. Load a preset or the default to review it.',

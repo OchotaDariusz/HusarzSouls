@@ -462,7 +462,7 @@
 #model-editor-modal #spawn-editor :is(button,input[type=number],input[type=text],select) { min-height: 44px; font-size: 14px; }
 #sz-hazard-key { color: #ffada2; }
 #sz-guard-key { color: var(--studio-gold); }
-#sz-form :is(input[type=number],select), #sz-preset-name {
+#sz-form :is(input[type=number],select), #sz-preset-name, #sz-preset-review select {
   display: block; margin-top: 4px; background: #201f25; color: #ebe2d3;
   border: 1px solid var(--studio-line); padding: 6px; width: 100%; font: inherit; box-sizing: border-box;
 }
@@ -493,6 +493,13 @@
 }
 #sz-preset-dialog::backdrop { background: #0d0c11bf; }
 #sz-preset-form { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+#sz-preset-dialog:has(#sz-preset-review:not([hidden])) { width: min(520px, 94vw); }
+#sz-preset-review { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+#sz-preset-review label { color: var(--studio-gold); }
+#sz-preset-review > div > div { padding-top: 12px; border-top: 1px solid var(--studio-line); }
+#sz-preset-review summary { cursor: pointer; line-height: 44px; }
+#sz-preset-review summary:focus-visible { outline: 2px solid var(--studio-gold); }
+#sz-preset-review details p { white-space: pre-line; padding: 8px; background: #201f25; }
 #sz-preset-form h3 { margin: 0; font-size: 20px; }
 #sz-preset-form #sz-preset-confirm { background: var(--studio-gold); color: #100f14; }
 #sz-preset-form #sz-preset-confirm.is-destructive { background: #ffada2; }
