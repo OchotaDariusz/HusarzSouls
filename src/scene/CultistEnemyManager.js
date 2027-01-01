@@ -1124,6 +1124,17 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
           e.staggerTier = '';
           e.state = 'chase';
         }
+      } else if (e.guardPost && arena.getWorldMap() === 'tower' &&
+          Math.hypot(playerPos.x - e.guardPost.x, playerPos.z - e.guardPost.z) > 18) {
+        // Keep the gatekeeper in the courtyard when the player retreats.
+        e.state = 'chase';
+        e.telegraphMat.opacity = 0;
+        const dx = e.guardPost.x - startX;
+        const dz = e.guardPost.z - startZ;
+        const step = Math.min(1, e.moveSpeed * dt / Math.max(0.01, Math.hypot(dx, dz)));
+        e.root.position.x += dx * step;
+        e.root.position.z += dz * step;
+        e.facingYaw = lerpAngle(e.facingYaw, Math.atan2(tmpToPlayer.x, tmpToPlayer.z), dt * 4);
       } else if (playerInSafeArea) {
         // Player is inside the Bonfire Safe Area: disengage active swings and wait outside ward ring
         if (e.state === 'windup' || e.state === 'strike' || e.state === 'recover') {

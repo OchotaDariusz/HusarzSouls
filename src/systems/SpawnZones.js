@@ -37,13 +37,31 @@ export function spawnSettings(input, radius) {
   };
 }
 
+export const gatePost = { id: 4, type: 'boss', x: 0, z: 68, radius: 4, interval: 180, limit: 1 };
+
+export function guardZone(settings) {
+  if (!settings?.custom) return gatePost;
+  if (!settings.limit) return null;
+  let closest = null;
+  let best = 12;
+  for (const zone of settings.zones) {
+    if (!zone.enabled || (zone.type !== 'boss' && zone.type !== 'colossus')) continue;
+    const distance = Math.hypot(zone.x - gatePost.x, zone.z - gatePost.z);
+    if (distance < best) {
+      closest = zone;
+      best = distance;
+    }
+  }
+  return closest;
+}
+
 const towerPatrols = {
   custom: true, limit: 6,
   zones: [
     { id: 1, type: 'cultist', x: 5, z: 22, radius: 7, interval: 12, limit: 2 },
     { id: 2, type: 'elder', x: -5, z: 46, radius: 10, interval: 16, limit: 2 },
     { id: 3, type: 'eliteCultist', x: 0, z: 59, radius: 6, interval: 35, limit: 1 },
-    { id: 4, type: 'boss', x: 0, z: 68, radius: 4, interval: 180, limit: 1 },
+    gatePost,
   ],
 };
 

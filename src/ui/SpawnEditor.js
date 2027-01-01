@@ -1,5 +1,5 @@
 import { WORLD_MAPS } from '../scene/WorldMaps.js';
-import { ENEMY_TYPES, MAX_POPULATION, MAX_ZONES, spawnSettings } from '../systems/SpawnZones.js';
+import { ENEMY_TYPES, MAX_POPULATION, MAX_ZONES, guardZone, spawnSettings } from '../systems/SpawnZones.js';
 
 export function createSpawnEditor(modal, options, resize) {
   const toggle = modal?.querySelector('#me-spawns');
@@ -43,6 +43,11 @@ export function createSpawnEditor(modal, options, resize) {
     get('summary').textContent = !draft.custom ? 'Automatic encounters · up to 5 enemies. Saved zones are inactive.'
       : !active || !draft.limit ? 'No enemies will spawn on this map.'
       : `${active} active zone(s) · up to ${draft.limit} living enemies across this map.`;
+    if (arena.getWorldMap() === 'tower' && draft.custom) {
+      const post = guardZone(draft);
+      get('summary').textContent += post ? ' Tower guard in zone ' + post.id + '.'
+        : ' Tower sealed. Place an active boss zone within 12 m of (0, 68).';
+    }
   }
 
   function render() {

@@ -717,7 +717,7 @@ async function initHusarSouls() {
   const runRecords = createRunRecords();
   const spawnStore = createSpawnStore(arena);
   const encounters = createEncounters({ arena, enemyManager, spawnStore });
-  const { preparation } = encounters;
+  const { preparation, gate } = encounters;
   let waveCombatSec = 0;
 
   const gameState = {
@@ -1060,6 +1060,7 @@ async function initHusarSouls() {
       resumeIfNoModalOpen();
     },
     onInteractNpc: () => {
+      if (atTowerDoor()) return interact();
       const npc = findNearestNpc();
       if (npc) {
         audio.unlock();
@@ -1216,6 +1217,7 @@ async function initHusarSouls() {
           minDurationMs: 420,
         },
         async (update) => {
+          if (gate.inside) gate.leave(player.pos);
           arena.setWorldMap(nextMap);
           await arena.whenReady();
           if (encounters.open) encounters.refreshSpawns();
@@ -1482,6 +1484,29 @@ async function initHusarSouls() {
     gameState.paused = true;
     safeExitPointerLock();
     hud.setSanctuaryModalVisible(true, npc.defaultTab);
+  }
+
+  function atTowerDoor() {
+    return encounters.open && !gameState.practiceMode && gate.nearDoor(player.pos);
+  }
+
+  function interact() {
+    if (gameState.paused || gameState.dead || transitionInFlight) return;
+    if (isPlayerNearSoulEcho()) return triggerRetrieveSoulEcho();
+    if (!atTowerDoor()) {
+      const npc = findNearestNpc();
+      return npc ? openSanctuaryForNpc(npc) : triggerBonfireRest();
+    }
+    if (player.isRolling || player.isAttacking || player.isChargingHeavy || player.isSpecial) return;
+    if (!gate.use(player.pos)) return;
+    camState.lockedEnemy = null;
+    player.facingYaw = gate.inside ? 0 : Math.PI;
+    camState.yaw = gate.inside ? Math.PI : 0;
+    camState.pitch = gate.inside ? 0.18 : startingPitch();
+    camState.pos.set(0, 2, player.pos.z + (gate.inside ? -2 : 1.4));
+    camState.lookAt.set(0, 1.32, player.pos.z);
+    audio.playUiConfirm();
+    hud.showBanner(gate.inside ? 'THORNWATCH • THE HIGH SEAT' : 'THORNWATCH ROAD', 1800);
   }
 
   function returnToBonfire() {
@@ -2157,6 +2182,7 @@ async function initHusarSouls() {
   let heavyMouseDown = false;
 
   function triggerMainAttack() {
+    if (gate.inside) return;
     if (gameState.paused || gameState.dead || player.isSpecial || player.isDrinkingEstus || player.isChargingHeavy) return;
 
     if (
@@ -2226,6 +2252,7 @@ async function initHusarSouls() {
   }
 
   function triggerDashStrike() {
+    if (gate.inside) return;
     if (gameState.paused || gameState.dead || player.isSpecial || player.isDrinkingEstus || player.isChargingHeavy) {
       return;
     }
@@ -2276,6 +2303,7 @@ async function initHusarSouls() {
   }
 
   function startHeavyCharge() {
+    if (gate.inside) return;
     if (gameState.paused || gameState.dead || player.isRolling || player.isSpecial || player.isDrinkingEstus || player.isChargingHeavy) {
       return;
     }
@@ -2494,6 +2522,7 @@ async function initHusarSouls() {
   }
 
   function triggerSoulSpecial() {
+    if (gate.inside) return;
     if (gameState.paused || gameState.dead || player.isDrinkingEstus || player.isChargingHeavy) return;
     const activeSkill = ACTIVE_SKILLS[player.activeSkillId] || ACTIVE_SKILLS.offensive;
 
@@ -2679,6 +2708,7 @@ async function initHusarSouls() {
   }
 
   function toggleLockOn() {
+    if (gate.inside) return;
     if (camState.lockedEnemy && camState.lockedEnemy.state !== 'dead') {
       camState.lockedEnemy = null;
       return;
@@ -2867,16 +2897,7 @@ async function initHusarSouls() {
     } else if (e.code === 'Digit4') {
       if (!e.repeat) selectActiveSkill('lance');
     } else if (e.code === 'KeyF') {
-      if (!e.repeat) {
-        const nearNpc = findNearestNpc();
-        if (isPlayerNearSoulEcho()) {
-          triggerRetrieveSoulEcho();
-        } else if (nearNpc) {
-          openSanctuaryForNpc(nearNpc);
-        } else {
-          triggerBonfireRest();
-        }
-      }
+      if (!e.repeat) interact();
     } else if (e.code === 'KeyQ' || e.code === 'Tab') {
       e.preventDefault();
       if (!e.repeat) toggleLockOn();
@@ -3323,6 +3344,10 @@ async function initHusarSouls() {
     if (camState.lockedEnemy === enemy) camState.lockedEnemy = null;
     hud.logCombatEvent(`☠ Slain ${enemy.name} (+${meterGain} Soul, +${purseGain} ◈)`, 'system');
     handleEliteOrBossKill(enemy);
+    if (encounters.open && !gameState.practiceMode && gate.defeated(enemy)) {
+      hud.showBanner('THORNWATCH TOWER UNSEALED', 3600);
+      hud.logCombatEvent('The guard has fallen. Approach the castle door to enter.', 'special');
+    }
   }
 
   function handleEliteOrBossKill(enemy) {
@@ -3896,16 +3921,7 @@ async function initHusarSouls() {
         if (gamepadState.cycleSkillLeft || gamepadState.cycleSkillRight) cycleActiveSkill();
         if (gamepadState.lockOn) toggleLockOn();
         if (gamepadState.sanctuary) returnToBonfire();
-        if (gamepadState.interact) {
-          const nearNpc = findNearestNpc();
-          if (isPlayerNearSoulEcho()) {
-            triggerRetrieveSoulEcho();
-          } else if (nearNpc) {
-            openSanctuaryForNpc(nearNpc);
-          } else {
-            triggerBonfireRest();
-          }
-        }
+        if (gamepadState.interact) interact();
         if (gamepadState.justPressedBlock) {
           player.blockStartTime = performance.now() * 0.001;
         }
@@ -3947,7 +3963,7 @@ async function initHusarSouls() {
         runRecords.tickRun(rawDt, { mapId: arena.getWorldMap(), wave: gameState.wave });
       }
       const encounterDt = encounters.open ? dt : frameSeconds;
-      if (encounters.tick(encounterDt, player.pos, isPlayerInSafeArea(), camState.lockedEnemy)) {
+      if (encounters.tick(encounterDt, player.pos, gate.inside || isPlayerInSafeArea(), camState.lockedEnemy)) {
         advanceToNextWave();
       }
     }
@@ -4347,7 +4363,8 @@ async function initHusarSouls() {
       }
 
       player.moveSpeed = currentSpeed;
-      resolveArenaBounds(player.pos, 0.48, arena);
+      if (gate.inside) gate.constrain(player.pos);
+      else resolveArenaBounds(player.pos, 0.48, arena);
 
       audio.updateFootsteps(
         currentSpeed > 0 ? Math.min(currentSpeed * dt, Math.hypot(player.pos.x - stepX, player.pos.z - stepZ)) : 0,
@@ -4386,7 +4403,14 @@ async function initHusarSouls() {
         visible: nearSoulEcho && !player.isResting,
         label: `RETRIEVE SOUL ECHO (+${soulEchoState.soul} SOUL · +${soulEchoState.kills} SLAIN)`,
       });
-      hud.updateNpcInteractPrompt({
+      const door = atTowerDoor();
+      hud.updateNpcInteractPrompt(door ? {
+        available: gate.unlocked,
+        visible: !nearSoulEcho,
+        label: gate.inside ? 'EXIT TOWER' : gate.unlocked ? 'ENTER TOWER' : 'TOWER SEALED',
+        role: gate.unlocked ? 'Thornwatch Road' : encounters.hasGuardZone
+          ? 'Defeat the entrance guard' : 'Enable a boss zone by the entrance in the spawn editor',
+      } : {
         available: preparation.trading,
         visible: Boolean(nearNpc) && !nearSoulEcho && !player.isResting,
         label: preparation.trading ? `SPEAK TO ${nearNpc?.name.toUpperCase()}` : 'TRADE BETWEEN WAVES',
@@ -4394,7 +4418,7 @@ async function initHusarSouls() {
       });
 
       // Update Enemies
-      enemyManager.update(
+      if (!gate.inside) enemyManager.update(
         dt,
         elapsed,
         player.pos,
@@ -4502,6 +4526,8 @@ async function initHusarSouls() {
       player.pos.z + Math.cos(camState.yaw) * horizDist
     );
 
+    if (gate.inside) gate.constrainCamera(player.pos, desiredCamPos);
+
     // Keep camera inside outer walls
     const camR = Math.hypot(desiredCamPos.x, desiredCamPos.z);
     if (camR > arena.arenaRadius - 0.3) {
@@ -4574,7 +4600,7 @@ async function initHusarSouls() {
     }
 
     // Update HUD Elements
-    const aliveEnemies = enemyManager.getAliveEnemies();
+    const aliveEnemies = gate.inside ? [] : enemyManager.getAliveEnemies();
     const drillValues = Object.values(practiceState.drills || {});
     const practiceDrillsDone = drillValues.filter(Boolean).length;
     const practiceDrillsTotal = drillValues.length || 8;
