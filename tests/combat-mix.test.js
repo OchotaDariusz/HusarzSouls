@@ -89,3 +89,31 @@ test('boss warnings fit their animations and impacts follow phase speed', async 
     assert.ok(fast.gain > warning.gain && slam.gain > impact.gain && slam.gain < 1);
   }
 });
+
+test('Regent accents match the rise, awakening, floor impact and both attack windows', async () => {
+  const e = { assetKey: 'regent', isBoss: true, windupDuration: 0.94, strikeDuration: 0.38 };
+  for (const [event, accent] of [['Rise', 2.07], ['Phase', 1.4 * 0.39], ['Death', 0.75 * 0.78]]) {
+    const sound = bossSound(e, event);
+    assert.equal(sound.cue, 'regent' + event);
+    assert.ok(Math.abs(await peakSeconds(effectFiles[sound.cue][0]) / sound.rate - accent) < 0.06);
+  }
+  for (const prefix of ['regent', 'regentNova']) {
+    const warning = warningSound(e);
+    const strike = bossSound(e, 'Strike');
+    assert.equal(warning.cue, prefix + 'Windup');
+    assert.equal(strike.cue, prefix + 'Strike');
+    assert.ok(warning.gain < strike.gain && strike.gain < 1);
+    for (const file of effectFiles[warning.cue]) {
+      const wav = await readFile(new URL('../public/assets/audio/' + file, import.meta.url));
+      assert.ok(Math.abs(wav.readUInt32LE(40) / wav.readUInt32LE(28) / warning.rate - e.windupDuration) < 0.001);
+    }
+    for (const file of effectFiles[strike.cue]) assert.ok(await peakSeconds(file) / strike.rate <= 0.06);
+    e.phase2 = true;
+    e.strikeDuration = 0.38 * 0.86;
+    e.windupDuration = 0.94 * 0.72;
+  }
+  const normal = bossSound(e, 'Strike');
+  e.strikeDuration *= 0.8;
+  const fast = bossSound(e, 'Strike');
+  assert.ok(fast.rate > normal.rate && fast.gain > normal.gain);
+});

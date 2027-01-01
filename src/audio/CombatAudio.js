@@ -1260,8 +1260,18 @@ export function createCombatAudio(vfxBudget = null) {
     noise.stop(now + 0.17);
   }
 
+  function playBossRise(enemy) {
+    if (muted || !ctx) return;
+    const { cue, gain, rate } = bossSound(enemy, 'Rise');
+    samples.play(cue, gain, rate, enemy.root.position);
+  }
+
   function playEnemyDeath(enemy) {
     if (muted || !ctx) return;
+    if (enemy?.assetKey === 'regent') {
+      const { cue, gain, rate } = bossSound(enemy, 'Death');
+      if (samples.play(cue, gain, rate, enemy.root.position)) return;
+    }
     if (!audioBudget.tryConsumeSoundEvent('enemyDeath', 50)) return;
     if (samples.play('death', 0.64, enemy?.isBoss ? 0.73 : enemy?.assetKey === 'elder' ? 1.13 : 1, enemy?.root.position)) return;
     const now = ctx.currentTime;
@@ -2200,6 +2210,7 @@ export function createCombatAudio(vfxBudget = null) {
     playTowerUnlock,
     playTowerDoor,
     playEnemyWindup,
+    playBossRise,
     playBossStrike,
     updateFootsteps,
     playAttack,
