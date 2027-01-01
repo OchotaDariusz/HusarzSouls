@@ -394,7 +394,9 @@ export function createCombatHud({
       'textarea:not([disabled])',
       '[tabindex]:not([tabindex="-1"])',
     ].join(',');
-    return Array.from(container.querySelectorAll(selector)).filter((el) => {
+    // A native dialog inside the studio makes the rest of the overlay inert.
+    const scope = container.querySelector('dialog[open]') ?? container;
+    return Array.from(scope.querySelectorAll(selector)).filter((el) => {
       if (el.closest('.hidden')) return false;
       const style = window.getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden') return false;

@@ -25,11 +25,26 @@ Reviewed the studio, renderer, model handoff and vertex painter from `c1e4239`. 
 
 Choose a battleground on the title screen, then open **Developer Tools → 3D Editor → Spawn Zones**. The map uses metres with north along negative Z. Click to add a zone, drag its number to move it, or use the numbered list and coordinate fields. The 10 m grid shows the ward, loaded obstacles and the full map’s hazard layout. Shaded areas exclude these blockers and the wall margin. Runtime checks also account for nearby enemies and obstacles loaded later.
 
-- Each map stores up to 24 circular zones on this device. Each zone has a radius, enabled flag, interval (1–300 game seconds) and living limit (1–24). Select one or more enemy types. Each spawn randomly picks one eligible type with equal probability. To replace the last type, check its replacement first.
+- Each layout stores up to 24 circular zones. Each zone has a radius, enabled flag, interval (1–300 game seconds) and living limit (1–24). Select one or more enemy types. Each spawn randomly picks one eligible type with equal probability. To replace the last type, check its replacement first.
 - Types in the same zone share its timer and living limit. Overlap separate zones for independent rates. Moving enemies still count against their original map and zone. Existing single-type layouts work without editing.
 - **Apply & save** restarts the timers. The first spawn waits for the full interval. The map limit (0–24) counts all living roamers. Lower limits prevent new arrivals and leave current fights intact. The ward pauses timers. Spawns need clear ground 15–50 m from the player and only one boss can be alive. While a boss is present, mixed zones can still spawn their non-boss types.
 - On **Thornwatch Road**, keep an enabled boss-only zone centred inside the dashed guard ring. The closest eligible zone to (0, 68) supplies the gate guard. Selecting both boss types randomizes the guard. Adding a regular or elite type makes that zone ineligible to guard the gate.
 - With custom zones enabled, a zero map limit or no enabled zones stops new spawns. Uncheck **Use custom zones** to restore random encounters without deleting zones. These settings affect only Open World.
+
+### Named presets
+
+Choose **Save preset** to keep a copy of the current draft on this device. Enter a name of up to 40 characters. Names are unique within each map, ignoring case and extra spaces. You can use the same name on other maps.
+
+Select a preset from **Map presets** to inspect its zone count and population rules. Selection alone leaves the draft unchanged.
+
+| Action | Effect |
+| --- | --- |
+| **Load** | Opens the preset as a draft. Confirm before replacing unapplied edits. Choose **Apply & save** to activate it or **Save as default** to make it the map default. |
+| **Update** | Replaces the selected preset with the current draft after confirmation. Use **Save preset** to keep both versions. |
+| **Rename** | Changes the selected preset’s name and keeps its layout. |
+| **Delete** | Removes only the selected preset after confirmation. The draft, applied layout and default stay intact. |
+
+Presets survive ordinary saves and **Restore built-in**. To transfer a preset, load it and choose **Export JSON**. On the other device, select the same map, import the file and choose **Save preset**. The JSON file contains a single layout and excludes the preset name and collection.
 
 ### Layout files and map defaults
 
