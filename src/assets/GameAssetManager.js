@@ -370,7 +370,7 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
       const enemyKey = target.split(':')[1];
       const payload = enemyManager.getCustomEnemyModel?.(enemyKey);
       if (payload?.scene) {
-        const clonedScene = SkeletonUtils.clone(payload.scene);
+        const clonedScene = SkeletonUtils.clone(payload.scene, { cloneMaterials: true });
         syncVertexBlendShadersOnHierarchy(clonedScene);
         return {
           scene: clonedScene,

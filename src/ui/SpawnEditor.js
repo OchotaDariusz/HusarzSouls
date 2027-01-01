@@ -7,6 +7,17 @@ import {
 import { createSpawnMap } from './SpawnMap.js';
 import { createSpawnPresetControls } from './SpawnPresetControls.js';
 
+/** Restore an invalid field before normalization can discard a zone with a missing coordinate. */
+export function commitSpawnNumber(input, owner, key) {
+  if (!input.validity.valid) {
+    const message = input.validationMessage;
+    input.value = owner[key];
+    return message;
+  }
+  owner[key] = input.valueAsNumber;
+  return '';
+}
+
 export function createSpawnEditor(modal, options, resize) {
   const toggle = modal?.querySelector('#me-spawns');
   if (!toggle || !options) return { active: false, leave: () => true };
@@ -169,7 +180,12 @@ export function createSpawnEditor(modal, options, resize) {
   };
   list.onchange = () => { selected = Number(list.value); render(); };
   get('custom').onchange = e => { draft.custom = e.target.checked; change(); };
-  get('limit').onchange = e => { draft.limit = e.target.valueAsNumber; change(); };
+  function changeNumber(input, owner, key) {
+    const error = commitSpawnNumber(input, owner, key);
+    if (error) status(error, true);
+    else change();
+  }
+  get('limit').onchange = e => changeNumber(e.target, draft, 'limit');
   fields.onchange = ({ target }) => {
     if (choices.includes(target)) {
       const types = choices.filter(input => input.checked).map(input => input.value);
@@ -182,8 +198,8 @@ export function createSpawnEditor(modal, options, resize) {
       change();
       return;
     }
-    current()[target.name] = target.type === 'checkbox' ? target.checked
-      : target.type === 'number' ? target.valueAsNumber : target.value;
+    if (target.type === 'number') return changeNumber(target, current(), target.name);
+    current()[target.name] = target.type === 'checkbox' ? target.checked : target.value;
     change();
   };
   function apply(asDefault = false) {

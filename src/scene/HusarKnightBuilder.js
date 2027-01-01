@@ -824,7 +824,7 @@ void getEmission() {
 
   function getEditableModelSnapshot() {
     if (customModelState?.modelScene) {
-      const cloned = SkeletonUtils.clone(customModelState.modelScene);
+      const cloned = SkeletonUtils.clone(customModelState.modelScene, { cloneMaterials: true });
       syncVertexBlendShadersOnHierarchy(cloned);
       return {
         scene: cloned,

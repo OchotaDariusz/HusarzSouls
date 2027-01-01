@@ -286,6 +286,8 @@ const BLEND_PALETTES = {
   },
 };
 
+// Material clones inherit shader functions. Key their original callbacks by
+// the installed hook so reopening a preview cannot stack blend passes.
 const vpHookState = new WeakMap();
 
 function injectBlendShaderIntoMaterial(mat, config) {
@@ -293,15 +295,14 @@ function injectBlendShaderIntoMaterial(mat, config) {
   const mode = config?.mode || 'tint';
   const strength = Math.max(0, Math.min(1.5, Number(config?.strength ?? 0.88)));
   const noiseScale = Math.max(0.5, Math.min(24, Number(config?.noiseScale ?? 5.5)));
-  const prevState = vpHookState.get(mat);
+  const prevState = vpHookState.get(mat.pcShaderHook);
 
   if (!config || mode === 'tint' || !BLEND_PALETTES[mode]) {
     delete mat.userData.vertexBlendConfig;
-    if (prevState && mat.pcShaderHook === prevState.installedHook) {
+    if (prevState) {
       mat.pcShaderHook = prevState.prevHook || null;
       mat.pcShaderKey = prevState.prevCacheKey || null;
       mat.pcShaderUpdate = prevState.prevUpdate || null;
-      vpHookState.delete(mat);
       mat.needsUpdate = true;
     }
     return;
@@ -313,7 +314,7 @@ function injectBlendShaderIntoMaterial(mat, config) {
   let prevHook = prevState?.prevHook || null;
   let prevKeyFn = prevState?.prevCacheKey || null;
   let prevUpdate = prevState?.prevUpdate || null;
-  if (mat.pcShaderHook && mat.pcShaderHook !== prevState?.installedHook) {
+  if (mat.pcShaderHook && !prevState) {
     prevHook = mat.pcShaderHook;
     prevKeyFn = mat.pcShaderKey || null;
     prevUpdate = mat.pcShaderUpdate || null;
@@ -402,8 +403,7 @@ void getEmission() {
     pcMat.setParameter('uVpScale', noiseScale);
   };
 
-  vpHookState.set(mat, {
-    installedHook: hook,
+  vpHookState.set(hook, {
     prevHook,
     prevCacheKey: prevKeyFn,
     prevUpdate,
