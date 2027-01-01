@@ -1,4 +1,5 @@
 import { bossSound, footfallSound, guardSound, impactSound, warningSound } from './CombatMix.js';
+import { createThornwatchAmbience } from './ThornwatchAmbience.js';
 import { createSoundBank } from './SoundBank.js';
 import { createVfxEventBudget } from '../systems/VfxBudget.js';
 
@@ -7,6 +8,7 @@ export function createCombatAudio(vfxBudget = null) {
   let ctx = null;
   let masterGain = null;
   let spatialGain = null;
+  let roadAmbience = null;
   let samples = null;
   let maleKnight = false;
 
@@ -55,6 +57,7 @@ export function createCombatAudio(vfxBudget = null) {
     spatialGain = ctx.createGain();
     spatialGain.gain.value = 0;
     spatialGain.connect(masterGain);
+    roadAmbience = createThornwatchAmbience(ctx, spatialGain);
 
     initAdaptiveMusicBus();
 
@@ -65,7 +68,7 @@ export function createCombatAudio(vfxBudget = null) {
     samples = createSoundBank(ctx, masterGain, createSpatialPanner);
     samples.ready.then(() => {
       // Retain the directional gusts but crossfade out the synthesized wind bed.
-      if (samples.loop('wind', spatialGain, 0.14)) {
+      if (samples.loop('wind', roadAmbience.wind, 0.14)) {
         windGain.gain.setTargetAtTime(0, ctx.currentTime, 0.18);
         windSource.stop(ctx.currentTime + 1);
       }
@@ -156,7 +159,7 @@ export function createCombatAudio(vfxBudget = null) {
 
     windSource.connect(filter);
     filter.connect(windGain);
-    windGain.connect(spatialGain);
+    windGain.connect(roadAmbience.wind);
     windSource.start();
   }
 
@@ -575,6 +578,7 @@ export function createCombatAudio(vfxBudget = null) {
       spatialGain.gain.setTargetAtTime(0.88, now, 0.1);
     }
 
+    roadAmbience.update(arena?.getWorldMap?.() === 'tower', playerPos);
     const visualRadius = arena?.getVisualRadius ? arena.getVisualRadius() : arena?.arenaRadius || 34.0;
 
     // 1. Update Coordinate-Based Spatial Wind Emitters (outer rim, gates & tree groves)
