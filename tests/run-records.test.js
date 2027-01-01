@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRunRecords, formatRunDuration } from '../src/systems/RunRecords.js';
+import { createRunRecords, formatRunDuration, normalizeDeathHistory, normalizeSoulEcho } from '../src/systems/RunRecords.js';
 
 function createMemoryStorage() {
   const map = new Map();
@@ -83,4 +83,51 @@ test('RunRecords tracks kills, parries, bosses, waves, history cap, and unlocks 
   assert.equal(reloadedSnap.records.bestWave, 3);
   assert.equal(reloadedSnap.unlockedCount, 4);
   assert.equal(formatRunDuration(125.9), '2:05');
+});
+
+test('only Prelate kills grant Prelate Slayer and legacy unlocks remain credited', () => {
+  const storage = createMemoryStorage();
+  const records = createRunRecords({ storage, now: () => 1234 });
+  records.startRun({ mode: 'open' });
+  for (const assetKey of ['colossus', 'regent']) {
+    assert.ok(!records.recordKill({ isBoss: true, assetKey }).some(a => a.id === 'prelate_slayer'));
+  }
+  assert.equal(records.getSnapshot().totals.totalBossKills, 2);
+  const loaded = createRunRecords({ storage, now: () => 2345 });
+  assert.deepEqual(loaded.recordKill({ isBoss: true, assetKey: 'boss' }).map(a => a.id), ['prelate_slayer']);
+  const key = 'husar_souls_records_v1';
+  const legacy = JSON.parse(storage.getItem(key));
+  delete legacy.totals.totalPrelateKills;
+  storage.setItem(key, JSON.stringify(legacy));
+  const achievement = createRunRecords({ storage }).getSnapshot().achievements.find(a => a.id === 'prelate_slayer');
+  assert.equal(achievement.unlockedAt, 2345);
+  assert.equal(achievement.pct, 100);
+});
+
+test('run progress works in memory when the browser denies storage access', t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() { throw new Error('Storage disabled'); },
+  });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else delete globalThis.localStorage;
+  });
+  const records = createRunRecords();
+  records.startRun();
+  records.recordKill();
+  assert.equal(records.getSnapshot().totals.totalKills, 1);
+});
+
+test('corrupt death entries and non-finite echo data cannot invalidate a run', () => {
+  const history = normalizeDeathHistory([null, [], 42, { kills: '4', wave: '3' }, { mode: 'open' }, {}], 2);
+  assert.deepEqual(history.map(d => [d.mode, d.wave, d.kills]), [['waves', 3, 4], ['open', 1, 0]]);
+  assert.deepEqual(normalizeDeathHistory(null, 2), []);
+  assert.equal(normalizeSoulEcho({ active: false }), null);
+  const echo = normalizeSoulEcho({
+    active: true, x: 'Infinity', z: '-23.5', yaw: 2.4, wave: '1e500', kills: -7, soul: '37',
+  });
+  assert.deepEqual(echo, { active: true, x: 0, z: -23.5, yaw: 2.4, wave: 1, kills: 0, soul: 37 });
+  assert.equal(formatRunDuration('Infinity'), '0:00');
 });

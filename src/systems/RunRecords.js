@@ -31,7 +31,7 @@ export const ACHIEVEMENT_DEFINITIONS = [
     title: 'Prelate Slayer',
     description: 'Defeat the Arch-Hollow Prelate boss.',
     target: 1,
-    metric: 'totalBossKills',
+    metric: 'totalPrelateKills',
     tier: 'gold',
   },
   {
@@ -74,6 +74,7 @@ function createDefaultState() {
       runs: 0,
       totalKills: 0,
       totalBossKills: 0,
+      totalPrelateKills: 0,
       totalParries: 0,
       totalWavesCleared: 0,
       totalSkillsUsed: 0,
@@ -92,9 +93,47 @@ function createDefaultState() {
   };
 }
 
-function normalizePositiveInt(value, fallback = 0) {
+function finiteNumber(value, fallback = 0) {
+  if (typeof value !== 'number' && typeof value !== 'string') return fallback;
   const num = Number(value);
-  return Number.isFinite(num) && num >= 0 ? Math.floor(num) : fallback;
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function normalizePositiveInt(value, fallback = 0) {
+  const num = Math.floor(finiteNumber(value, fallback));
+  return Number.isSafeInteger(num) && num >= 0 ? num : fallback;
+}
+
+/** Keep valid legacy entries, in newest-first order, even if a neighbouring entry is corrupt. */
+export function normalizeDeathHistory(raw, limit) {
+  if (!Array.isArray(raw)) return [];
+  const history = [];
+  for (const entry of raw) {
+    if (history.length >= limit) break;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    history.push({
+      mode: entry.mode === 'open' ? 'open' : 'waves',
+      wave: Math.max(1, normalizePositiveInt(entry.wave, 1)),
+      kills: normalizePositiveInt(entry.kills),
+      cause: typeof entry.cause === 'string' && entry.cause ? entry.cause : 'Hollow Cultist',
+      timestamp: normalizePositiveInt(entry.timestamp),
+    });
+  }
+  return history;
+}
+
+/** Read the persisted echo before using its coordinates or restoring a wave. */
+export function normalizeSoulEcho(raw) {
+  if (raw?.active !== true) return null;
+  return {
+    active: true,
+    x: finiteNumber(raw.x),
+    z: finiteNumber(raw.z),
+    yaw: finiteNumber(raw.yaw),
+    wave: Math.max(1, normalizePositiveInt(raw.wave, 1)),
+    kills: normalizePositiveInt(raw.kills),
+    soul: normalizePositiveInt(raw.soul),
+  };
 }
 
 function normalizeState(raw) {
@@ -108,13 +147,13 @@ function normalizeState(raw) {
   base.totals.totalParries = normalizePositiveInt(t.totalParries);
   base.totals.totalWavesCleared = normalizePositiveInt(t.totalWavesCleared);
   base.totals.totalSkillsUsed = normalizePositiveInt(t.totalSkillsUsed);
-  base.totals.totalPlayTimeSec = Math.max(0, Number(t.totalPlayTimeSec) || 0);
+  base.totals.totalPlayTimeSec = Math.max(0, finiteNumber(t.totalPlayTimeSec));
 
   const r = raw.records || {};
   base.records.bestWave = Math.max(1, normalizePositiveInt(r.bestWave, 1));
   base.records.bestRunKills = normalizePositiveInt(r.bestRunKills);
   base.records.bestRunParries = normalizePositiveInt(r.bestRunParries);
-  base.records.longestRunSec = Math.max(0, Number(r.longestRunSec) || 0);
+  base.records.longestRunSec = Math.max(0, finiteNumber(r.longestRunSec));
   base.records.fastestWave1Sec =
     Number.isFinite(Number(r.fastestWave1Sec)) && Number(r.fastestWave1Sec) > 0
       ? Number(r.fastestWave1Sec)
@@ -131,6 +170,10 @@ function normalizeState(raw) {
     }
   }
 
+  // Legacy saves recorded a single boss counter. Preserve awarded achievements
+  // without guessing that every historical boss was a Prelate.
+  base.totals.totalPrelateKills = normalizePositiveInt(t.totalPrelateKills, base.unlocked.prelate_slayer ? 1 : 0);
+
   if (Array.isArray(raw.runs)) {
     base.runs = raw.runs
       .filter((entry) => entry && typeof entry === 'object')
@@ -143,7 +186,7 @@ function normalizeState(raw) {
         kills: normalizePositiveInt(entry.kills),
         bossKills: normalizePositiveInt(entry.bossKills),
         parries: normalizePositiveInt(entry.parries),
-        durationSec: Math.max(0, Number(entry.durationSec) || 0),
+        durationSec: Math.max(0, finiteNumber(entry.durationSec)),
         cause: typeof entry.cause === 'string' && entry.cause ? entry.cause : 'Hollow Cultist',
       }));
   }
@@ -152,15 +195,18 @@ function normalizeState(raw) {
 }
 
 export function formatRunDuration(seconds) {
-  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+  const safe = Math.max(0, Math.floor(finiteNumber(seconds)));
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
 export function createRunRecords({ storage = null, now = () => Date.now() } = {}) {
-  const resolvedStorage =
-    storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  // Access to the storage property itself can throw for a sandboxed origin.
+  let resolvedStorage = storage;
+  if (!resolvedStorage) {
+    try { resolvedStorage = globalThis.localStorage; } catch { /* Session only */ }
+  }
 
   function load() {
     if (!resolvedStorage) return createDefaultState();
@@ -198,8 +244,8 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
     switch (metric) {
       case 'totalKills':
         return state.totals.totalKills;
-      case 'totalBossKills':
-        return state.totals.totalBossKills;
+      case 'totalPrelateKills':
+        return state.totals.totalPrelateKills;
       case 'totalParries':
         return state.totals.totalParries;
       case 'bestWave':
@@ -243,11 +289,13 @@ export function createRunRecords({ storage = null, now = () => Date.now() } = {}
     }
   }
 
-  function recordKill({ isBoss = false, wave = null, mapId = null } = {}) {
+  // 'boss' is the original Prelate asset key and the default for legacy callers.
+  function recordKill({ isBoss = false, assetKey = 'boss', wave = null, mapId = null } = {}) {
     state.totals.totalKills += 1;
     activeRun.kills += 1;
     if (isBoss) {
       state.totals.totalBossKills += 1;
+      if (assetKey === 'boss') state.totals.totalPrelateKills += 1;
       activeRun.bossKills += 1;
     }
     if (activeRun.mode !== 'open' && wave != null) {
