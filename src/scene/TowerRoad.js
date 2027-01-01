@@ -1,3 +1,4 @@
+import { buildTowerChamber } from './TowerChamber.js';
 import * as THREE from '../engine/index.js';
 
 export const TOWER_Z = 80;
@@ -17,7 +18,7 @@ function loadProp(name, fallback) {
   });
 }
 
-export function buildTowerRoad(radius, iron, flame) {
+export function buildTowerRoad(radius, iron, flame, materials) {
   const root = new THREE.Group();
   root.name = 'Thornwatch Road';
   const obstacles = [];
@@ -78,7 +79,7 @@ export function buildTowerRoad(radius, iron, flame) {
   }
 
   // The exported props share centred, unit-size bounds. Clones reuse mesh and texture buffers.
-  async function place(name, locations, fallback) {
+  async function place(name, locations, fallback, parent = exterior) {
     const { scene, loaded } = await loadProp(name, fallback);
     scene.traverse(node => {
       if (node.isMesh) node.receiveShadow = node.castShadow = true;
@@ -88,16 +89,37 @@ export function buildTowerRoad(radius, iron, flame) {
       prop.scale.set(width, height, depth);
       prop.position.set(x, height / 2 - 0.12, z);
       prop.rotation.y = yaw;
-      root.add(prop);
+      parent.add(prop);
+    }
+    return loaded;
+  }
+
+  const exterior = new THREE.Group();
+  const { hall: chamber, bays, throne } = buildTowerChamber({ ...materials, iron, flame });
+  chamber.position.z = TOWER_Z;
+  chamber.visible = false;
+  root.add(exterior, chamber);
+
+  async function furnish() {
+    const { scene, loaded } = await loadProp('vault', () => new THREE.Mesh(new THREE.BoxGeometry(), materials.stoneMat));
+    for (const bay of bays) {
+      const relief = scene.clone();
+      relief.scale.set(0.53, 6.27, 3.14);
+      relief.rotation.y = Math.PI / 2;
+      relief.position.set(0, 3.52, 6.48);
+      bay.add(relief);
     }
     return loaded;
   }
 
   const readyPromise = Promise.all([
+    furnish(),
+    place('throne', [{ x: 0, z: 0, width: 1.95, height: 4.15, depth: 2.36, yaw: Math.PI / 2 }],
+      () => new THREE.Mesh(new THREE.BoxGeometry(), materials.woodMat), throne),
     place('abbey', walls, () => new THREE.Mesh(new THREE.BoxGeometry(), stone)),
     place('fir', trees, () => new THREE.Mesh(new THREE.ConeGeometry(0.5, 1, 8), foliage)),
     place('keep', [{ x: 0, z: TOWER_Z, width: 14, height: 34, depth: 14, yaw: Math.PI / 2 }],
       () => new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 16), stone)),
   ]).then(results => results.every(Boolean));
-  return { root, obstacles, lights, readyPromise };
+  return { root, obstacles, lights, readyPromise, exterior, chamber };
 }

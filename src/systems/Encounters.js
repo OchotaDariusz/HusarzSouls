@@ -1,3 +1,5 @@
+import { guardZone } from './SpawnZones.js';
+import { createTowerGate } from './TowerGate.js';
 import { createWaveBreak } from './WaveBreak.js';
 
 export function gameMode(value) {
@@ -70,17 +72,20 @@ export function chooseEncounter(arena, player, enemies, random = Math.random) {
 
 // Simulation time only. No pending timers or spawn callbacks survive a mode change.
 export function createEncounters({ arena, enemyManager, spawnStore, random = Math.random }) {
+  const gate = createTowerGate(arena);
   let open = false;
   let delay = 0;
   const preparation = createWaveBreak({ freeTrade: () => open });
 
   let settings;
+  let post;
   let timers;
   let cursor;
   let cleanup;
 
   function refreshSpawns() {
     settings = spawnStore?.read();
+    post = arena.getWorldMap?.() === 'tower' ? guardZone(settings) : null;
     // Default road patrols are ready on approach. Editor zones respect their configured delay.
     timers = settings?.zones.map(zone => spawnStore.prepopulate ? 0 : zone.interval);
     cursor = cleanup = 0;
@@ -100,31 +105,45 @@ export function createEncounters({ arena, enemyManager, spawnStore, random = Mat
     for (let n = 0; n < zones.length; n++) {
       const i = (cursor + n) % zones.length;
       const zone = zones[i];
-      if (!zone.enabled || timers[i] > 0) continue;
+      const guardian = zone === post;
+      if (!zone.enabled || timers[i] > 0 || (guardian && gate.unlocked)) continue;
       timers[i] = 1; // Retry blocked zones once per game second.
       live ??= enemyManager.enemies.filter(e => e.state !== 'dead');
       if (live.length >= limit || live.filter(e => e.zoneId === zone.id).length >= zone.limit) continue;
       const spec = chooseInZone(zone, arena, player, live, random);
       if (!spec) continue;
-      enemyManager.spawnRoamer(spec);
-      timers[i] = zone.interval;
+      const enemy = enemyManager.spawnRoamer(spec);
+      if (guardian) gate.track(enemy);
+      // A retired guardian must be available on the player's next approach.
+      timers[i] = guardian && spawnStore.prepopulate ? 1 : zone.interval;
       cursor = (i + 1) % zones.length;
       break;
     }
   }
 
   function spawn(player) {
+    // Automatic encounters reserve the boss slot for the tower guard.
+    if (post && !gate.unlocked && enemyManager.enemies.length < MAX_ROAMERS) {
+      const spec = chooseInZone(post, arena, player, enemyManager.enemies, random);
+      if (spec) {
+        gate.track(enemyManager.spawnRoamer(spec));
+        return true;
+      }
+    }
     const spec = chooseEncounter(arena, player, enemyManager.enemies, random);
-    if (!spec) return false;
+    if (!spec || (post && spec.isBoss)) return false;
     enemyManager.spawnRoamer(spec);
     return true;
   }
 
   return {
     preparation,
+    gate,
     refreshSpawns,
     get open() { return open; },
+    get hasGuardZone() { return Boolean(post); },
     reset(mode) {
+      gate.reset();
       open = gameMode(mode) === 'open';
       preparation.reset();
       refreshSpawns();

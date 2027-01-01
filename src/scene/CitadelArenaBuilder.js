@@ -2065,8 +2065,8 @@ ${grassMixBlock}
     if (next === activeWorldMap) return next;
     activeWorldMap = next;
     if (next === 'tower' && !road) {
-      road = buildTowerRoad(waveRadius(20), darkIronMat, flameMat);
-      road.root.add(vergeGrass);
+      road = buildTowerRoad(waveRadius(20), darkIronMat, flameMat, { stoneMat, rockMat, woodMat });
+      road.exterior.add(vergeGrass);
       root.add(road.root);
     }
     if (next === 'volcano' && !caldera) {
@@ -2491,6 +2491,11 @@ ${grassMixBlock}
       if (activeWorldMap === 'tower') return road.readyPromise;
       if (activeWorldMap === 'volcano') return caldera.readyPromise;
       return Promise.resolve(true);
+    },
+    showTowerInterior(inside) {
+      if (!road) return;
+      road.exterior.visible = !inside;
+      road.chamber.visible = inside;
     },
     setWorldMap,
     getWorldMap,
