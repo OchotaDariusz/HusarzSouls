@@ -25,6 +25,7 @@ function buildExportFilename(sourceName, target) {
     'enemy:elder': 'hollow-elder',
     'enemy:boss': 'arch-hollow-prelate',
     'enemy:colossus': 'cinder-colossus',
+    'enemy:regent': 'gilded-regent',
   };
   const raw = (sourceName || fallbackMap[target] || 'attached-model').trim();
   const base = raw.replace(/\.(glb|gltf|obj|fbx)$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '-');
@@ -71,6 +72,14 @@ export function createGameAssetManager({ renderer, arena, knight, enemyManager, 
     },
     'enemy:boss': {
       label: 'Boss: Arch-Hollow Prelate',
+      activeName: null,
+      hasModel: false,
+      isModified: false,
+      modelSourceName: null,
+      skeletonSummary: null,
+    },
+    'enemy:regent': {
+      label: 'Boss: Gilded Regent',
       activeName: null,
       hasModel: false,
       isModified: false,

@@ -2,7 +2,9 @@ import { bosses, bossKeyForWave } from './BossProfiles.js';
 import * as THREE from '../engine/index.js';
 import { ensureSkeletonForModel, inspectModelSkeleton } from '../assets/AutoRigBuilder.js';
 import { syncVertexBlendShadersOnHierarchy } from '../assets/VertexPainterEngine.js';
-import { createEnemyAnimation, DEATH_DURATION, HIT_DURATION, STRIKE_CONTACT } from './EnemyAnimation.js';
+import { constrainChamber } from '../systems/TowerGate.js';
+import { TOWER_Z } from './TowerRoad.js';
+import { createEnemyAnimation, AWAKEN_DURATION, RISE_DURATION, DEATH_DURATION, HIT_DURATION, STRIKE_CONTACT } from './EnemyAnimation.js';
 import { VFX_LIMITS } from '../systems/VfxBudget.js';
 
 const ASSET_BASE = import.meta.env?.BASE_URL || './';
@@ -105,6 +107,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     cultist: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
     elder: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
     boss: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
+    regent: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
     colossus: { modelTemplate: null, animations: [], textures: {}, customSprites: {} },
   };
 
@@ -612,7 +615,32 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     }
   }
 
+  // The interior shares world coordinates with the exterior. Park the whole
+  // roster so targeting, damage, AI and the HUD all see the same room.
+  let outside = null;
+  function enterTower(conquered) {
+    outside = enemies.splice(0);
+    for (const e of outside) e.root.visible = false;
+    if (conquered) return null;
+    const e = createEnemy({ x: 0, z: TOWER_Z + 3.8, level: 5, isBoss: true, assetKey: 'regent' });
+    e.state = 'seated';
+    e.root.position.y = 0.88;
+    e.enemySlashMat.color.setHex(0xffcd6a);
+    syncEnemyVfxVisibility(e, false);
+    if (e.customModelState) updateModel(e, 0.1, 0, 0);
+    return e;
+  }
+
+  function leaveTower() {
+    if (!outside) return;
+    for (const e of enemies.splice(0)) disposeEnemyResources(e);
+    for (const e of outside) e.root.visible = true;
+    enemies.push(...outside);
+    outside = null;
+  }
+
   function clearAllEnemies() {
+    leaveTower();
     while (enemies.length > 0) {
       disposeEnemyResources(enemies.pop());
     }
@@ -755,7 +783,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
   }
 
   function applyDamage(enemy, amount, knockDir, staggerTime = 0.25, stunAmount = 0, staggerTier = '') {
-    if (enemy.state === 'dead') return 0;
+    if (!targetable(enemy)) return 0;
     waveHasProgress = true;
     const dmg = amount <= 0 ? 0 : Math.max(1, Math.round(amount));
     enemy.hp = Math.max(0, enemy.hp - dmg);
@@ -827,8 +855,25 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
       enemy.recoverDuration *= 0.65;
       enemy.attackDamage = Math.round(enemy.attackDamage * 1.22);
       onBossPhase2?.(enemy);
+      if (enemy.assetKey === 'regent') {
+        enemy.state = 'awakening';
+        enemy.stateTimer = AWAKEN_DURATION;
+        enemy.riposteVulnerable = false;
+        enemy.stun = 0;
+        enemy.knockVel.set(0, 0, 0);
+        enemy.attackRange = 2.75;
+        enemy.telegraphMat.opacity = 0;
+        enemy.enemySlashMat.color.setHex(0x50ffdf);
+        return dmg;
+      }
       enemy.enemySlashMat.color.setHex(enemy.assetKey === 'colossus' ? 0xff7624 : 0xd9145a);
       enemy.enemySlashMesh.scale.setScalar(enemy.scale * 1.18);
+    }
+
+    // Allow damage during the transformation without canceling its animation.
+    if (enemy.state === 'awakening') {
+      enemy.knockVel.set(0, 0, 0);
+      return dmg;
     }
 
     // Boss & Elite Stun Gauge buildup from heavy/sunder attacks
@@ -982,6 +1027,25 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         continue;
       }
 
+      if (e.state === 'seated' || e.state === 'rising') {
+        if (e.state === 'seated' && Math.hypot(playerPos.x, playerPos.z - e.root.position.z) <= 4.9) {
+          e.state = 'rising';
+          e.stateTimer = RISE_DURATION;
+        }
+        if (e.state === 'rising') {
+          e.stateTimer -= dt;
+          // Shift weight over the feet before stepping off the footrest.
+          const progress = 1 - e.stateTimer / RISE_DURATION;
+          const stand = Math.min(1, Math.max(0, (progress - 0.13) / 0.32));
+          const step = Math.min(1, Math.max(0, (progress - 0.5) * 2));
+          const descent = step * step * (3 - 2 * step);
+          e.root.position.set(0, 0.88 - 0.8 * descent, TOWER_Z + 3.8 - 0.93 * stand - 1.02 * descent);
+          if (e.stateTimer <= 0) e.state = 'chase';
+        }
+        if (e.customModelState) updateModel(e, dt, elapsed, 0);
+        continue;
+      }
+
       // Boss & Elite Stun Gauge decay / Riposte Vulnerable timer
       if (e.isBoss || e.isElite) {
         if (e.riposteVulnerable) {
@@ -1028,7 +1092,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         e.billboardMat.emissive.setHex(0x885214);
         e.billboardMat.emissiveIntensity = 0.65 + 0.3 * Math.sin(elapsed * 18);
       } else if (e.phase2) {
-        e.billboardMat.emissive.setHex(0x4b082c);
+        e.billboardMat.emissive.setHex(e.assetKey === 'regent' ? 0x006759 : 0x4b082c);
         e.billboardMat.emissiveIntensity = 0.85 + 0.35 * Math.sin(elapsed * 8.5);
       } else if (e.isElite && e.eliteEmissiveHex) {
         e.billboardMat.emissive.setHex(e.eliteEmissiveHex);
@@ -1041,11 +1105,11 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
       // Boss Phase 2 Dark Aura Animation
       if (e.isBoss && e.phase2 && e.bossAuraRingMat && e.bossAuraShroudMat) {
         const pulse = 0.5 + 0.5 * Math.sin(elapsed * 7.5);
-        e.bossAuraRingMat.opacity = 0.58 + pulse * 0.25;
+        e.bossAuraRingMat.opacity = e.assetKey === 'regent' ? 0.12 + pulse * 0.12 : 0.58 + pulse * 0.25;
         e.bossAuraRingMesh.scale.setScalar(e.scale * (1.0 + pulse * 0.14));
         e.bossAuraRingMesh.rotation.z -= dt * 2.2;
 
-        e.bossAuraShroudMat.opacity = 0.34 + pulse * 0.18;
+        e.bossAuraShroudMat.opacity = e.assetKey === 'regent' ? 0.035 + pulse * 0.045 : 0.34 + pulse * 0.18;
         e.bossAuraShroudMesh.rotation.y += dt * 3.1;
         e.bossAuraShroudMesh.scale.set(
           e.scale * (1.0 + pulse * 0.08),
@@ -1088,7 +1152,11 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
       e.staggerRingMat.opacity = 0;
       e.billboardMesh.rotation.x = 0;
 
-      if (e.state === 'staggered') {
+      const nova = e.assetKey === 'regent' && e.phase2;
+      if (e.state === 'awakening') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0) e.state = 'chase';
+      } else if (e.state === 'staggered') {
         e.stateTimer -= dt;
         const p = 1 - Math.max(0, e.stateTimer / Math.max(0.01, e.staggerDuration));
         const stunDecay = 1 - p * 0.45;
@@ -1208,13 +1276,13 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         const p = 1 - Math.max(0, e.stateTimer / e.windupDuration);
         // Subtle realism telegraph: dark ember ring contracts inward, shifting to a crisp amber glint in the final parry window
         const inParryGlint = p >= 0.66;
-        const ringScale = e.scale * (1.28 - p * 0.42);
+        const ringScale = nova ? (e.attackRange + 0.55) / 0.85 : e.scale * (1.28 - p * 0.42);
         e.telegraphRing.scale.setScalar(ringScale);
         if (inParryGlint) {
           e.telegraphMat.color.setHex(0xffd98a);
           e.telegraphMat.opacity = 0.58 + (p - 0.66) * 0.95;
         } else {
-          e.telegraphMat.color.setHex(0xb83828);
+          e.telegraphMat.color.setHex(nova ? 0x50ffdf : 0xb83828);
           e.telegraphMat.opacity = 0.18 + p * 0.46;
         }
         e.billboardMesh.position.y = p * 0.12;
@@ -1225,9 +1293,9 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
           e.stateTimer = e.strikeDuration;
           e.telegraphMat.opacity = 0;
           e.telegraphRing.scale.setScalar(e.scale);
-          e.telegraphMat.color.setHex(0xb83828);
+          e.telegraphMat.color.setHex(nova ? 0x50ffdf : 0xb83828);
           // Lunge slightly forward on strike
-          e.knockVel.copy(tmpToPlayer).multiplyScalar(e.isBoss ? 5.2 : 3.8);
+          e.knockVel.copy(tmpToPlayer).multiplyScalar(nova ? 0 : e.isBoss ? 5.2 : 3.8);
         }
       } else if (e.state === 'strike') {
         e.stateTimer -= dt;
@@ -1235,7 +1303,11 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         e.billboardMesh.position.y = (1 - p) * 0.1;
         e.billboardMesh.rotation.z = 0.16 * Math.sin(p * Math.PI);
 
-        if (e.assetKey === 'colossus') {
+        if (nova) {
+          e.enemySlashMesh.position.y = Math.max(0.12, 2.6 * (1 - p / STRIKE_CONTACT));
+          e.telegraphRing.scale.setScalar(Math.min(1, p / STRIKE_CONTACT) * (e.attackRange + 0.55) / 0.85);
+          e.telegraphMat.opacity = 1 - p;
+        } else if (e.assetKey === 'colossus') {
           // Follow the fists down to the slam, then dissipate at ground level.
           e.enemySlashMesh.rotation.y = e.facingYaw;
           e.enemySlashMesh.position.y = Math.max(0.13, 2.8 - p * 6);
@@ -1252,7 +1324,9 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         if (!e.didStrikeDamage && p >= STRIKE_CONTACT) {
           e.didStrikeDamage = true;
           if (e.isBoss) onBossStrike?.(e);
-          if (!playerInSafeArea && dist <= e.attackRange + 0.55) {
+          const facing = tmpToPlayer.x * Math.sin(e.facingYaw) + tmpToPlayer.z * Math.cos(e.facingYaw);
+          const inArc = e.assetKey !== 'regent' || nova || facing >= 0;
+          if (!playerInSafeArea && inArc && dist <= e.attackRange + 0.55) {
             onEnemyStrikePlayer(e);
           }
         }
@@ -1291,8 +1365,11 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
       }
 
       // Arena, Pillar & Bonfire Safe Area Collisions
-      resolveArenaBounds(e.root.position, e.radius, arena);
-      resolveSafeAreaExclusion(e.root.position, e.radius);
+      if (e.assetKey === 'regent') constrainChamber(e.root.position);
+      else {
+        resolveArenaBounds(e.root.position, e.radius, arena);
+        resolveSafeAreaExclusion(e.root.position, e.radius);
+      }
 
       // Update Directional Sprite Billboard Orientation & Texture Selection (Front / Back / Left / Right)
       tmpToCam.set(
@@ -1468,12 +1545,16 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     }
   }
 
+  function targetable(e) {
+    return e.state !== 'dead' && e.state !== 'seated' && e.state !== 'rising';
+  }
+
   function getAliveEnemies() {
-    return enemies.filter((e) => e.state !== 'dead');
+    return enemies.filter(targetable);
   }
 
   function getActiveBoss() {
-    return enemies.find((e) => e.isBoss && e.state !== 'dead') || null;
+    return enemies.find((e) => e.isBoss && targetable(e)) || null;
   }
 
   function setWarmupProbeActive(active) {
@@ -1604,6 +1685,8 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
     texturesPromise,
     spawnWave,
     clearAllEnemies,
+    enterTower,
+    leaveTower,
     spawnRoamer: createEnemy,
     retireDistantRoamers(player, lockedEnemy) {
       // Keep slots available when a player outruns the pack on the larger maps.

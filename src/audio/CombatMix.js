@@ -35,7 +35,7 @@ export function guardSound(damage, parry) {
 export function bossSound(enemy, event) {
   const profile = bosses[enemy.assetKey];
   if (!enemy.isBoss || !profile) return null;
-  const giant = enemy.assetKey === 'colossus';
+  const giant = enemy.assetKey === 'colossus' || (enemy.assetKey === 'regent' && enemy.phase2);
   const cue = (giant ? 'colossus' : 'prelate') + event;
   if (event === 'Phase') return { cue, gain: 0.84, rate: 1 };
   const warning = event === 'Windup';

@@ -3,6 +3,8 @@ import { AnimationMixer, LoopOnce, LoopRepeat, MathUtils } from '../engine/index
 // The strike clip reaches full extension on this fraction of the damage window.
 export const STRIKE_CONTACT = 0.32;
 export const DEATH_DURATION = 0.75;
+export const RISE_DURATION = 2.4;
+export const AWAKEN_DURATION = 1.4;
 export const HIT_DURATION = 0.16;
 
 export function createEnemyAnimation(model, clips) {
@@ -21,6 +23,12 @@ export function createEnemyAnimation(model, clips) {
   const windup = action('windup', 'anticipation');
   const strike = action('strike', 'attack', 'slash', 'swing');
   const recover = action('recover');
+  const seated = action('seated');
+  const rise = action('rise');
+  const awaken = action('awaken');
+  const slam = {
+    windup: action('novawindup'), strike: action('novastrike'), recover: action('novarecover'),
+  };
   const hit = action('hit', 'hurt', 'flinch');
   const stagger = action('stagger', 'stun') || hit;
   const vulnerable = action('vulnerable', 'dazed', 'kneel') || stagger;
@@ -38,7 +46,7 @@ export function createEnemyAnimation(model, clips) {
   function play(next, dt, progress = null, speed = 1) {
     next ||= idle;
     if (current !== next) {
-      blend = current && next !== strike ? blendDuration : 0;
+      blend = current && next !== strike && next !== slam.strike ? blendDuration : 0;
       for (const { node, q, p } of pose) {
         q.copy(node.quaternion);
         p.copy(node.position);
@@ -71,6 +79,10 @@ export function createEnemyAnimation(model, clips) {
       if (!death) e.customModelPivot.rotation.x = -progress * Math.PI / 2;
       return play(death, dt, progress);
     }
+    if (e.state === 'seated') return play(seated, dt);
+    if (e.state === 'rising') return play(rise, dt, phase(RISE_DURATION));
+    if (e.state === 'awakening') return play(awaken, dt, phase(AWAKEN_DURATION));
+    if (e.phase2 && slam[e.state]) return play(slam[e.state], dt, phase(e[e.state + 'Duration']));
     if (e.riposteVulnerable) return play(vulnerable, dt, phase(e.staggerDuration));
     if (e.state === 'staggered') return play(stagger, dt, phase(e.staggerDuration));
     if (e.state === 'windup') {

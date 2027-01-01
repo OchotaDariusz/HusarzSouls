@@ -1,3 +1,4 @@
+import { createTowerGate } from '../src/systems/TowerGate.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -33,7 +34,7 @@ const clip = e => action(e).getClip().name;
 const camera = new Vector3(0, 3, 19);
 
 test('zombies and bosses use a skinned model with independently animated wave instances', async () => {
-  assert.equal(new Set(Object.values(enemies).map(e => e.modelUrl)).size, 4);
+  assert.equal(new Set(Object.values(enemies).map(e => e.modelUrl)).size, 5);
   const m = await setup();
   await m.preloadWave(2);
   m.spawnWave(2);
@@ -241,4 +242,64 @@ test('boss strike audio survives a dodge but not a canceled swing', async () => 
     tick(e.strikeDuration * 0.5, 0, cancel);
     assert.equal(contacts.length, cancel ? 0 : 1);
   }
+});
+
+test('High Seat isolates the Regent, wakes on approach and clears after both phases', async () => {
+  const m = await setup();
+  const patrol = m.spawnRoamer({ x: 2, z: 69 });
+  const gate = createTowerGate({ getWorldMap: () => 'tower', showTowerInterior() {} }, m);
+  const guard = { isBoss: true, root: { position: new Vector3() }, state: 'dead' };
+  gate.track(guard);
+  assert.ok(gate.defeated(guard));
+  const player = new Vector3(0, 0, 71);
+  assert.ok(gate.use(player));
+  assert.equal(patrol.root.visible, false);
+  assert.ok(gate.use(player), 'can leave before approaching');
+  assert.equal(patrol.root.visible, true);
+  assert.ok(gate.use(player.set(0, 0, 71)));
+  const [boss] = m.enemies;
+  const strikes = [];
+  let elapsed = 0;
+  const tick = (dt = 1 / 60) => m.update(dt, elapsed += dt, player, camera, e => strikes.push(clip(e)));
+  const until = state => {
+    for (let i = 0; i < 240 && boss.state !== state; i++) tick();
+    assert.equal(boss.state, state);
+  };
+  tick();
+  assert.equal(clip(boss), 'Seated');
+  assert.equal(m.getActiveBoss(), null);
+  assert.deepEqual(m.getAliveEnemies(), []);
+  player.z = 80.4;
+  tick();
+  assert.equal(clip(boss), 'Rise');
+  assert.equal(m.applyDamage(boss, 100), 0);
+  assert.equal(gate.use(new Vector3(0, 0, 77)), false);
+  until('windup');
+  assert.equal(m.getActiveBoss(), boss);
+  assert.ok(Math.abs(boss.root.position.y - 0.08) < 0.001);
+  assert.equal(clip(boss), 'Windup');
+  until('recover');
+  assert.deepEqual(strikes, ['Strike']);
+  const damage = boss.attackDamage;
+  m.applyDamage(boss, Math.ceil(boss.maxHp / 2));
+  tick();
+  assert.equal(clip(boss), 'Awaken');
+  assert.ok(boss.attackDamage > damage);
+  m.applyDamage(boss, 1, null, 2, 200);
+  assert.equal(boss.state, 'awakening');
+  until('windup');
+  assert.equal(clip(boss), 'NovaWindup');
+  until('recover');
+  assert.equal(clip(boss), 'NovaRecover');
+  assert.deepEqual(strikes, ['Strike', 'NovaStrike']);
+  m.applyDamage(boss, boss.hp);
+  tick();
+  assert.equal(clip(boss), 'Death');
+  tick(1);
+  assert.ok(gate.use(player.set(0, 0, 77)));
+  assert.deepEqual(m.enemies, [patrol]);
+  assert.ok(gate.use(player.set(0, 0, 71)));
+  assert.equal(m.enemies.length, 0);
+  gate.reset();
+  assert.ok(!gate.inside && !gate.unlocked && patrol.root.visible);
 });
