@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createSoundBank } from '../src/audio/SoundBank.js';
 import { effectFiles } from '../src/audio/effectFiles.js';
+import { createThornwatchAmbience, roadFiles, roadMix } from '../src/audio/ThornwatchAmbience.js';
 
 test('every sound has a playable mono PCM file with headroom', async () => {
-  const paths = Object.values(effectFiles).flat();
+  const paths = Object.values({ ...effectFiles, ...roadFiles }).flat();
   assert.equal(new Set(paths).size, paths.length);
   assert.deepEqual([...new Set(paths.map(p => p.split('/')[0]))].sort(),
     ['characters', 'combat', 'enemies', 'npcs', 'ui', 'world']);
@@ -129,4 +130,41 @@ test('knight vocals interrupt each other without cutting weapon or armor audio',
   bank.fadeVocal();
   assert.ok(played[4].stopped);
   assert.ok(!played[1].stopped && !played[3].stopped);
+});
+
+test('Thornwatch blends at equal power through the ruins, forest and gate', () => {
+  const at = (z, x = 0) => roadMix({ x, z });
+  assert.equal(at(0).ruins, 1);
+  assert.equal(at(18).ruins, at(18).forest);
+  assert.equal(at(40).forest, 1);
+  assert.equal(at(72).tower, 1);
+  assert.equal(at(72, 36).forest, 1);
+  for (let z = -10; z <= 85; z += 0.1) {
+    const gains = at(z);
+    const power = Object.values(gains).reduce((sum, gain) => sum + gain ** 2, 0);
+    assert.ok(Math.abs(power - 1) < 1e-10);
+    for (const cue in gains) assert.ok(Math.abs(gains[cue] - at(z + 0.1)[cue]) < 0.012);
+  }
+});
+
+test('road recordings load once on demand and crossfade back to ordinary wind', async t => {
+  const { ctx, output, played } = audioFixture();
+  t.mock.method(globalThis, 'fetch', async path => ({ ok: true, arrayBuffer: async () => path }));
+  const sound = createThornwatchAmbience(ctx, output);
+  sound.update(false, { x: 0, z: 0 });
+  assert.equal(fetch.mock.callCount(), 0);
+  sound.update(true, { x: 0, z: 0 });
+  await new Promise(resolve => setImmediate(resolve));
+  for (const [z, cue] of [[0, 'ruins'], [40, 'forest'], [72, 'tower'], [40, 'forest']]) {
+    sound.update(true, { x: 0, z });
+    assert.equal(sound.wind.gain.value, 0);
+    assert.equal(played.length, 3);
+    for (const source of played) {
+      assert.ok(source.loop && source.to.to === output);
+      assert.equal(source.to.gain.value, source.buffer.endsWith(roadFiles[cue][0]) ? 0.18 : 0);
+    }
+  }
+  sound.update(false, { x: 0, z: 40 });
+  assert.equal(sound.wind.gain.value, 1);
+  assert.ok(played.every(source => source.to.gain.value === 0));
 });
