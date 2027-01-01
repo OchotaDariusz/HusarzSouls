@@ -70,12 +70,12 @@
     "vite": "^8.4.6"
   },
   "devDependencies": {
-    "@types/node": "^22.20.8",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "electron": "^45.8.3",
     "electron-builder": "27.0.0-alpha.18",
-    "typescript": "^5.9.3",
+    "typescript": "^7.1.2",
     "wrangler": "^4.177.0"
   },
   "overrides": {
