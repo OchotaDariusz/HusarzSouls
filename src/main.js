@@ -161,7 +161,7 @@ function loadGameSettings() {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     return {
-      worldMap: worldMapId(parsed?.worldMap),
+      worldMap: parsed?.worldMap === 'tower' && parsed.mode !== 'open' ? 'citadel' : worldMapId(parsed?.worldMap),
       mode: gameMode(parsed?.mode),
       knightVariant: parsed?.knightVariant === 'male' ? 'male' : 'female',
       audioEnabled: parsed?.audioEnabled !== false,
@@ -1217,6 +1217,7 @@ async function initHusarSouls() {
         },
         async (update) => {
           arena.setWorldMap(nextMap);
+          await arena.whenReady();
           if (encounters.open) encounters.refreshSpawns();
           if (!gameState.started) camState.pitch = startingPitch();
           resolveArenaBounds(player.pos, 0.48, arena);
@@ -1275,6 +1276,7 @@ async function initHusarSouls() {
     if ('mode' in partial && !transitionInFlight) {
       settings.mode = gameMode(partial.mode);
       if (!gameState.started) gameState.mode = settings.mode;
+      if (settings.mode !== 'open' && settings.worldMap === 'tower') partial = { ...partial, worldMap: 'citadel' };
     }
     if ('worldMap' in partial) {
       const nextMap = worldMapId(partial.worldMap);

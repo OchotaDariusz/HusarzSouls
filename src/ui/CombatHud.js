@@ -4,6 +4,7 @@ import { characterSheet } from './CharacterSheet.js';
 import { mountGearPanel } from './GearPanel.js';
 import { bosses, bossKeyForWave } from '../scene/BossProfiles.js';
 import * as THREE from '../engine/index.js';
+import { roadX, TOWER_Z } from '../scene/TowerRoad.js';
 import { WORLD_MAPS, worldMapId } from '../scene/WorldMaps.js';
 import {
   createArmorIcon,
@@ -1616,10 +1617,12 @@ export function createCombatHud({
       setText(document.getElementById('map-description'), WORLD_MAPS[mapId].subtitle);
     }
     for (const card of welcomeMapCards) {
+      if (card.dataset.mapChoice === 'tower') card.hidden = s.mode !== 'open';
       card.classList.toggle('is-active', card.dataset.mapChoice === mapId);
       card.setAttribute('aria-pressed', String(card.dataset.mapChoice === mapId));
     }
     for (const card of settingsMapCards) {
+      if (card.dataset.settingsMap === 'tower') card.hidden = s.mode !== 'open';
       card.classList.toggle('is-active', card.dataset.settingsMap === mapId);
       card.setAttribute('aria-pressed', String(card.dataset.settingsMap === mapId));
     }
@@ -3176,7 +3179,15 @@ export function createCombatHud({
     }
 
     // 8 radial causeway lines in expanded rings
-    if (visualRadius > baseRadius + 0.5) {
+    if (mapId === 'tower') {
+      minimapCtx.strokeStyle = '#e9be78';
+      minimapCtx.lineWidth = 2;
+      minimapCtx.beginPath();
+      minimapCtx.moveTo(cx, cy);
+      for (let z = 1; z <= TOWER_Z; z++) minimapCtx.lineTo(cx - roadX(z) * scale, cy - z * scale);
+      minimapCtx.stroke();
+      minimapCtx.strokeRect(cx - 5, cy - TOWER_Z * scale - 5, 10, 10);
+    } else if (visualRadius > baseRadius + 0.5) {
       minimapCtx.strokeStyle = 'rgba(224, 206, 176, 0.18)';
       minimapCtx.lineWidth = 2.6;
       for (let k = 0; k < 8; k++) {

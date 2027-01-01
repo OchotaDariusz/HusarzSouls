@@ -458,3 +458,4 @@
   #spawn-editor { grid-template-columns: minmax(0,1fr); gap: 12px; }
   #sz-plan { height: 32dvh; }
 }
+body [data-map-choice="tower"][hidden], body [data-settings-map="tower"][hidden] { display: none !important; }

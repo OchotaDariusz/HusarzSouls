@@ -15,6 +15,14 @@ export const WORLD_MAPS = {
     expansion: 'HIGHLANDS EXPAND',
     loading: 'Raising mountain peaks, pine groves & grass meadows...',
   },
+  tower: {
+    id: 'tower',
+    name: 'Thornwatch Road',
+    subtitle: 'Follow the old abbey road through the forest to the castle tower',
+    enter: 'TAKE THE OLD ROAD',
+    expansion: 'ROAD OPENS',
+    loading: 'Raising the ruined abbey, fir forest and castle tower...',
+  },
   volcano: {
     id: 'volcano',
     name: 'Caldera Depths',
