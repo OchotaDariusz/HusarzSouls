@@ -106,6 +106,17 @@
         "metalness": null
       }
     },
+    "regent": {
+      "modelUrl": "./assets/models/regent.glb",
+      "targetHeight": 2.65,
+      "rotationY": 0,
+      "textures": {
+        "color": null,
+        "normal": null,
+        "roughness": null,
+        "metalness": null
+      }
+    },
     "colossus": {
       "modelUrl": "./assets/models/colossus.glb",
       "targetHeight": 3.8,

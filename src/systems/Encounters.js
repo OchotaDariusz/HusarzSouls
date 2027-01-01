@@ -72,7 +72,7 @@ export function chooseEncounter(arena, player, enemies, random = Math.random) {
 
 // Simulation time only. No pending timers or spawn callbacks survive a mode change.
 export function createEncounters({ arena, enemyManager, spawnStore, random = Math.random }) {
-  const gate = createTowerGate(arena);
+  const gate = createTowerGate(arena, enemyManager);
   let open = false;
   let delay = 0;
   const preparation = createWaveBreak({ freeTrade: () => open });

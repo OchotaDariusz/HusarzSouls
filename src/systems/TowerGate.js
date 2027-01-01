@@ -3,21 +3,32 @@ import { TOWER_Z } from '../scene/TowerRoad.js';
 const threshold = TOWER_Z - 9;
 const landing = TOWER_Z - 3;
 
-export function createTowerGate(arena) {
+export function createTowerGate(arena, enemyManager) {
+  let conquered = false;
+  let regent = null;
   let guard = null;
   let unlocked = false;
   let inside = false;
 
   function setInside(value) {
+    if (value) {
+      regent = enemyManager?.enterTower?.(conquered);
+    } else {
+      conquered ||= regent?.state === 'dead';
+      enemyManager?.leaveTower?.();
+      regent = null;
+    }
     inside = value;
     arena.showTowerInterior(value);
   }
 
   return {
+    threshold,
     get inside() { return inside; },
     get unlocked() { return unlocked; },
     reset() {
       if (inside) setInside(false);
+      conquered = false;
       guard = null;
       unlocked = false;
     },
@@ -32,6 +43,7 @@ export function createTowerGate(arena) {
       return true;
     },
     nearDoor(pos) {
+      if (regent && regent.state !== 'seated' && regent.state !== 'dead') return false;
       return arena.getWorldMap() === 'tower' &&
         Math.hypot(pos.x, pos.z - (inside ? landing - 1 : threshold)) <= 2.4;
     },
@@ -67,14 +79,16 @@ export function createTowerGate(arena) {
       camera.z = player.z + dz * t;
       camera.y = 1.45 + (camera.y - 1.45) * t;
     },
-    constrain(pos) {
-      // Leave space behind the player for the camera and around the throne dais.
-      const dz = pos.z - TOWER_Z;
-      const scale = Math.min(1, 4.5 / Math.hypot(pos.x, dz));
-      pos.x *= scale;
-      pos.z = TOWER_Z + dz * scale;
-      const fromThrone = pos.z - (TOWER_Z + 3.9);
-      if (Math.abs(pos.x) < 1.65 && fromThrone > -1.65) pos.z = TOWER_Z + 2.25;
-    },
+    constrain: constrainChamber,
   };
+}
+
+export function constrainChamber(pos) {
+  // Leave space behind the player for the camera and around the throne dais.
+  const dz = pos.z - TOWER_Z;
+  const scale = Math.min(1, 4.5 / Math.hypot(pos.x, dz));
+  pos.x *= scale;
+  pos.z = TOWER_Z + dz * scale;
+  const fromThrone = pos.z - (TOWER_Z + 3.9);
+  if (Math.abs(pos.x) < 1.65 && fromThrone > -1.65) pos.z = TOWER_Z + 2.25;
 }

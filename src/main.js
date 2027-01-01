@@ -2182,7 +2182,6 @@ async function initHusarSouls() {
   let heavyMouseDown = false;
 
   function triggerMainAttack() {
-    if (gate.inside) return;
     if (gameState.paused || gameState.dead || player.isSpecial || player.isDrinkingEstus || player.isChargingHeavy) return;
 
     if (
@@ -2252,7 +2251,6 @@ async function initHusarSouls() {
   }
 
   function triggerDashStrike() {
-    if (gate.inside) return;
     if (gameState.paused || gameState.dead || player.isSpecial || player.isDrinkingEstus || player.isChargingHeavy) {
       return;
     }
@@ -2303,7 +2301,6 @@ async function initHusarSouls() {
   }
 
   function startHeavyCharge() {
-    if (gate.inside) return;
     if (gameState.paused || gameState.dead || player.isRolling || player.isSpecial || player.isDrinkingEstus || player.isChargingHeavy) {
       return;
     }
@@ -2522,7 +2519,6 @@ async function initHusarSouls() {
   }
 
   function triggerSoulSpecial() {
-    if (gate.inside) return;
     if (gameState.paused || gameState.dead || player.isDrinkingEstus || player.isChargingHeavy) return;
     const activeSkill = ACTIVE_SKILLS[player.activeSkillId] || ACTIVE_SKILLS.offensive;
 
@@ -2708,7 +2704,6 @@ async function initHusarSouls() {
   }
 
   function toggleLockOn() {
-    if (gate.inside) return;
     if (camState.lockedEnemy && camState.lockedEnemy.state !== 'dead') {
       camState.lockedEnemy = null;
       return;
@@ -3191,10 +3186,10 @@ async function initHusarSouls() {
     if (hud.isDeathSummaryModalOpen()) {
       hud.renderDeathSummary({ totalDeaths: gameState.deaths, recentDeaths: deathHistory });
     }
-    // Leave Soul Echo spectral remnant with lost progression at exact demise location
+    // Keep the echo reachable when the tower locks again on respawn.
     soulEchoState.active = true;
-    soulEchoState.x = player.pos.x;
-    soulEchoState.z = player.pos.z;
+    soulEchoState.x = gate.inside ? 0 : player.pos.x;
+    soulEchoState.z = gate.inside ? gate.threshold : player.pos.z;
     soulEchoState.yaw = player.facingYaw;
     soulEchoState.wave = gameState.wave;
     soulEchoState.kills = gameState.kills;
@@ -3313,7 +3308,7 @@ async function initHusarSouls() {
           if (enemy.justEnteredPhase2) {
             enemy.justEnteredPhase2 = false;
             camState.shake = Math.max(camState.shake, 0.32);
-            hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
+            hud.showBanner(`PHASE II — ${enemy.name.toUpperCase()} UNLEASHED`);
             hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
             spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss', { priority: true });
           }
@@ -3344,6 +3339,7 @@ async function initHusarSouls() {
     if (camState.lockedEnemy === enemy) camState.lockedEnemy = null;
     hud.logCombatEvent(`☠ Slain ${enemy.name} (+${meterGain} Soul, +${purseGain} ◈)`, 'system');
     handleEliteOrBossKill(enemy);
+    if (enemy.assetKey === 'regent') hud.showBanner('THE HIGH SEAT FALLS', 3600);
     if (encounters.open && !gameState.practiceMode && gate.defeated(enemy)) {
       audio.playTowerUnlock();
       hud.showBanner('THORNWATCH TOWER UNSEALED', 3600);
@@ -3647,7 +3643,7 @@ async function initHusarSouls() {
         if (enemy.justEnteredPhase2) {
           enemy.justEnteredPhase2 = false;
           camState.shake = Math.max(camState.shake, 0.32);
-          hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
+          hud.showBanner(`PHASE II — ${enemy.name.toUpperCase()} UNLEASHED`);
           hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
           spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss', { priority: true });
         }
@@ -3737,7 +3733,7 @@ async function initHusarSouls() {
         if (enemy.justEnteredPhase2) {
           enemy.justEnteredPhase2 = false;
           camState.shake = Math.max(camState.shake, 0.32);
-          hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
+          hud.showBanner(`PHASE II — ${enemy.name.toUpperCase()} UNLEASHED`);
           spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss', { priority: true });
         }
 
@@ -3844,7 +3840,7 @@ async function initHusarSouls() {
         if (enemy.justEnteredPhase2) {
           enemy.justEnteredPhase2 = false;
           camState.shake = Math.max(camState.shake, 0.32);
-          hud.showBanner('PHASE II — ARCH-HOLLOW UNLEASHED');
+          hud.showBanner(`PHASE II — ${enemy.name.toUpperCase()} UNLEASHED`);
           hud.logCombatEvent(`☠ PHASE II: ${enemy.name} Dark Aura Awakens!`, 'incoming');
           spawnSpectralParticles(enemy.root.position, 2.4, 48, 'abyss', { priority: true });
         }
@@ -4419,7 +4415,7 @@ async function initHusarSouls() {
       });
 
       // Update Enemies
-      if (!gate.inside) enemyManager.update(
+      enemyManager.update(
         dt,
         elapsed,
         player.pos,
@@ -4429,7 +4425,7 @@ async function initHusarSouls() {
       );
 
       // Evaluate Spike Traps & Burning Ember Pits for both Player & Enemies
-      if (!preparation.active) resolveHazardDamage(dt);
+      if (!gate.inside && !preparation.active) resolveHazardDamage(dt);
       beginPreparation();
     }
 
@@ -4601,7 +4597,7 @@ async function initHusarSouls() {
     }
 
     // Update HUD Elements
-    const aliveEnemies = gate.inside ? [] : enemyManager.getAliveEnemies();
+    const aliveEnemies = enemyManager.getAliveEnemies();
     const drillValues = Object.values(practiceState.drills || {});
     const practiceDrillsDone = drillValues.filter(Boolean).length;
     const practiceDrillsTotal = drillValues.length || 8;

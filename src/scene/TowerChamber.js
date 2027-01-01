@@ -65,6 +65,10 @@ export function buildTowerChamber({ stoneMat, rockMat, woodMat, iron, flame }) {
   const glow = new THREE.PointLight(0xb8ccff, 3.2, 10, 1.55);
   glow.position.set(0, 4, 1.5);
   hall.add(glow);
+  // The Regent plants both boots here before descending the steps.
+  block(hall, woodMat, 0, 0.62, 2.92, 1.53, 0.46, 0.8);
+  block(hall, brass, 0, 0.82, 2.92, 1.57, 0.06, 0.84);
+  block(hall, crimson, 0, 0.865, 2.92, 1.52, 0.03, 0.8);
   const throne = new THREE.Group();
   throne.position.set(0, 0.53, 4.12);
   hall.add(throne);

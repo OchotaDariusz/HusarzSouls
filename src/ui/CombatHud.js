@@ -35,6 +35,13 @@ const BESTIARY_ENTRIES = {
     weakness: 'Dodge the two-handed lunge and strike during the long recovery.',
     lore: 'The oldest wardens still wear the robes in which they were buried. Their hands rise together in a final gesture of prayer.',
   },
+  'Gilded Regent': {
+    rank: 'THORNWATCH TOWER · PHASE II AT 50% HP',
+    isBoss: true,
+    masteryTarget: 5,
+    weakness: 'Circle behind the sweeping gauntlet. Below half health, dodge the shockwave as both fists land.',
+    lore: 'The last keeper of the High Seat bound his soul to a jewel. When his armor fails, the stone beats like a second heart.',
+  },
   'Cinder Colossus': {
     rank: 'CITADEL BOSS · PHASE II AT 50% HP',
     isBoss: true,
@@ -51,7 +58,7 @@ const BESTIARY_ENTRIES = {
   },
 };
 
-const ENEMY_NAME_PATTERN = /(Arch-Hollow Prelate|Cinder Colossus|Hollow Cultist|Hollow Elder)/g;
+const ENEMY_NAME_PATTERN = /(Gilded Regent|Arch-Hollow Prelate|Cinder Colossus|Hollow Cultist|Hollow Elder)/g;
 
 export function createCombatHud({
   onStart,
@@ -2221,7 +2228,7 @@ export function createCombatHud({
    */
   function logCombatEvent(text, type = 'outgoing') {
     const textStr = plainLabel(text);
-    const slainMatch = textStr.match(/Slain\s+(Arch-Hollow Prelate|Cinder Colossus|Hollow Cultist|Hollow Elder)\b/i);
+    const slainMatch = textStr.match(/Slain\s+(Gilded Regent|Arch-Hollow Prelate|Cinder Colossus|Hollow Cultist|Hollow Elder)\b/i);
     if (slainMatch) {
       const matchedKey = Object.keys(BESTIARY_ENTRIES).find(
         (k) => k.toLowerCase() === slainMatch[1].toLowerCase()
