@@ -1,5 +1,5 @@
 import { downloadBlob } from '../assets/DownloadBlob.js';
-import { exportSpawnLayout, importSpawnLayout } from '../systems/SpawnLayoutFile.js';
+import { exportSpawnCollection, exportSpawnLayout, importSpawnCollection, importSpawnLayout } from '../systems/SpawnLayoutFile.js';
 import { WORLD_MAPS } from '../scene/WorldMaps.js';
 import {
   CLEARANCE, ENEMY_TYPES, GUARD_RADIUS, MAX_INTERVAL, MAX_POPULATION, MAX_ZONES, gatePost, guardZone, spawnSettings,
@@ -35,7 +35,7 @@ export function createSpawnEditor(modal, options, resize) {
     get('status').classList.toggle('is-error', error);
     get('status').textContent = message;
   };
-  const openPresets = createSpawnPresetControls(panel, {
+  const presets = createSpawnPresetControls(panel, {
     getDraft() {
       if (!form.reportValidity()) return null;
       revision++; // A pending JSON read must not change the draft while naming a snapshot.
@@ -149,9 +149,10 @@ export function createSpawnEditor(modal, options, resize) {
     replaceDraft(spawnStore.readDefault(), 'Default loaded. Apply to use it.', !spawnStore.hasDefault);
   };
 
-  const fileInput = get('file');
-  get('import').onclick = () => fileInput.click();
-  fileInput.onchange = async () => {
+  get('import').onclick = () => get('file').click();
+  get('import-collection').onclick = () => get('collection-file').click();
+  get('file').onchange = get('collection-file').onchange = async ({ target: fileInput }) => {
+    const collection = fileInput === get('collection-file');
     const file = fileInput.files[0];
     fileInput.value = '';
     if (!file) return;
@@ -159,14 +160,33 @@ export function createSpawnEditor(modal, options, resize) {
     // Discard a late read after editing, leaving the workspace or selecting another file.
     const request = ++revision;
     try {
-      const layout = await importSpawnLayout(file, map, radius);
-      if (request !== revision || map !== arena.getWorldMap()) return;
+      const read = collection ? importSpawnCollection : importSpawnLayout;
+      const layout = await read(file, map, radius);
+      if (request !== revision || presets.busy || map !== arena.getWorldMap()) return;
+      if (collection) {
+        presets.confirmImport(layout, spawnStore, () => {
+          revision++;
+          usingBuiltIn = false;
+          showDefault();
+        });
+        return;
+      }
       replaceDraft(layout, 'Imported draft. Review before applying.');
     } catch (error) {
       if (request === revision) status(error.message, true);
     }
   };
 
+  get('export-collection').onclick = () => {
+    const map = arena.getWorldMap();
+    try {
+      const json = exportSpawnCollection(map, presets.snapshot(spawnStore), radius);
+      downloadBlob(new Blob([json], { type: 'application/json' }), 'husar-souls-' + map + '-presets.json');
+      status('Exported saved presets and map default.');
+    } catch (error) {
+      status(error.message, true);
+    }
+  };
   get('export').onclick = () => {
     if (!form.reportValidity()) return;
     const map = arena.getWorldMap();
@@ -298,10 +318,10 @@ export function createSpawnEditor(modal, options, resize) {
     draft = spawnStore.read();
     selected = draft.zones[0]?.id;
     dirty = false;
-    usingBuiltIn = spawnStore.prepopulate;
+    usingBuiltIn = spawnStore.prepopulate && !spawnStore.hasDefault;
     showDefault();
-    status('Imports open as drafts.');
-    openPresets(arena.getWorldMap(), radius);
+    status('JSON files · Single layout or full map collection.');
+    presets.open(arena.getWorldMap(), radius);
     show(true);
     render();
   };

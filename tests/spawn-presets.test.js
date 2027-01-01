@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WORLD_MAPS } from '../src/scene/WorldMaps.js';
-import { exportSpawnLayout, importSpawnLayout } from '../src/systems/SpawnLayoutFile.js';
+import { exportSpawnCollection, exportSpawnLayout, importSpawnCollection, importSpawnLayout } from '../src/systems/SpawnLayoutFile.js';
 import { openSpawnPresets, PRESET_NAME_LIMIT } from '../src/systems/SpawnPresets.js';
 import { createSpawnStore, spawnSettings } from '../src/systems/SpawnZones.js';
 
@@ -151,4 +151,79 @@ test('a stale editor cannot silently overwrite a newer collection from another t
   open().rename('Guard', 'Gate');
   assert.throws(() => editor.delete('Guard'), /changed elsewhere/);
   assert.deepEqual(open().names(), ['Gate']);
+});
+
+test('collection files transfer all names and an independent default without applying it', async t => {
+  device(t);
+  for (const mapId of Object.keys(WORLD_MAPS)) {
+    const arena = { getWorldMap: () => mapId, getWaveRadius: () => radius };
+    const store = createSpawnStore(arena);
+    const presets = open(mapId);
+    store.save({ ...patrol, limit: 9 }, { asDefault: true });
+    presets.save('Straż bramy', patrol);
+    presets.save('Peace', quiet);
+    const file = new Blob([exportSpawnCollection(mapId, presets.snapshot(store), radius)]);
+    const imported = await importSpawnCollection(file, mapId, radius);
+    presets.delete('Peace');
+    presets.save('Obsolete', quiet);
+    store.save({ ...patrol, limit: 11 }, { asDefault: true });
+    presets.replaceCollection(imported, store);
+    imported.mapDefault.limit = 1;
+    assert.deepEqual(open(mapId).names(), ['Peace', 'Straż bramy']);
+    assert.deepEqual(open(mapId).load('Straż bramy'), patrol);
+    assert.deepEqual(open(mapId).load('Peace'), quiet);
+    assert.equal(createSpawnStore(arena).readDefault().limit, 9);
+    assert.equal(createSpawnStore(arena).read().limit, 11);
+  }
+});
+
+test('native Thornwatch encounters survive importing a personal default and an empty collection', async t => {
+  device(t);
+  const arena = { getWorldMap: () => 'tower', getWaveRadius: () => radius };
+  const presets = open('tower');
+  const store = createSpawnStore(arena);
+  const native = store.read();
+  const file = new Blob([exportSpawnCollection('tower', presets.snapshot(store), radius)]);
+  presets.replaceCollection({ presets: [{ name: 'Guard', settings: patrol }], mapDefault: quiet }, store);
+  const reopened = createSpawnStore(arena);
+  assert.deepEqual(reopened.read(), native);
+  assert.ok(reopened.prepopulate);
+  assert.deepEqual(reopened.readDefault(), quiet);
+  presets.replaceCollection(await importSpawnCollection(file, 'tower', radius), reopened);
+  assert.equal(reopened.hasDefault, false);
+  assert.deepEqual(reopened.readDefault(), native);
+  assert.deepEqual(open('tower').names(), []);
+});
+
+test('collection import rejects invalid or incomplete snapshots, collisions and wrong file types', async () => {
+  const item = { name: 'Camp', settings: patrol };
+  const good = JSON.parse(exportSpawnCollection('citadel', { presets: [item], mapDefault: null }, radius));
+  const read = patch => importSpawnCollection(new Blob([JSON.stringify({ ...good, ...patch })]), 'citadel', radius);
+  for (const patch of [
+    { presets: null }, { presets: [item, { ...item, name: ' CAMP ' }] },
+    { presets: [item, { ...item, name: ' ' }] }, { presets: [item, { name: 'Bad', settings: {} }] },
+    { mapDefault: undefined }, { mapDefault: { ...quiet, limit: 25 } },
+    { version: 2 }, { mapId: 'tower' }, { format: 'husar-souls/spawn-zones' },
+  ]) await assert.rejects(read(patch));
+  await assert.rejects(importSpawnCollection({ size: 16 * 1024 * 1024 + 1 }, 'citadel', radius), /16 MiB/);
+  await assert.rejects(importSpawnLayout(new Blob([JSON.stringify(good)]), 'citadel', radius), /spawn layout/);
+});
+
+test('a failed default write rolls back preset replacement on disk and in memory', t => {
+  const { storage, data } = device(t);
+  const store = createSpawnStore({ getWorldMap: () => 'citadel', getWaveRadius: () => radius });
+  const presets = open();
+  store.save(patrol, { asDefault: true });
+  presets.save('Keep', patrol);
+  const before = new Map(data);
+  const write = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (key === 'husar_spawns_v1_citadel') throw Error('quota');
+    write(key, value);
+  };
+  assert.throws(() => presets.replaceCollection({ presets: [], mapDefault: quiet }, store), /quota/);
+  assert.deepEqual(data, before);
+  assert.deepEqual(presets.names(), ['Keep']);
+  assert.deepEqual(store.readDefault(), patrol);
+  assert.deepEqual(store.read(), patrol);
 });
