@@ -1,0 +1,124 @@
+import { openSpawnPresets, PRESET_NAME_LIMIT } from '../systems/SpawnPresets.js';
+import { WORLD_MAPS } from '../scene/WorldMaps.js';
+
+/** Presets exchange detached drafts with the editor. Only the editor can apply one to a run. */
+export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }) {
+  const get = id => panel.querySelector('#sz-preset-' + id);
+  const list = panel.querySelector('#sz-presets');
+  const dialog = get('dialog'), input = get('name'), error = get('error');
+  let presets;
+
+  function describe() {
+    get('actions').hidden = !list.value;
+    if (!list.value) return;
+    const { custom, zones, limit } = presets.load(list.value);
+    const enabled = zones.filter(zone => zone.enabled).length;
+    const count = zones.length + (zones.length === 1 ? ' zone' : ' zones');
+    const rules = custom ? `${count} · ${enabled} enabled · Map limit ${limit}`
+      : `Automatic encounters · ${count} inactive`;
+    get('info').textContent = list.value + ' · ' + rules;
+  }
+
+  function refresh(selected = '') {
+    const names = presets?.names() ?? [];
+    const label = !presets ? 'Presets unavailable' : names.length ? `Map presets (${names.length})` : 'No presets yet';
+    list.replaceChildren(new Option(label, ''), ...names.map(name => new Option(name, name)));
+    list.disabled = !names.length;
+    get('save').disabled = !presets;
+    list.value = selected;
+    describe();
+  }
+
+  list.onchange = describe;
+  get('load').onclick = () => loadDraft(presets.load(list.value), 'Preset loaded. Apply to use it.');
+
+  // Let the browser dismiss just the naming or confirmation dialog on Escape.
+  dialog.onkeydown = event => {
+    if (event.key === 'Escape') event.stopPropagation();
+  };
+  get('cancel').onclick = () => dialog.close();
+  input.oninput = () => { error.hidden = true; };
+
+  function ask({ title, detail, button, initialName, submit, success, destructive = false }) {
+    const naming = initialName !== undefined;
+    get('title').textContent = title;
+    get('detail').textContent = detail;
+    get('confirm').textContent = button;
+    get('confirm').classList.toggle('is-destructive', destructive);
+    get('label').hidden = input.disabled = !naming;
+    input.value = initialName ?? '';
+    error.hidden = true;
+    get('form').onsubmit = event => {
+      event.preventDefault();
+      let selected;
+      try {
+        selected = submit(input.value);
+      } catch (reason) {
+        error.textContent = reason.message;
+        error.hidden = false;
+        if (naming) input.focus();
+        return;
+      }
+      dialog.close();
+      refresh(selected);
+      (list.disabled ? get('save') : list).focus();
+      status(success);
+    };
+    dialog.showModal();
+    if (naming) {
+      input.focus();
+      input.select();
+    } else get('cancel').focus();
+  }
+
+  get('save').onclick = () => {
+    const draft = getDraft();
+    if (!draft) return;
+    ask({
+      title: 'Save preset', button: 'Save preset', initialName: '',
+      detail: `Keep a copy of this draft on this device. Choose a unique name up to ${PRESET_NAME_LIMIT} characters.`,
+      submit: name => presets.save(name, draft),
+      success: 'Preset saved on this device.',
+    });
+  };
+  get('rename').onclick = () => {
+    const name = list.value;
+    ask({
+      title: 'Rename preset', button: 'Rename', initialName: name,
+      detail: `Choose a new name for “${name}” up to ${PRESET_NAME_LIMIT} characters.`,
+      submit: newName => presets.rename(name, newName),
+      success: 'Preset renamed.',
+    });
+  };
+  get('update').onclick = () => {
+    const name = list.value, draft = getDraft();
+    if (!draft) return;
+    ask({
+      title: 'Update preset?', button: 'Update',
+      detail: `Replace “${name}” with the current draft? The previous version will be lost.`,
+      submit: () => presets.update(name, draft),
+      success: 'Preset updated.',
+    });
+  };
+  get('delete').onclick = () => {
+    const name = list.value;
+    ask({
+      title: 'Delete preset?', button: 'Delete', destructive: true,
+      detail: `Permanently delete “${name}”? Your draft, applied layout and map default will stay intact.`,
+      submit: () => presets.delete(name),
+      success: 'Preset deleted.',
+    });
+  };
+
+  return function open(mapId, radius) {
+    get('map').textContent = WORLD_MAPS[mapId].name;
+    try {
+      presets = openSpawnPresets(mapId, radius);
+      if (presets.skipped) status('Some damaged or duplicate presets were skipped.', true);
+    } catch (reason) {
+      presets = null;
+      status(reason.message, true);
+    }
+    refresh();
+  };
+}

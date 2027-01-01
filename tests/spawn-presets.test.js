@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { WORLD_MAPS } from '../src/scene/WorldMaps.js';
+import { exportSpawnLayout, importSpawnLayout } from '../src/systems/SpawnLayoutFile.js';
+import { openSpawnPresets, PRESET_NAME_LIMIT } from '../src/systems/SpawnPresets.js';
+import { createSpawnStore, spawnSettings } from '../src/systems/SpawnZones.js';
+
+const radius = 90;
+const patrol = spawnSettings({
+  custom: true, limit: 6,
+  zones: [
+    { id: 2, types: ['cultist', 'eliteElder'], x: 25, z: 12, radius: 11, interval: 7, limit: 2 },
+    { id: 4, type: 'boss', x: 0, z: 68, enabled: false },
+  ],
+}, radius);
+const quiet = { custom: true, limit: 0, zones: [] };
+const open = (map = 'citadel') => openSpawnPresets(map, radius);
+
+function device(t) {
+  const data = new Map();
+  const storage = {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+    removeItem: key => data.delete(key),
+  };
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old);
+    else delete globalThis.localStorage;
+  });
+  return { data, storage };
+}
+
+test('multiple snapshots survive reopening and share names across battlegrounds without sharing changes', t => {
+  device(t);
+  for (const [index, map] of Object.keys(WORLD_MAPS).entries()) {
+    const presets = open(map);
+    assert.deepEqual(presets.names(), []);
+    presets.save('West', { ...patrol, limit: index + 1 });
+    presets.save('Peace', quiet);
+  }
+  for (const [index, map] of Object.keys(WORLD_MAPS).entries()) {
+    const presets = open(map);
+    assert.deepEqual(presets.names(), ['Peace', 'West']);
+    assert.deepEqual(presets.load('West'), { ...patrol, limit: index + 1 });
+    presets.rename('West', 'North');
+    presets.delete('Peace');
+    assert.deepEqual(open(map).names(), ['North']);
+    assert.equal(open(map).load('North').limit, index + 1);
+    assert.throws(() => presets.load('West'), /existing/);
+    presets.delete('North');
+    assert.deepEqual(open(map).names(), []);
+  }
+});
+
+test('save, load and update copy the full draft without retaining references or metadata', async t => {
+  device(t);
+  const presets = open();
+  const draft = structuredClone(patrol);
+  presets.save('Day', { ...draft, mapDefault: quiet, timers: [1] });
+  presets.save('Night', quiet);
+  draft.zones[0].types.pop();
+  presets.load('Day').zones.pop();
+  assert.deepEqual(presets.load('Day'), patrol);
+  const file = new Blob([exportSpawnLayout('citadel', presets.load('Day'), radius)]);
+  const imported = await importSpawnLayout(file, 'citadel', radius);
+  imported.custom = false;
+  presets.update('Night', imported);
+  imported.zones[0].interval = 12;
+  assert.deepEqual(open().load('Night'), { ...patrol, custom: false });
+  assert.deepEqual(open().load('Day'), patrol);
+});
+
+test('preset changes never apply a layout, change the default or interfere with built-in patrols', t => {
+  device(t);
+  const arena = { getWorldMap: () => 'tower', getWaveRadius: () => radius };
+  const store = createSpawnStore(arena);
+  const presets = open('tower');
+  presets.save('Empty', quiet);
+  assert.ok(createSpawnStore(arena).prepopulate);
+  store.save(patrol, { asDefault: true });
+  store.save(presets.load('Empty'));
+  presets.rename('Empty', 'Quiet');
+  presets.update('Quiet', patrol);
+  presets.delete('Quiet');
+  assert.deepEqual(createSpawnStore(arena).read(), quiet);
+  assert.deepEqual(createSpawnStore(arena).readDefault(), patrol);
+  presets.save('Spare', quiet);
+  store.restoreBuiltIn();
+  assert.deepEqual(open('tower').load('Spare'), quiet);
+  assert.ok(createSpawnStore(arena).prepopulate);
+});
+
+test('names normalize spaces and Unicode, reject collisions and allow case-only renames', t => {
+  device(t);
+  const presets = open();
+  for (const name of ['', ' \t ', '\u200b', null, 'x\u202ey', 'a'.repeat(PRESET_NAME_LIMIT + 1)]) {
+    assert.throws(() => presets.save(name, patrol), /visible|characters/);
+  }
+  assert.equal(presets.save('  Straż   drogi  ', patrol), 'Straż drogi');
+  assert.throws(() => presets.save('STRAZ\u0307 DROGI', quiet), /already/);
+  presets.save('Camp', quiet);
+  assert.throws(() => presets.rename('Camp', 'Straż drogi'), /already/);
+  assert.equal(presets.rename('Camp', 'CAMP'), 'CAMP');
+  assert.deepEqual(open().load('Straż drogi'), patrol);
+  assert.deepEqual(open().load('CAMP'), quiet);
+  presets.save('__proto__', patrol);
+  assert.deepEqual(open().load('__proto__'), patrol);
+});
+
+test('damaged entries do not hide valid presets and malformed collections remain untouched', t => {
+  const { data } = device(t);
+  const key = 'husar_spawn_presets_v1_citadel';
+  data.set(key, '{');
+  assert.throws(() => open(), /damaged/);
+  assert.equal(data.get(key), '{');
+  data.set(key, JSON.stringify([
+    null, { name: 'West', settings: patrol }, { name: 'west', settings: quiet },
+    { name: 'Out of bounds', settings: { ...patrol, zones: [{ ...patrol.zones[0], x: 120 }] } },
+    { name: 'Disabled', settings: quiet },
+  ]));
+  const presets = open();
+  assert.equal(presets.skipped, 3);
+  assert.deepEqual(presets.names(), ['Disabled', 'West']);
+  assert.throws(() => presets.update('West', { ...quiet, limit: -1 }), /Map limit/);
+  assert.deepEqual(open().load('West'), patrol);
+});
+
+test('blocked storage and failed writes never report or cache an unsuccessful mutation', t => {
+  const { storage } = device(t);
+  const presets = open();
+  presets.save('Night', patrol);
+  const fail = () => { throw Error('unavailable'); };
+  storage.setItem = fail;
+  assert.throws(() => presets.save('New', quiet), /storage/);
+  assert.throws(() => presets.update('Night', quiet), /storage/);
+  assert.throws(() => presets.rename('Night', 'Sunset'), /storage/);
+  assert.throws(() => presets.delete('Night'), /storage/);
+  assert.deepEqual(presets.names(), ['Night']);
+  assert.deepEqual(presets.load('Night'), patrol);
+  assert.deepEqual(open().load('Night'), patrol);
+  storage.getItem = fail;
+  assert.throws(() => open(), /storage/);
+});
+
+test('a stale editor cannot silently overwrite a newer collection from another tab', t => {
+  device(t);
+  const editor = open();
+  editor.save('Guard', patrol);
+  open().rename('Guard', 'Gate');
+  assert.throws(() => editor.delete('Guard'), /changed elsewhere/);
+  assert.deepEqual(open().names(), ['Gate']);
+});

@@ -981,6 +981,19 @@
               <p>Each square is 10 m. Click to add a zone. Drag its number to move it, or edit X and Z.</p>
             </div>
             <form id="sz-form">
+              <div class="sz-wide sz-preset-tools" role="group" aria-label="Map presets">
+                <select id="sz-presets" aria-label="Saved presets for this map"></select>
+                <button class="me-mini-btn" type="button" id="sz-preset-save">Save preset</button>
+                <div class="sz-wide" id="sz-preset-actions" hidden>
+                  <p id="sz-preset-info" aria-live="polite"></p>
+                  <div class="sz-preset-buttons">
+                    <button class="me-mini-btn" type="button" id="sz-preset-load">Load</button>
+                    <button class="me-mini-btn" type="button" id="sz-preset-update">Update</button>
+                    <button class="me-mini-btn" type="button" id="sz-preset-rename">Rename</button>
+                    <button class="me-mini-btn" type="button" id="sz-preset-delete">Delete</button>
+                  </div>
+                </div>
+              </div>
               <div class="sz-wide sz-layout-tools" role="group" aria-label="Layout files and map defaults">
                 <input id="sz-file" type="file" accept=".json,application/json" hidden />
                 <button class="me-mini-btn" type="button" id="sz-import">Import JSON</button>
@@ -1015,6 +1028,21 @@
                 <button class="me-mini-btn" type="submit" id="sz-save">Apply &amp; save</button>
               </div>
             </form>
+            <dialog id="sz-preset-dialog" aria-labelledby="sz-preset-title" aria-describedby="sz-preset-detail">
+              <form id="sz-preset-form">
+                <div class="welcome-eyebrow" id="sz-preset-map"></div>
+                <h3 id="sz-preset-title"></h3>
+                <p id="sz-preset-detail"></p>
+                <label id="sz-preset-label">Preset name
+                  <input id="sz-preset-name" type="text" autocomplete="off" aria-describedby="sz-preset-error" />
+                </label>
+                <p role="alert" id="sz-preset-error" hidden></p>
+                <div class="sz-preset-buttons">
+                  <button class="me-mini-btn" type="button" id="sz-preset-cancel">Cancel</button>
+                  <button class="me-mini-btn" type="submit" id="sz-preset-confirm"></button>
+                </div>
+              </form>
+            </dialog>
           </section>
           <div class="me-top-bar">
             <div class="me-field-inline">

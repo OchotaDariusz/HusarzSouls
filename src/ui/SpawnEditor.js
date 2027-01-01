@@ -5,6 +5,7 @@ import {
   CLEARANCE, ENEMY_TYPES, GUARD_RADIUS, MAX_INTERVAL, MAX_POPULATION, MAX_ZONES, gatePost, guardZone, spawnSettings,
 } from '../systems/SpawnZones.js';
 import { createSpawnMap } from './SpawnMap.js';
+import { createSpawnPresetControls } from './SpawnPresetControls.js';
 
 export function createSpawnEditor(modal, options, resize) {
   const toggle = modal?.querySelector('#me-spawns');
@@ -23,6 +24,15 @@ export function createSpawnEditor(modal, options, resize) {
     get('status').classList.toggle('is-error', error);
     get('status').textContent = message;
   };
+  const openPresets = createSpawnPresetControls(panel, {
+    getDraft() {
+      if (!form.reportValidity()) return null;
+      revision++; // A pending JSON read must not change the draft while naming a snapshot.
+      return draft;
+    },
+    loadDraft: replaceDraft,
+    status,
+  });
   function showDefault() {
     get('default-label').textContent = spawnStore.hasDefault ? 'Map default · Personal' : 'Map default · Built-in';
     get('restore').hidden = !spawnStore.hasDefault;
@@ -114,7 +124,7 @@ export function createSpawnEditor(modal, options, resize) {
     change();
   };
   function replaceDraft(settings, message, builtIn = false) {
-    if (dirty && !window.confirm('Replace your unsaved spawn changes?')) return;
+    if (dirty && !window.confirm('Replace your unapplied draft? Saved presets will stay available.')) return;
     revision++;
     draft = settings;
     selected = draft.zones[0]?.id;
@@ -252,7 +262,7 @@ export function createSpawnEditor(modal, options, resize) {
   }
   function leave() {
     if (panel.hidden) return true;
-    if (dirty && !window.confirm('Discard unsaved spawn zone changes?')) return false;
+    if (dirty && !window.confirm('Discard your unapplied draft? Saved presets will stay available.')) return false;
     revision++;
     show(false);
     resize();
@@ -275,6 +285,7 @@ export function createSpawnEditor(modal, options, resize) {
     usingBuiltIn = spawnStore.prepopulate;
     showDefault();
     status('Imports open as drafts.');
+    openPresets(arena.getWorldMap(), radius);
     show(true);
     render();
   };
