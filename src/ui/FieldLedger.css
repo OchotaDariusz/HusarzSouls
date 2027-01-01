@@ -496,7 +496,9 @@
 #sz-preset-dialog:has(#sz-preset-review:not([hidden])) { width: min(520px, 94vw); }
 #sz-preset-review { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 #sz-preset-review label { color: var(--studio-gold); }
-#sz-preset-review > div > div { padding-top: 12px; border-top: 1px solid var(--studio-line); }
+#sz-preset-review fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--studio-line); }
+#sz-preset-review legend { padding: 0 6px; font-size: 16px; font-weight: 700; }
+#sz-preset-review fieldset > div > div, #sz-preset-review > div > div { padding-top: 12px; border-top: 1px solid var(--studio-line); }
 #sz-preset-review summary { cursor: pointer; line-height: 44px; }
 #sz-preset-review summary:focus-visible { outline: 2px solid var(--studio-gold); }
 #sz-preset-review details p { white-space: pre-line; padding: 8px; background: #201f25; }

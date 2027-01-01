@@ -366,14 +366,14 @@ export function buildCitadelArena(scene) {
   let caldera = null;
   let road = null;
   const wallInset = 0.85;
-  const mapScale = () => activeWorldMap === 'volcano' ? Math.sqrt(5) : 1;
+  const mapScale = (mapId = activeWorldMap) => mapId === 'volcano' ? Math.sqrt(5) : 1;
   // Scale the playable disc, leaving the same clearance for characters at the wall.
-  function waveRadius(wave) {
+  function waveRadius(wave, mapId) {
     const edge = Math.min(
       FULL_MAP_RADIUS - 0.8,
       BASE_ARENA_RADIUS + (Math.max(1, wave) - 1) * RADIUS_STEP_PER_WAVE
     );
-    return (edge - wallInset) * mapScale();
+    return (edge - wallInset) * mapScale(mapId);
   }
   let currentExpandedWave = 1;
   let currentVisualRadius = BASE_ARENA_RADIUS;
@@ -2489,7 +2489,7 @@ ${grassMixBlock}
     setActiveNpcHighlight,
     setSanctuaryNpcModel,
     getVisualRadius: () => currentVisualRadius,
-    getWaveRadius: (wave = currentExpandedWave) => waveRadius(wave),
+    getWaveRadius: (wave = currentExpandedWave, mapId) => waveRadius(wave, mapId),
     getCurrentWaveExpansion: () => currentExpandedWave,
     getOpenWorldHazards,
     openFullMap() {

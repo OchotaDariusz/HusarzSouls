@@ -2,6 +2,7 @@ import { WORLD_MAPS } from '../scene/WorldMaps.js';
 import { validateSpawnSettings } from './SpawnZones.js';
 import { validateCollection } from './SpawnPresets.js';
 
+const ALL_MAPS = 'husar-souls/all-map-presets';
 const COLLECTION = 'husar-souls/spawn-presets';
 const COLLECTION_BYTES = 16 * 1024 * 1024;
 const FORMAT = 'husar-souls/spawn-zones';
@@ -38,7 +39,7 @@ export async function importSpawnCollection(file, mapId, radius) {
 }
 
 async function readFile(file, mapId, format, maxBytes) {
-  const collection = format === COLLECTION;
+  const collection = format !== FORMAT;
   if (file.size > maxBytes) throw new Error(collection ? 'Collection exceeds 16 MiB.' : 'Choose a JSON file no larger than 64 KiB.');
   let text;
   try {
@@ -53,9 +54,12 @@ async function readFile(file, mapId, format, maxBytes) {
     throw new Error('Invalid JSON. Check the file syntax and try again.');
   }
   if (layout?.format !== format) {
+    if (format === ALL_MAPS) throw new Error('Choose an all-map preset backup.');
+    if (layout?.format === ALL_MAPS) throw new Error('Use Import all maps for this backup.');
     throw new Error(collection ? 'Choose a Husar Souls preset collection JSON file.' : 'Choose a Husar Souls spawn layout JSON file.');
   }
   if (layout.version !== VERSION) throw new Error('Unsupported spawn layout version.');
+  if (format === ALL_MAPS) return layout;
   if (typeof layout.mapId !== 'string' || !Object.hasOwn(WORLD_MAPS, layout.mapId)) {
     throw new Error('The layout has an unknown battleground.');
   }
@@ -63,4 +67,33 @@ async function readFile(file, mapId, format, maxBytes) {
     throw new Error(`This layout belongs to ${WORLD_MAPS[layout.mapId].name}. Select that battleground first.`);
   }
   return layout;
+}
+
+function validateMaps(maps, arena) {
+  const ids = Object.keys(WORLD_MAPS);
+  if (!Array.isArray(maps) || maps.length !== ids.length) throw new Error('Expected one collection for every map.');
+  const seen = new Set();
+  return maps.map(record => {
+    const id = record?.mapId;
+    if (typeof id !== 'string' || !Object.hasOwn(WORLD_MAPS, id) || seen.has(id)) {
+      throw new Error('Unknown or duplicate map in backup.');
+    }
+    seen.add(id);
+    try {
+      return { mapId: id, ...validateCollection(record, arena.getWaveRadius(20, id)) };
+    } catch (error) {
+      throw new Error(WORLD_MAPS[id].name + ' — ' + error.message);
+    }
+  });
+}
+
+export function exportAllMaps(maps, arena) {
+  const json = JSON.stringify({ format: ALL_MAPS, version: VERSION, maps: validateMaps(maps, arena) }) + '\n';
+  if (new Blob([json]).size > COLLECTION_BYTES) throw new Error('Backup exceeds 16 MiB.');
+  return json;
+}
+
+export async function importAllMaps(file, arena) {
+  const data = await readFile(file, null, ALL_MAPS, COLLECTION_BYTES);
+  return validateMaps(data.maps, arena);
 }
