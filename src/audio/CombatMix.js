@@ -1,3 +1,4 @@
+import { AWAKEN_DURATION, DEATH_DURATION, RISE_DURATION } from '../scene/EnemyAnimation.js';
 import { bosses } from '../scene/BossProfiles.js';
 
 // All times are in game seconds. Keep audio pitch within a useful range even under stacked buffs.
@@ -35,7 +36,22 @@ export function guardSound(damage, parry) {
 export function bossSound(enemy, event) {
   const profile = bosses[enemy.assetKey];
   if (!enemy.isBoss || !profile) return null;
-  const giant = enemy.assetKey === 'colossus' || (enemy.assetKey === 'regent' && enemy.phase2);
+  if (enemy.assetKey === 'regent') {
+    // Each attack has its own recording. Nova is already edited for the shorter windup.
+    const nova = enemy.phase2;
+    const prefix = nova ? 'regentNova' : 'regent';
+    if (event === 'Rise') return { cue: 'regentRise', gain: 0.67, rate: 2.4 / RISE_DURATION };
+    if (event === 'Phase') return { cue: 'regentPhase', gain: 0.82, rate: 1.4 / AWAKEN_DURATION };
+    // Armor hits the floor at 78% of the collapse. The crown rings out afterwards.
+    if (event === 'Death') return { cue: 'regentDeath', gain: 0.83, rate: 0.75 / DEATH_DURATION };
+    const warning = event === 'Windup';
+    const reference = warning ? (nova ? 0.68 : 0.94) : (nova ? 0.3268 : 0.38);
+    const duration = warning ? enemy.windupDuration : enemy.strikeDuration;
+    const rate = clamp(reference / (duration || reference), 0.65, 1.6);
+    const level = warning ? (nova ? 0.70 : 0.60) : (nova ? 0.90 : 0.76);
+    return { cue: prefix + event, rate, gain: Math.min(0.95, level * Math.sqrt(rate)) };
+  }
+  const giant = enemy.assetKey === 'colossus';
   const cue = (giant ? 'colossus' : 'prelate') + event;
   if (event === 'Phase') return { cue, gain: 0.84, rate: 1 };
   const warning = event === 'Windup';

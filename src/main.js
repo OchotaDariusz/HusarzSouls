@@ -383,7 +383,7 @@ async function initHusarSouls() {
   audio.setKnightVoice(settings.knightVariant);
   audio.setMuted(!settings.audioEnabled);
   const enemyManager = createCultistEnemyManager(
-    scene, arena, audio.playEnemyWindup, audio.playBossStrike, audio.playBossPhase2
+    scene, arena, audio.playEnemyWindup, audio.playBossStrike, audio.playBossPhase2, audio.playBossRise
   );
   document.addEventListener('click', event => {
     const button = event.target.closest?.('button');

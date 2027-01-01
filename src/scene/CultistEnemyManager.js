@@ -94,7 +94,7 @@ function loadRawImage(url) {
   });
 }
 
-export function createCultistEnemyManager(scene, arena, onWindup = null, onBossStrike = null, onBossPhase2 = null) {
+export function createCultistEnemyManager(scene, arena, onWindup = null, onBossStrike = null, onBossPhase2 = null, onBossRise = null) {
   const enemies = [];
   const preloadedWaves = new Map();
   let preloadGeneration = 0;
@@ -1031,6 +1031,7 @@ export function createCultistEnemyManager(scene, arena, onWindup = null, onBossS
         if (e.state === 'seated' && Math.hypot(playerPos.x, playerPos.z - e.root.position.z) <= 4.9) {
           e.state = 'rising';
           e.stateTimer = RISE_DURATION;
+          onBossRise?.(e);
         }
         if (e.state === 'rising') {
           e.stateTimer -= dt;

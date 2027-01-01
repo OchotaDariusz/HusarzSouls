@@ -245,7 +245,8 @@ test('boss strike audio survives a dodge but not a canceled swing', async () => 
 });
 
 test('High Seat isolates the Regent, wakes on approach and clears after both phases', async () => {
-  const m = await setup();
+  const rises = [];
+  const m = await setup(null, null, null, e => rises.push(e.id));
   const patrol = m.spawnRoamer({ x: 2, z: 69 });
   const gate = createTowerGate({ getWorldMap: () => 'tower', showTowerInterior() {} }, m);
   const guard = { isBoss: true, root: { position: new Vector3() }, state: 'dead' };
@@ -267,6 +268,7 @@ test('High Seat isolates the Regent, wakes on approach and clears after both pha
   };
   tick();
   assert.equal(clip(boss), 'Seated');
+  assert.deepEqual(rises, []);
   assert.equal(m.getActiveBoss(), null);
   assert.deepEqual(m.getAliveEnemies(), []);
   player.z = 80.4;
@@ -295,6 +297,7 @@ test('High Seat isolates the Regent, wakes on approach and clears after both pha
   m.applyDamage(boss, boss.hp);
   tick();
   assert.equal(clip(boss), 'Death');
+  assert.deepEqual(rises, [boss.id]);
   tick(1);
   assert.ok(gate.use(player.set(0, 0, 77)));
   assert.deepEqual(m.enemies, [patrol]);

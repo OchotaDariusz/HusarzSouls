@@ -33,6 +33,7 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
   const last = new Map();
   const voices = new Map();
   let tempo = 1;
+  let animationTempo = 1;
   let vocal = null;
 
   // A new exertion or pain reaction interrupts the previous breath, never the weapon layer.
@@ -71,8 +72,10 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
     last.set(cue, index);
     const source = ctx.createBufferSource();
     source.buffer = takes[index];
-    const combat = combatCues.has(cue);
-    source.playbackRate.value = combat ? rate * tempo : rate;
+    // Regent cues contain timed movement accents, so track simulation time exactly.
+    const synced = cue.startsWith('regent');
+    const combat = synced || combatCues.has(cue);
+    source.playbackRate.value = rate * (synced ? animationTempo : combat ? tempo : 1);
     const volume = ctx.createGain();
     volume.gain.value = gain;
     if (knightVocals.has(cue)) {
@@ -92,7 +95,7 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
     }
     source.connect(volume);
     volume.connect(panner || output);
-    voices.set(source, combat ? rate : null);
+    voices.set(source, combat ? { rate, synced } : null);
     source.onended = () => {
       if (vocal?.source === source) vocal = null;
       voices.delete(source);
@@ -122,10 +125,13 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
   function setTimeScale(scale) {
     // Smooth hit-stop and parry transitions without turning impacts into subsonic noise.
     const next = Math.max(0.6, Math.min(1, Math.sqrt(scale)));
-    if (next === tempo) return;
+    if (next === tempo && animationTempo === scale) return;
+    animationTempo = scale;
     tempo = next;
-    for (const [source, rate] of voices) {
-      if (rate !== null) source.playbackRate.setTargetAtTime(rate * tempo, ctx.currentTime, 0.019);
+    for (const [source, voice] of voices) {
+      if (!voice) continue;
+      const { rate, synced } = voice;
+      source.playbackRate.setTargetAtTime(rate * (synced ? animationTempo : tempo), ctx.currentTime, synced ? 0.005 : 0.019);
     }
   }
 

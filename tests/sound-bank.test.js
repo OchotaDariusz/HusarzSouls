@@ -200,3 +200,17 @@ test('tower threshold reverses the live blend without restarting the loops', asy
   assert.equal(level('tower'), 0.18);
   assert.equal(played.length, 5);
 });
+
+test('Regent movement accents track the full simulation slowdown', async () => {
+  const { ctx, output, played } = audioFixture();
+  const bank = createSoundBank(ctx, output, null, { regentRise: ['rise'] }, async p => p);
+  await bank.ready;
+  bank.setTimeScale(0.14);
+  bank.play('regentRise', 0.67);
+  assert.equal(played[0].playbackRate.value, 0.14);
+  played[0].playbackRate.setTargetAtTime = function(value) { this.value = value; };
+  bank.setTimeScale(0.08);
+  assert.equal(played[0].playbackRate.value, 0.08);
+  bank.setTimeScale(1);
+  assert.equal(played[0].playbackRate.value, 1);
+});

@@ -20,6 +20,14 @@ export const effectFiles = {
   flask: ['characters/flask.wav'], // 5JcOwlXIScM9loWwXb1i
   zombie: ['enemies/zombie.wav', 'enemies/zombie-2.wav', 'enemies/zombie-3.wav'], // WhFIbGrqziNIYRQivQ3r
   elder: ['enemies/elder.wav', 'enemies/elder-2.wav', 'enemies/elder-3.wav'], // PY1ce2E9uDLTBmkmWKwZ
+  // Regent layers share armor, crystal and impact tails. Both Phase takes form one pulse.
+  regentRise: ['enemies/regentRise.wav'], // ERuWPFBUgpBYxEaFnCdi
+  regentWindup: ['enemies/regentWindup.wav', 'enemies/regentWindup-2.wav'], // Xozxt3CbjsBAQBXIXZsA, 7qMWCula4YEBqYa6FQie
+  regentStrike: ['enemies/regentStrike.wav', 'enemies/regentStrike-2.wav'], // 8NFjEArh1k598Hqpz9WD, mDlegDLkSzNOR3VQpf1T
+  regentNovaWindup: ['enemies/regentNovaWindup.wav', 'enemies/regentNovaWindup-2.wav'], // Y0L2aiDsRFdoTsued1DI, jRjvkZxBqJebgM7Vnw1z
+  regentNovaStrike: ['enemies/regentNovaStrike.wav', 'enemies/regentNovaStrike-2.wav'], // lfh1ApMKGQikYLhEICWW, vHAGECoWr5XwQFWxSZrS
+  regentPhase: ['enemies/regentPhase.wav'], // MrqZcJfqDFkBtsWuGRHp, fFIwJ3nPfcPmUc3ymbZw
+  regentDeath: ['enemies/regentDeath.wav'], // zdszFatn4K17zecX8355
   colossusPhase: ['enemies/colossusPhase.wav'], // UNPUGBnhIS7dDlEfH6s6
   colossusStrike: ['enemies/colossusStrike.wav', 'enemies/colossusStrike-2.wav'], // nGcKqytJ0Mkpx7FHF745, t6fc66UmLxud0Y4F8sEj
   colossusWindup: ['enemies/colossusWindup.wav'], // bd8v44FDytFevItxI37p
