@@ -46,6 +46,20 @@ Select a preset from **Map presets** to inspect its zone count and population ru
 
 Presets survive ordinary saves and **Restore built-in**. To transfer a preset, load it and choose **Export layout**. On the other device, select the same map, import the file and choose **Save preset**. The JSON file contains a single layout and excludes the preset name and collection.
 
+### All-map backups
+
+**Export all maps** saves one JSON file with every map’s named presets and personal or built-in default, including maps with no presets. Save any draft as a preset first. Active encounters, the last applied layout and unapplied edits stay on the device.
+
+**Import all maps** validates all four collections before opening a review. Choose a mode for each map independently.
+
+- **Merge** adds new names. Resolve each duplicate and the map default separately using the controls below.
+- **Replace entire collection** uses that map’s file contents, even if its preset list is empty.
+- **Skip this map** leaves its saved presets and default alone.
+
+Check the summary at the bottom, then select **Import**. Cancel or Escape discards every decision. The editor checks selected maps for changes since the review opened and attempts to roll back earlier writes if storage fails. To activate an imported setting, load the preset or default and choose **Apply & save**.
+
+The version 1 format `husar-souls/all-map-presets` stores a `maps` array with exactly one entry per battleground. Each has a `mapId`, `presets` and `mapDefault`. The 16 MiB limit applies to the whole file. Device storage limits also apply.
+
 ### Collection backups
 
 **Export collection** downloads every named preset and the map default to one JSON file. The draft and last applied layout are separate. Save a draft as a preset first to include it.

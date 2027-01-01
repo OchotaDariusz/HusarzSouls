@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planSpawnMerge } from '../src/systems/SpawnCollectionMerge.js';
 import { WORLD_MAPS } from '../src/scene/WorldMaps.js';
-import { exportSpawnCollection, exportSpawnLayout, importSpawnCollection, importSpawnLayout } from '../src/systems/SpawnLayoutFile.js';
+import { createHeadlessArena } from './headless-arena.js';
+import { openSpawnBackup } from '../src/systems/SpawnBackup.js';
+import {
+  exportAllMaps, exportSpawnCollection, exportSpawnLayout, importAllMaps, importSpawnCollection, importSpawnLayout,
+} from '../src/systems/SpawnLayoutFile.js';
 import { openSpawnPresets, PRESET_NAME_LIMIT } from '../src/systems/SpawnPresets.js';
 import { createSpawnStore, spawnSettings } from '../src/systems/SpawnZones.js';
 
@@ -301,4 +305,88 @@ test('a concurrent preset edit invalidates a reviewed merge without changing the
   assert.throws(() => presets.replaceCollection(plan.resolve(new Map(), 'incoming'), store), /changed elsewhere/);
   assert.equal(store.hasDefault, false);
   assert.deepEqual(open().names(), ['Another tab']);
+});
+
+test('all-map JSON uses each actual map radius, includes empty collections and excludes active layouts', async t => {
+  device(t);
+  const arena = createHeadlessArena(t);
+  const active = arena.getWorldMap();
+  const store = createSpawnStore(arena);
+  store.save(patrol);
+  const far = { ...patrol, zones: [{ ...patrol.zones[0], x: 150 }] };
+  openSpawnPresets('volcano', arena.getWaveRadius(20, 'volcano')).save('Far', far);
+  const { maps } = openSpawnBackup(arena, store);
+  const json = exportAllMaps(maps, arena);
+  assert.deepEqual(await importAllMaps(new Blob([json]), arena), maps);
+  assert.equal(arena.getWorldMap(), active);
+  assert.deepEqual(maps.map(m => m.mapId), Object.keys(WORLD_MAPS));
+  assert.deepEqual(maps.find(m => m.mapId === 'volcano').presets[0].settings, far);
+  assert.deepEqual(maps.find(m => m.mapId === 'citadel').presets, []);
+  assert.ok(maps.every(m => m.mapDefault === null));
+  const invalid = JSON.parse(json);
+  invalid.maps[0].mapDefault = far;
+  await assert.rejects(importAllMaps(new Blob([JSON.stringify(invalid)]), arena), /Ash Citadel/);
+});
+
+const backupArena = { getWorldMap: () => 'citadel', getWaveRadius: () => radius };
+const changes = { presets: [{ name: 'West', settings: quiet }], mapDefault: quiet };
+
+test('all-map import rejects malformed, incomplete or duplicate maps before writing', async t => {
+  const { data } = device(t);
+  const { maps } = openSpawnBackup(backupArena, createSpawnStore(backupArena));
+  const file = JSON.parse(exportAllMaps(maps, backupArena));
+  for (const patch of [
+    { version: 2 }, { format: 'husar-souls/spawn-presets' }, { maps: maps.slice(1) },
+    { maps: [maps[1], ...maps.slice(1)] }, { maps: [{ ...maps[0], mapId: 'constructor' }, ...maps.slice(1)] },
+    { maps: [...maps.slice(0, -1), { ...maps.at(-1), presets: [null] }] },
+  ]) await assert.rejects(importAllMaps(new Blob([JSON.stringify({ ...file, ...patch })]), backupArena));
+  assert.equal(data.size, 0);
+});
+
+test('one backup can merge, replace and skip independently while preserving active settings and cached maps', t => {
+  device(t);
+  let current = 'citadel';
+  const arena = { ...backupArena, getWorldMap: () => current };
+  const store = createSpawnStore(arena);
+  for (current of Object.keys(WORLD_MAPS)) {
+    open(current).save('West', patrol);
+    open(current).save('Keep', patrol);
+    store.save(patrol, { asDefault: true });
+  }
+  current = 'citadel';
+  const backup = openSpawnBackup(arena, store);
+  const merged = planSpawnMerge(backup.maps[0], changes).resolve(new Map([['West', 'both']]));
+  const decisions = new Map([['citadel', merged], ['tower', changes], ['volcano', { ...changes, mapDefault: null }]]);
+  assert.deepEqual(backup.commit(decisions), ['citadel', 'tower', 'volcano']);
+  assert.deepEqual(open().names(), ['Keep', 'West', 'West (2)']);
+  assert.deepEqual(open('highlands').names(), ['Keep', 'West']);
+  assert.deepEqual(open('tower').names(), ['West']);
+  assert.deepEqual(store.readDefault(), patrol);
+  current = 'tower';
+  assert.deepEqual(store.readDefault(), quiet);
+  assert.deepEqual(store.read(), patrol);
+  current = 'volcano';
+  assert.equal(store.hasDefault, false);
+  assert.deepEqual(store.read(), patrol);
+});
+
+test('all-map commit checks for stale data and restores earlier maps after a late quota failure', t => {
+  const { data, storage } = device(t);
+  open().save('Old', patrol);
+  const store = createSpawnStore(backupArena);
+  const stale = openSpawnBackup(backupArena, store);
+  open('tower').save('New', patrol);
+  const before = new Map(data);
+  const decisions = new Map([['citadel', changes], ['tower', changes]]);
+  assert.throws(() => stale.commit(decisions), /changed elsewhere/);
+  assert.deepEqual(data, before);
+  const backup = openSpawnBackup(backupArena, store);
+  const write = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (key === 'husar_spawns_v1_tower') throw Error('quota');
+    write(key, value);
+  };
+  assert.throws(() => backup.commit(decisions), /restored/);
+  assert.deepEqual(data, before);
+  assert.equal(store.hasDefault, false);
 });

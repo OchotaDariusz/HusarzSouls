@@ -121,9 +121,11 @@ export function validateSpawnSettings(input, radius) {
   return spawnSettings(input, radius);
 }
 
+export const spawnSettingsKey = mapId => 'husar_spawns_v1_' + mapId;
+
 export function createSpawnStore(arena) {
   const cache = new Map();
-  const key = () => 'husar_spawns_v1_' + arena.getWorldMap();
+  const key = () => spawnSettingsKey(arena.getWorldMap());
   const normalize = value => spawnSettings(value, arena.getWaveRadius(20));
   const builtIn = () => arena.getWorldMap() === 'tower' ? towerPatrols : null;
 
@@ -146,6 +148,7 @@ export function createSpawnStore(arena) {
   }
 
   return {
+    invalidate(mapId) { cache.delete(spawnSettingsKey(mapId)); },
     read() {
       const { active } = entry();
       return normalize(active ?? builtIn());

@@ -1,5 +1,6 @@
 import { downloadBlob } from '../assets/DownloadBlob.js';
-import { exportSpawnCollection, exportSpawnLayout, importSpawnCollection, importSpawnLayout } from '../systems/SpawnLayoutFile.js';
+import { openSpawnBackup } from '../systems/SpawnBackup.js';
+import { exportAllMaps, importAllMaps, exportSpawnCollection, exportSpawnLayout, importSpawnCollection, importSpawnLayout } from '../systems/SpawnLayoutFile.js';
 import { WORLD_MAPS } from '../scene/WorldMaps.js';
 import {
   CLEARANCE, ENEMY_TYPES, GUARD_RADIUS, MAX_INTERVAL, MAX_POPULATION, MAX_ZONES, gatePost, guardZone, spawnSettings,
@@ -151,7 +152,9 @@ export function createSpawnEditor(modal, options, resize) {
 
   get('import').onclick = () => get('file').click();
   get('import-collection').onclick = () => get('collection-file').click();
-  get('file').onchange = get('collection-file').onchange = async ({ target: fileInput }) => {
+  get('import-all').onclick = () => get('all-file').click();
+  get('all-file').onchange = get('file').onchange = get('collection-file').onchange = async ({ target: fileInput }) => {
+    const allMaps = fileInput === get('all-file');
     const collection = fileInput === get('collection-file');
     const file = fileInput.files[0];
     fileInput.value = '';
@@ -161,14 +164,16 @@ export function createSpawnEditor(modal, options, resize) {
     const request = ++revision;
     try {
       const read = collection ? importSpawnCollection : importSpawnLayout;
-      const layout = await read(file, map, radius);
+      const layout = allMaps ? await importAllMaps(file, arena) : await read(file, map, radius);
       if (request !== revision || presets.busy || map !== arena.getWorldMap()) return;
-      if (collection) {
-        presets.confirmImport(layout, spawnStore, () => {
+      if (collection || allMaps) {
+        const onImported = () => {
           revision++;
-          usingBuiltIn = false;
+          usingBuiltIn = usingBuiltIn && !spawnStore.hasDefault;
           showDefault();
-        });
+        };
+        if (allMaps) presets.confirmBackup(openSpawnBackup(arena, spawnStore), layout, radius, onImported);
+        else presets.confirmImport(layout, spawnStore, onImported);
         return;
       }
       replaceDraft(layout, 'Imported draft. Review before applying.');
@@ -177,6 +182,15 @@ export function createSpawnEditor(modal, options, resize) {
     }
   };
 
+  get('export-all').onclick = () => {
+    try {
+      const json = exportAllMaps(openSpawnBackup(arena, spawnStore).maps, arena);
+      downloadBlob(new Blob([json], { type: 'application/json' }), 'husar-souls-all-map-presets.json');
+      status('Exported presets and defaults for all maps.');
+    } catch (error) {
+      status(error.message, true);
+    }
+  };
   get('export-collection').onclick = () => {
     const map = arena.getWorldMap();
     try {
@@ -320,7 +334,7 @@ export function createSpawnEditor(modal, options, resize) {
     dirty = false;
     usingBuiltIn = spawnStore.prepopulate && !spawnStore.hasDefault;
     showDefault();
-    status('JSON files · Single layout or full map collection.');
+    status('JSON files · All maps, current map or draft.');
     presets.open(arena.getWorldMap(), radius);
     show(true);
     render();

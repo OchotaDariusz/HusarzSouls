@@ -1,4 +1,4 @@
-import { createMergeReview } from './SpawnMergeReview.js';
+import { createBackupReview, createMergeReview } from './SpawnMergeReview.js';
 import { openSpawnPresets, PRESET_NAME_LIMIT } from '../systems/SpawnPresets.js';
 import { WORLD_MAPS } from '../scene/WorldMaps.js';
 
@@ -7,7 +7,7 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
   const get = id => panel.querySelector('#sz-preset-' + id);
   const list = panel.querySelector('#sz-presets');
   const dialog = get('dialog'), input = get('name'), error = get('error');
-  let presets;
+  let presets, currentMap;
 
   function describe() {
     get('actions').hidden = !list.value;
@@ -47,8 +47,9 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
   get('cancel').onclick = () => dialog.close();
   input.oninput = () => { error.hidden = true; };
 
-  function ask({ title, detail, button, initialName, review, submit, success, destructive = false }) {
+  function ask({ title, detail, button, initialName, review, submit, success, destructive = false, allMaps = false }) {
     const naming = initialName !== undefined;
+    get('map').textContent = allMaps ? 'All battlegrounds' : WORLD_MAPS[currentMap].name;
     get('title').textContent = title;
     get('detail').textContent = detail;
     get('confirm').textContent = button;
@@ -74,7 +75,7 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
       dialog.close();
       refresh(selected);
       (list.disabled ? get('save') : list).focus();
-      status(success);
+      status(typeof success === 'function' ? success() : success);
     };
     dialog.showModal();
     if (naming) {
@@ -125,7 +126,7 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
   };
 
   function open(mapId, radius) {
-    get('map').textContent = WORLD_MAPS[mapId].name;
+    currentMap = mapId;
     try {
       presets = openSpawnPresets(mapId, radius);
       if (presets.skipped) status('Some damaged or duplicate presets were skipped.', true);
@@ -140,6 +141,22 @@ export function createSpawnPresetControls(panel, { getDraft, loadDraft, status }
     open,
     snapshot: store => presets.snapshot(store),
     get busy() { return dialog.open; },
+    confirmBackup(backup, incoming, radius, onImported) {
+      let count;
+      ask({
+        title: 'Review map collections', button: 'Import', allMaps: true,
+        detail: 'Choose Merge, Replace or Skip for each map. Replacement removes local presets and uses the file’s default. Active encounters and your draft stay unchanged.',
+        review: (root, confirm) => createBackupReview(root, backup.maps, incoming, confirm),
+        submit(decisions) {
+          const changed = backup.commit(decisions);
+          count = changed.length;
+          if (!changed.includes(currentMap)) return list.value;
+          presets = openSpawnPresets(currentMap, radius);
+          onImported();
+        },
+        success: () => count ? `Updated ${count} map${count === 1 ? '' : 's'}. Draft unchanged.` : 'No changes needed.',
+      });
+    },
     confirmImport(data, store, onImported) {
       // Preserve the recovery path for collections with unreadable records.
       if (presets.skipped) {

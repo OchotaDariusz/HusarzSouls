@@ -1,5 +1,6 @@
 import { validateSpawnSettings } from './SpawnZones.js';
 
+export const spawnPresetsKey = mapId => 'husar_spawn_presets_v1_' + mapId;
 export const PRESET_NAME_LIMIT = 40;
 
 function cleanName(value) {
@@ -34,7 +35,7 @@ export function validateCollection(data, radius) {
  * Nothing is added to the list until the storage write succeeds.
  */
 export function openSpawnPresets(mapId, radius) {
-  const key = 'husar_spawn_presets_v1_' + mapId;
+  const key = spawnPresetsKey(mapId);
   const validate = settings => validateSpawnSettings(settings, radius);
   const read = () => {
     try { return localStorage.getItem(key); }
