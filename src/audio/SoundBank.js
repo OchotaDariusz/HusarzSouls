@@ -124,7 +124,7 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
 
   function setTimeScale(scale) {
     // Smooth hit-stop and parry transitions without turning impacts into subsonic noise.
-    const next = Math.max(0.6, Math.min(1, Math.sqrt(scale)));
+    const next = scale === 0 ? 0 : Math.max(0.6, Math.min(1, Math.sqrt(scale)));
     if (next === tempo && animationTempo === scale) return;
     animationTempo = scale;
     tempo = next;
@@ -135,11 +135,20 @@ export function createSoundBank(ctx, output, spatialPanner, files = effectFiles,
     }
   }
 
+  function stopCombatVoices() {
+    vocal = null;
+    for (const [source, voice] of voices) {
+      if (!voice) continue;
+      source.stop();
+      voices.delete(source);
+    }
+  }
+
   function stopVoices() {
     vocal = null;
     for (const voice of voices.keys()) voice.stop();
     voices.clear();
   }
 
-  return { ready, play, loop, setTimeScale, stopVoices, fadeVocal };
+  return { ready, play, loop, setTimeScale, stopCombatVoices, stopVoices, fadeVocal };
 }
